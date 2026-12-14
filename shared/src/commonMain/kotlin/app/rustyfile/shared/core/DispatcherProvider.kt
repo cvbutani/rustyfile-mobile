@@ -2,6 +2,7 @@ package app.rustyfile.shared.core
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 
 /** Injectable dispatchers so shared code stays testable on every target. */
 interface DispatcherProvider {
