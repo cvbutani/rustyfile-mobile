@@ -8,15 +8,23 @@ import app.rustyfile.shared.network.dto.DirListingDto
 import app.rustyfile.shared.network.dto.FileEntryDto
 import app.rustyfile.shared.network.dto.SearchResultsDto
 
+/** Text file content plus the validator needed for conflict-safe saves. */
+data class TextFile(
+    val path: String,
+    val content: String,
+    val etag: String?,
+)
+
 /** File operations used by the presentation layer. Kept as an interface for test fakes. */
 interface FileRepository {
     suspend fun list(path: String, cursor: String? = null): AppResult<DirListingDto>
 
     suspend fun search(query: String, scope: String = "names"): AppResult<SearchResultsDto>
 
-    suspend fun readText(path: String): AppResult<String>
+    suspend fun readText(path: String): AppResult<TextFile>
 
-    suspend fun saveText(path: String, content: String): AppResult<Unit>
+    /** Returns the new ETag, or fails with 412 when [etag] no longer matches. */
+    suspend fun saveText(path: String, content: String, etag: String? = null): AppResult<String?>
 
     suspend fun readBytes(path: String): AppResult<ByteArray>
 
@@ -61,16 +69,22 @@ class RemoteFileRepository(
     override suspend fun search(query: String, scope: String): AppResult<SearchResultsDto> =
         withConnection { url, token -> api.search(url, token, query, scope) }
 
-    override suspend fun readText(path: String): AppResult<String> =
+    override suspend fun readText(path: String): AppResult<TextFile> =
         withConnection { url, token ->
             when (val result = api.readFileInfo(url, token, path)) {
                 is AppResult.Failure -> result
-                is AppResult.Success -> AppResult.Success(result.value.content.orEmpty())
+                is AppResult.Success -> AppResult.Success(
+                    TextFile(
+                        path = result.value.path,
+                        content = result.value.content.orEmpty(),
+                        etag = result.value.etag,
+                    ),
+                )
             }
         }
 
-    override suspend fun saveText(path: String, content: String): AppResult<Unit> =
-        withConnection { url, token -> api.saveText(url, token, path, content) }
+    override suspend fun saveText(path: String, content: String, etag: String?): AppResult<String?> =
+        withConnection { url, token -> api.saveText(url, token, path, content, etag) }
 
     override suspend fun readBytes(path: String): AppResult<ByteArray> =
         withConnection { url, token -> api.readBytes(url, token, path) }

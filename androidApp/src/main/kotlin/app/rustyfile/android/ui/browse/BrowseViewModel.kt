@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.rustyfile.shared.core.AppResult
 import app.rustyfile.shared.core.message
+import app.rustyfile.shared.core.AppError
 import app.rustyfile.shared.data.FileRepository
 import app.rustyfile.shared.domain.FileKinds
 import app.rustyfile.shared.network.dto.FileEntryDto
@@ -24,6 +25,7 @@ sealed interface ViewerScreen {
     data class Editor(
         val path: String,
         val content: String,
+        val etag: String? = null,
         val loading: Boolean = false,
         val saving: Boolean = false,
         val error: String? = null,
@@ -91,14 +93,19 @@ class BrowseViewModel(
         _viewer.value = current.copy(saving = true, error = null)
 
         viewModelScope.launch {
-            when (val result = repository.saveText(current.path, current.content)) {
+            when (val result = repository.saveText(current.path, current.content, current.etag)) {
                 is AppResult.Success -> {
-                    _viewer.value = current.copy(saving = false)
+                    _viewer.value = current.copy(saving = false, etag = result.value)
                     _notice.value = "Saved ${current.path}"
                     stateHolder.refresh()
                 }
-                is AppResult.Failure ->
-                    _viewer.value = current.copy(saving = false, error = result.error.message())
+                is AppResult.Failure -> {
+                    val message = (result.error as? AppError.Http)
+                        ?.takeIf { it.status == 412 }
+                        ?.let { "File changed on the server. Reopen it to load the latest version." }
+                        ?: result.error.message()
+                    _viewer.value = current.copy(saving = false, error = message)
+                }
             }
         }
     }
@@ -128,7 +135,11 @@ class BrowseViewModel(
         viewModelScope.launch {
             when (val result = repository.readText(path)) {
                 is AppResult.Success ->
-                    _viewer.value = ViewerScreen.Editor(path = path, content = result.value)
+                    _viewer.value = ViewerScreen.Editor(
+                        path = path,
+                        content = result.value.content,
+                        etag = result.value.etag,
+                    )
                 is AppResult.Failure ->
                     _viewer.value = ViewerScreen.Editor(
                         path = path,

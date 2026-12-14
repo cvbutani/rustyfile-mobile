@@ -4,6 +4,7 @@ import app.rustyfile.shared.TestDispatchers
 import app.rustyfile.shared.core.AppError
 import app.rustyfile.shared.core.AppResult
 import app.rustyfile.shared.data.FileRepository
+import app.rustyfile.shared.data.TextFile
 import app.rustyfile.shared.network.dto.DirListingDto
 import app.rustyfile.shared.network.dto.FileEntryDto
 import app.rustyfile.shared.network.dto.SearchHitDto
@@ -41,10 +42,14 @@ private class FakeFileRepository : FileRepository {
     override suspend fun search(query: String, scope: String): AppResult<SearchResultsDto> =
         AppResult.Success(searchResults)
 
-    override suspend fun readText(path: String): AppResult<String> = AppResult.Success("")
+    override suspend fun readText(path: String): AppResult<TextFile> =
+        AppResult.Success(TextFile(path, "", null))
 
-    override suspend fun saveText(path: String, content: String): AppResult<Unit> =
-        AppResult.Success(Unit)
+    override suspend fun saveText(
+        path: String,
+        content: String,
+        etag: String?,
+    ): AppResult<String?> = AppResult.Success(etag)
 
     override suspend fun readBytes(path: String): AppResult<ByteArray> =
         AppResult.Success(ByteArray(0))

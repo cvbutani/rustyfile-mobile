@@ -265,20 +265,22 @@ class ApiClient(
         AppResult.Failure(AppError.Network(e.message ?: "Upload could not be cancelled"))
     }
 
-    /** Overwrites a text file. */
+    /** Overwrites a text file, optionally guarded by the last seen ETag. Returns the new ETag. */
     suspend fun saveText(
         serverUrl: String,
         token: String,
         path: String,
         content: String,
-    ): AppResult<Unit> = try {
+        etag: String? = null,
+    ): AppResult<String?> = try {
         val response = httpClient.put(url(serverUrl, "/api/fs/${encodePath(path)}")) {
             bearer(token)
             contentType(ContentType.Text.Plain)
+            if (etag != null) header("If-Match", etag)
             setBody(content)
         }
         if (response.status.isSuccess()) {
-            AppResult.Success(Unit)
+            AppResult.Success(response.headers[HttpHeaders.ETag])
         } else {
             AppResult.Failure(response.toApiError())
         }

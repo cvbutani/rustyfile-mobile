@@ -114,6 +114,20 @@ class ApiClientTest {
     }
 
     @Test
+    fun saveTextSendsIfMatchAndReturnsTheNewEtag() = runTest {
+        var ifMatch: String? = null
+        val api = client { request ->
+            ifMatch = request.headers["If-Match"]
+            respond("", HttpStatusCode.OK, headersOf(HttpHeaders.ETag, "\"new\""))
+        }
+
+        val result = api.saveText("http://srv", "rf_x", "a.txt", "content", etag = "\"old\"")
+
+        assertEquals("\"old\"", ifMatch)
+        assertEquals("\"new\"", assertIs<AppResult.Success<String?>>(result).value)
+    }
+
+    @Test
     fun libraryEndpointsParseResponses() = runTest {
         val api = client { request ->
             when (request.url.encodedPath) {
