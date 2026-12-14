@@ -6,9 +6,11 @@ import app.rustyfile.shared.auth.TokenStore
 import app.rustyfile.shared.auth.TokenValidator
 import app.rustyfile.shared.core.DefaultDispatcherProvider
 import app.rustyfile.shared.core.DispatcherProvider
+import app.rustyfile.shared.data.FileRepository
+import app.rustyfile.shared.data.RemoteFileRepository
 import app.rustyfile.shared.network.ApiClient
 import app.rustyfile.shared.network.HttpClientFactory
-import app.rustyfile.shared.presentation.BrowseStateHolder
+import app.rustyfile.shared.presentation.browse.BrowseStateHolder
 import app.rustyfile.shared.presentation.login.LoginStateHolder
 import app.rustyfile.shared.settings.SettingsStore
 import io.ktor.client.HttpClient
@@ -43,7 +45,9 @@ class AppContainer(
     val loginStateHolder: LoginStateHolder =
         LoginStateHolder(authRepository, defaultServerUrl, dispatchers)
 
-    val browseStateHolder: BrowseStateHolder = BrowseStateHolder(dispatchers)
+    val fileRepository: FileRepository = RemoteFileRepository(apiClientLazy.value, authRepository)
+
+    val browseStateHolder: BrowseStateHolder = BrowseStateHolder(fileRepository, dispatchers)
 
     /** Releases the HTTP client and cancels state-holder coroutines. */
     fun close() {

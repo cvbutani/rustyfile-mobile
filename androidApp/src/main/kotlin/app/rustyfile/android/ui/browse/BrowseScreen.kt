@@ -1,23 +1,41 @@
 package app.rustyfile.android.ui.browse
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.rustyfile.android.ui.theme.RustyFileTheme
-import app.rustyfile.shared.presentation.BrowseStateHolder
+import app.rustyfile.shared.network.dto.FileEntryDto
+import app.rustyfile.shared.network.dto.SearchHitDto
+import app.rustyfile.shared.presentation.browse.Breadcrumb
+import app.rustyfile.shared.presentation.browse.BrowseUiState
 
 @Composable
 fun BrowseRoute(
@@ -25,52 +43,284 @@ fun BrowseRoute(
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val message by viewModel.state.collectAsStateWithLifecycle()
-    BrowseScreen(message = message, onDisconnect = onDisconnect, modifier = modifier)
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val viewer by viewModel.viewer.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+
+    BackHandler(enabled = viewer != null) { viewModel.closeViewer() }
+
+    when (val screen = viewer) {
+        is ViewerScreen.Editor -> EditorScreen(
+            screen = screen,
+            onContentChange = viewModel::updateEditorContent,
+            onSave = viewModel::saveEditor,
+            onBack = viewModel::closeViewer,
+            modifier = modifier,
+        )
+        is ViewerScreen.Image -> ImagePreviewScreen(
+            screen = screen,
+            onBack = viewModel::closeViewer,
+            modifier = modifier,
+        )
+        null -> BrowseScreen(
+            state = state,
+            notice = notice,
+            onEntryClick = viewModel::onEntryClick,
+            onOpen = viewModel::open,
+            onUp = viewModel::up,
+            onRefresh = viewModel::refresh,
+            onLoadMore = viewModel::loadMore,
+            onSearchQueryChange = viewModel::onSearchQueryChange,
+            onClearSearch = viewModel::clearSearch,
+            onDismissNotice = viewModel::clearNotice,
+            onDisconnect = onDisconnect,
+            modifier = modifier,
+        )
+    }
 }
 
-/** Placeholder Browse screen showing the shared `StateFlow<String>` from [BrowseStateHolder]. */
 @Composable
 fun BrowseScreen(
-    message: String,
+    state: BrowseUiState,
+    notice: String?,
+    onEntryClick: (FileEntryDto) -> Unit,
+    onOpen: (String) -> Unit,
+    onUp: () -> Unit,
+    onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onDismissNotice: () -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                text = "RustyFile",
-                style = MaterialTheme.typography.headlineMedium,
+    Scaffold(modifier = modifier.fillMaxSize()) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onUp, enabled = state.path.isNotBlank()) { Text("UP") }
+                TextButton(onClick = onRefresh) { Text("REFRESH") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDisconnect) { Text("DISCONNECT") }
+            }
+
+            Breadcrumbs(state.breadcrumbs, onOpen)
+
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = { Text("Search files…") },
+                singleLine = true,
+                trailingIcon = {
+                    if (state.searchQuery.isNotEmpty()) {
+                        TextButton(onClick = onClearSearch) { Text("X") }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             )
-            Text(
-                text = "Browse",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Card(modifier = Modifier.fillMaxWidth()) {
+
+            if (notice != null) {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onDismissNotice) { Text("OK") }
+                    }
+                }
+            }
+
+            state.error?.let { error ->
                 Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(16.dp),
+                    text = error,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
-            TextButton(onClick = onDisconnect) {
-                Text("DISCONNECT")
+
+            when {
+                state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                state.isSearching -> SearchResults(
+                    results = state.searchResults.orEmpty(),
+                    searching = state.searching,
+                    onEntryClick = onEntryClick,
+                )
+                else -> Listing(
+                    items = state.items,
+                    loadingMore = state.loadingMore,
+                    hasMore = state.nextCursor != null,
+                    onLoadMore = onLoadMore,
+                    onEntryClick = onEntryClick,
+                )
             }
         }
     }
 }
 
-@Preview(showBackground = true)
 @Composable
-private fun BrowseScreenPreview() {
-    RustyFileTheme {
-        BrowseScreen(message = BrowseStateHolder.INITIAL_MESSAGE, onDisconnect = {})
+private fun Breadcrumbs(crumbs: List<Breadcrumb>, onOpen: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        crumbs.forEachIndexed { index, crumb ->
+            TextButton(onClick = { onOpen(crumb.path) }) {
+                Text(crumb.name.uppercase(), maxLines = 1)
+            }
+            if (index != crumbs.lastIndex) {
+                Text("/", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
+}
+
+@Composable
+private fun Listing(
+    items: List<FileEntryDto>,
+    loadingMore: Boolean,
+    hasMore: Boolean,
+    onLoadMore: () -> Unit,
+    onEntryClick: (FileEntryDto) -> Unit,
+) {
+    if (items.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("[ EMPTY DIRECTORY ]", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(items, key = { it.path }) { entry ->
+            EntryRow(
+                name = entry.name,
+                isDir = entry.isDir,
+                size = entry.size,
+                subtitle = entry.mimeType,
+                onClick = { onEntryClick(entry) },
+            )
+        }
+        if (hasMore) {
+            item {
+                TextButton(
+                    onClick = onLoadMore,
+                    enabled = !loadingMore,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (loadingMore) "LOADING…" else "LOAD MORE")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(
+    results: List<SearchHitDto>,
+    searching: Boolean,
+    onEntryClick: (FileEntryDto) -> Unit,
+) {
+    if (searching && results.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+    if (results.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("[ NO RESULTS ]", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(results, key = { it.path }) { hit ->
+            val entry = FileEntryDto(
+                name = hit.name,
+                path = hit.path,
+                isDir = hit.isDir,
+                size = hit.size,
+                modified = hit.modified,
+                mimeType = hit.mimeType,
+                extension = hit.extension,
+            )
+            EntryRow(
+                name = hit.name,
+                isDir = hit.isDir,
+                size = hit.size,
+                subtitle = hit.path,
+                onClick = { onEntryClick(entry) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EntryRow(
+    name: String,
+    isDir: Boolean,
+    size: Long,
+    subtitle: String?,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (isDir) "DIR" else "FILE",
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(48.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!isDir) {
+            Text(
+                text = formatBytes(size),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    HorizontalDivider()
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unit = -1
+    do {
+        value /= 1024
+        unit++
+    } while (value >= 1024 && unit < units.lastIndex)
+    return "${if (value >= 10) value.toInt() else String.format("%.1f", value)} ${units[unit]}"
 }

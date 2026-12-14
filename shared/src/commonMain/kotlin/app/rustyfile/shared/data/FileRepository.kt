@@ -1,0 +1,71 @@
+package app.rustyfile.shared.data
+
+import app.rustyfile.shared.auth.AuthRepository
+import app.rustyfile.shared.core.AppError
+import app.rustyfile.shared.core.AppResult
+import app.rustyfile.shared.network.ApiClient
+import app.rustyfile.shared.network.dto.DirListingDto
+import app.rustyfile.shared.network.dto.SearchResultsDto
+
+/** File operations used by the presentation layer. Kept as an interface for test fakes. */
+interface FileRepository {
+    suspend fun list(path: String, cursor: String? = null): AppResult<DirListingDto>
+
+    suspend fun search(query: String, scope: String = "names"): AppResult<SearchResultsDto>
+
+    suspend fun readText(path: String): AppResult<String>
+
+    suspend fun saveText(path: String, content: String): AppResult<Unit>
+
+    suspend fun readBytes(path: String): AppResult<ByteArray>
+
+    suspend fun thumbnail(path: String, size: Int = 256): AppResult<ByteArray>
+
+    suspend fun download(path: String, targetPath: String): AppResult<Unit>
+}
+
+/** [FileRepository] backed by the RustyFile HTTP API and the active session. */
+class RemoteFileRepository(
+    private val api: ApiClient,
+    private val authRepository: AuthRepository,
+) : FileRepository {
+    private suspend fun connection(): Pair<String, String>? {
+        val serverUrl = authRepository.session.value?.serverUrl ?: return null
+        val token = authRepository.currentToken() ?: return null
+        return serverUrl to token
+    }
+
+    private suspend fun <T> withConnection(
+        block: suspend (serverUrl: String, token: String) -> AppResult<T>,
+    ): AppResult<T> {
+        val connection = connection()
+            ?: return AppResult.Failure(AppError.Validation("Not connected"))
+        return block(connection.first, connection.second)
+    }
+
+    override suspend fun list(path: String, cursor: String?): AppResult<DirListingDto> =
+        withConnection { url, token -> api.listDirectory(url, token, path, cursor = cursor) }
+
+    override suspend fun search(query: String, scope: String): AppResult<SearchResultsDto> =
+        withConnection { url, token -> api.search(url, token, query, scope) }
+
+    override suspend fun readText(path: String): AppResult<String> =
+        withConnection { url, token ->
+            when (val result = api.readFileInfo(url, token, path)) {
+                is AppResult.Failure -> result
+                is AppResult.Success -> AppResult.Success(result.value.content.orEmpty())
+            }
+        }
+
+    override suspend fun saveText(path: String, content: String): AppResult<Unit> =
+        withConnection { url, token -> api.saveText(url, token, path, content) }
+
+    override suspend fun readBytes(path: String): AppResult<ByteArray> =
+        withConnection { url, token -> api.readBytes(url, token, path) }
+
+    override suspend fun thumbnail(path: String, size: Int): AppResult<ByteArray> =
+        withConnection { url, token -> api.thumbnail(url, token, path, size) }
+
+    override suspend fun download(path: String, targetPath: String): AppResult<Unit> =
+        withConnection { url, token -> api.downloadTo(url, token, path, targetPath) }
+}

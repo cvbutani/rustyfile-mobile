@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val container = (application as RustyFileApplication).container
+        val downloadDir = ((getExternalFilesDir(null) ?: filesDir).absolutePath) + "/downloads"
 
         setContent {
             RustyFileTheme {
@@ -44,7 +45,11 @@ class MainActivity : ComponentActivity() {
                     } else {
                         BrowseRoute(
                             viewModel = viewModel(
-                                factory = BrowseViewModel.factory(container.browseStateHolder),
+                                factory = BrowseViewModel.factory(
+                                    container.browseStateHolder,
+                                    container.fileRepository,
+                                    downloadDir,
+                                ),
                             ),
                             onDisconnect = {
                                 scope.launch { container.authRepository.clear() }
