@@ -5,6 +5,7 @@ import app.rustyfile.shared.core.AppResult
 import app.rustyfile.shared.network.dto.DirListingDto
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -16,6 +17,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 
 class ApiClientTest {
+    private fun MockRequestHandleScope.json(body: String) =
+        respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+
     private fun client(handler: MockRequestHandler): ApiClient =
         ApiClient(HttpClientFactory().create(MockEngine(handler)))
 
@@ -107,5 +111,42 @@ class ApiClientTest {
         val result = api.listDirectory("http://srv", "rf_x")
 
         assertIs<AppResult.Failure>(result)
+    }
+
+    @Test
+    fun libraryEndpointsParseResponses() = runTest {
+        val api = client { request ->
+            when (request.url.encodedPath) {
+                "/api/favorites" -> json("""{"favorites":["a.txt"]}""")
+                "/api/trash" -> json(
+                    """{"entries":[{"id":1,"original_path":"old.txt","is_dir":false,"size_bytes":5,"trashed_at":1}]}""",
+                )
+                "/api/versions" -> json(
+                    """{"versions":[{"id":10,"path":"a.txt","version":1,"size_bytes":3,"created_at":1}]}""",
+                )
+                "/api/recent" -> json("""{"entries":[{"path":"a.txt","kind":"modified","ts":1}]}""")
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+
+        val favorites = assertIs<AppResult.Success<app.rustyfile.shared.network.dto.FavoritesDto>>(
+            api.listFavorites("http://srv", "rf_x"),
+        ).value
+        assertEquals(listOf("a.txt"), favorites.favorites)
+
+        val trash = assertIs<AppResult.Success<app.rustyfile.shared.network.dto.TrashListDto>>(
+            api.listTrash("http://srv", "rf_x"),
+        ).value
+        assertEquals("old.txt", trash.entries.single().originalPath)
+
+        val versions = assertIs<AppResult.Success<app.rustyfile.shared.network.dto.VersionListDto>>(
+            api.listVersions("http://srv", "rf_x", "a.txt"),
+        ).value
+        assertEquals(1, versions.versions.size)
+
+        val recent = assertIs<AppResult.Success<app.rustyfile.shared.network.dto.RecentDto>>(
+            api.recent("http://srv", "rf_x"),
+        ).value
+        assertEquals("a.txt", recent.entries.single().path)
     }
 }

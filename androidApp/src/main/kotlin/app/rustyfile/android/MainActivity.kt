@@ -17,7 +17,12 @@ import app.rustyfile.android.ui.login.LoginViewModel
 import app.rustyfile.android.ui.theme.RustyFileTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import app.rustyfile.android.ui.library.LibraryRoute
+import app.rustyfile.android.ui.library.LibraryViewModel
 import app.rustyfile.android.work.SyncWorker
 import app.rustyfile.android.work.UploadWorker
 import kotlinx.coroutines.launch
@@ -52,20 +57,37 @@ class MainActivity : ComponentActivity() {
                             ),
                         )
                     } else {
-                        BrowseRoute(
-                            viewModel = viewModel(
-                                factory = BrowseViewModel.factory(
-                                    container.browseStateHolder,
-                                    container.fileRepository,
-                                    container.uploadManager,
-                                    downloadDir,
-                                    onUploadQueued = { UploadWorker.enqueue(this@MainActivity) },
-                                ),
+                        val browseViewModel: BrowseViewModel = viewModel(
+                            factory = BrowseViewModel.factory(
+                                container.browseStateHolder,
+                                container.fileRepository,
+                                container.uploadManager,
+                                downloadDir,
+                                onUploadQueued = { UploadWorker.enqueue(this@MainActivity) },
                             ),
-                            onDisconnect = {
-                                scope.launch { container.authRepository.clear() }
-                            },
                         )
+                        var showLibrary by remember { mutableStateOf(false) }
+
+                        if (showLibrary) {
+                            LibraryRoute(
+                                viewModel = viewModel(
+                                    factory = LibraryViewModel.factory(container.libraryStateHolder),
+                                ),
+                                onBack = { showLibrary = false },
+                                onOpenPath = { path ->
+                                    browseViewModel.open(path)
+                                    showLibrary = false
+                                },
+                            )
+                        } else {
+                            BrowseRoute(
+                                viewModel = browseViewModel,
+                                onDisconnect = {
+                                    scope.launch { container.authRepository.clear() }
+                                },
+                                onOpenLibrary = { showLibrary = true },
+                            )
+                        }
                     }
                 }
             }

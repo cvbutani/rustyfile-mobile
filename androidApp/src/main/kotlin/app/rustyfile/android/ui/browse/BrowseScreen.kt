@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 fun BrowseRoute(
     viewModel: BrowseViewModel,
     onDisconnect: () -> Unit,
+    onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -95,6 +96,7 @@ fun BrowseRoute(
             onClearSearch = viewModel::clearSearch,
             onDismissNotice = viewModel::clearNotice,
             onDisconnect = onDisconnect,
+            onOpenLibrary = onOpenLibrary,
             modifier = modifier,
         )
     }
@@ -115,6 +117,7 @@ fun BrowseScreen(
     onClearSearch: () -> Unit,
     onDismissNotice: () -> Unit,
     onDisconnect: () -> Unit,
+    onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { padding ->
@@ -126,6 +129,7 @@ fun BrowseScreen(
                 TextButton(onClick = onUp, enabled = state.path.isNotBlank()) { Text("UP") }
                 TextButton(onClick = onRefresh) { Text("REFRESH") }
                 TextButton(onClick = onPickUpload) { Text("UPLOAD") }
+                TextButton(onClick = onOpenLibrary) { Text("LIBRARY") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDisconnect) { Text("DISCONNECT") }
             }

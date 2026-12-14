@@ -4,8 +4,14 @@ import app.rustyfile.shared.core.AppError
 import app.rustyfile.shared.core.AppResult
 import app.rustyfile.shared.network.dto.ChangesPageDto
 import app.rustyfile.shared.network.dto.DirListingDto
+import app.rustyfile.shared.network.dto.FavoritesDto
 import app.rustyfile.shared.network.dto.FileInfoDto
+import app.rustyfile.shared.network.dto.RecentDto
+import app.rustyfile.shared.network.dto.RestoreTrashDto
+import app.rustyfile.shared.network.dto.RestoreVersionDto
 import app.rustyfile.shared.network.dto.SearchResultsDto
+import app.rustyfile.shared.network.dto.TrashListDto
+import app.rustyfile.shared.network.dto.VersionListDto
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
@@ -15,6 +21,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.request.delete
 import io.ktor.client.statement.HttpResponse
@@ -22,6 +29,7 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
@@ -310,8 +318,85 @@ class ApiClient(
         token: String,
         path: String,
         targetPath: String,
+    ): AppResult<Unit> = streamToFile(
+        url(serverUrl, "/api/fs/download/${encodePath(path)}"),
+        token,
+        targetPath,
+    )
+
+    // ── Library: trash, versions, favorites, recent ───────────────────────
+
+    suspend fun listTrash(serverUrl: String, token: String): AppResult<TrashListDto> = getJson(
+        url(serverUrl, "/api/trash"),
+        token,
+    ) { json.decodeFromString<TrashListDto>(it) }
+
+    /** Restores a trashed item; returns the (possibly renamed) restored path. */
+    suspend fun restoreTrash(
+        serverUrl: String,
+        token: String,
+        id: Long,
+        rename: Boolean = false,
+    ): AppResult<String> {
+        val target = url(serverUrl, "/api/trash/$id/restore" + if (rename) "?rename=true" else "")
+        return when (val result = send(HttpMethod.Post, target, token)) {
+            is AppResult.Failure -> result
+            is AppResult.Success ->
+                decodeBody(result.value) { json.decodeFromString<RestoreTrashDto>(it).path }
+        }
+    }
+
+    suspend fun purgeTrash(serverUrl: String, token: String, id: Long): AppResult<Unit> =
+        send(HttpMethod.Delete, url(serverUrl, "/api/trash/$id"), token).mapUnit()
+
+    suspend fun listVersions(
+        serverUrl: String,
+        token: String,
+        path: String,
+    ): AppResult<VersionListDto> = getJson(
+        url(serverUrl, "/api/versions"),
+        token,
+        configure = { parameter("path", path) },
+    ) { json.decodeFromString<VersionListDto>(it) }
+
+    suspend fun restoreVersion(serverUrl: String, token: String, id: Long): AppResult<String> =
+        when (val result = send(HttpMethod.Post, url(serverUrl, "/api/versions/$id/restore"), token)) {
+            is AppResult.Failure -> result
+            is AppResult.Success ->
+                decodeBody(result.value) { json.decodeFromString<RestoreVersionDto>(it).path }
+        }
+
+    suspend fun downloadVersion(
+        serverUrl: String,
+        token: String,
+        id: Long,
+        targetPath: String,
+    ): AppResult<Unit> = streamToFile(url(serverUrl, "/api/versions/$id/download"), token, targetPath)
+
+    suspend fun listFavorites(serverUrl: String, token: String): AppResult<FavoritesDto> = getJson(
+        url(serverUrl, "/api/favorites"),
+        token,
+    ) { json.decodeFromString<FavoritesDto>(it) }
+
+    suspend fun addFavorite(serverUrl: String, token: String, path: String): AppResult<Unit> =
+        send(HttpMethod.Put, url(serverUrl, "/api/favorites/${encodePath(path)}"), token).mapUnit()
+
+    suspend fun removeFavorite(serverUrl: String, token: String, path: String): AppResult<Unit> =
+        send(HttpMethod.Delete, url(serverUrl, "/api/favorites/${encodePath(path)}"), token).mapUnit()
+
+    suspend fun recent(serverUrl: String, token: String, limit: Int = 50): AppResult<RecentDto> =
+        getJson(
+            url(serverUrl, "/api/recent"),
+            token,
+            configure = { parameter("limit", limit) },
+        ) { json.decodeFromString<RecentDto>(it) }
+
+    private suspend fun streamToFile(
+        url: String,
+        token: String,
+        targetPath: String,
     ): AppResult<Unit> = try {
-        val response = httpClient.get(url(serverUrl, "/api/fs/download/${encodePath(path)}")) {
+        val response = httpClient.get(url) {
             bearer(token)
         }
         if (!response.status.isSuccess()) {
@@ -328,6 +413,42 @@ class ApiClient(
         throw e
     } catch (e: Exception) {
         AppResult.Failure(AppError.Network(e.message ?: "Download failed"))
+    }
+
+    private suspend fun send(
+        method: HttpMethod,
+        url: String,
+        token: String,
+        configure: HttpRequestBuilder.() -> Unit = {},
+    ): AppResult<HttpResponse> = try {
+        val response = httpClient.request(url) {
+            this.method = method
+            bearer(token)
+            configure()
+        }
+        if (response.status.isSuccess()) {
+            AppResult.Success(response)
+        } else {
+            AppResult.Failure(response.toApiError())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppResult.Failure(AppError.Network(e.message ?: "Network request failed"))
+    }
+
+    private suspend fun <T> decodeBody(
+        response: HttpResponse,
+        decode: (String) -> T,
+    ): AppResult<T> = try {
+        AppResult.Success(decode(response.bodyAsText()))
+    } catch (e: Exception) {
+        AppResult.Failure(AppError.Unexpected("Invalid server response: ${e.message}"))
+    }
+
+    private fun AppResult<HttpResponse>.mapUnit(): AppResult<Unit> = when (this) {
+        is AppResult.Failure -> this
+        is AppResult.Success -> AppResult.Success(Unit)
     }
 
     private suspend fun getText(

@@ -83,3 +83,44 @@ data class ChangesPageDto(
     /** Cursor too old or ahead of the journal: the client must resync fully. */
     val reset: Boolean = false,
 )
+
+// ── Library (trash / versions / favorites / recent) ──────────────────────
+
+@Serializable
+data class TrashEntryDto(
+    val id: Long,
+    @SerialName("original_path") val originalPath: String,
+    @SerialName("is_dir") val isDir: Boolean,
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
+    @SerialName("trashed_at") val trashedAt: Long,
+)
+
+@Serializable
+data class TrashListDto(val entries: List<TrashEntryDto> = emptyList())
+
+@Serializable
+data class RestoreTrashDto(val path: String, val message: String = "")
+
+@Serializable
+data class VersionDto(
+    val id: Long,
+    val path: String,
+    val version: Long,
+    @SerialName("size_bytes") val sizeBytes: Long,
+    @SerialName("created_at") val createdAt: Long,
+)
+
+@Serializable
+data class VersionListDto(val versions: List<VersionDto> = emptyList())
+
+@Serializable
+data class RestoreVersionDto(val path: String, val message: String = "")
+
+@Serializable
+data class FavoritesDto(val favorites: List<String> = emptyList())
+
+@Serializable
+data class RecentEntryDto(val path: String, val kind: String, val ts: Long)
+
+@Serializable
+data class RecentDto(val entries: List<RecentEntryDto> = emptyList())
