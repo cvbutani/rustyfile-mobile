@@ -9,10 +9,14 @@ import app.rustyfile.shared.network.dto.SearchResultsDto
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
+import io.ktor.client.request.head
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.request.delete
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
@@ -30,9 +34,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import okio.BufferedSink
+import okio.ByteString.Companion.toByteString
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import okio.buffer
+import kotlin.io.encoding.Base64
 
 /**
  * Thin, stateless wrapper over the RustyFile HTTP API.
@@ -139,6 +145,117 @@ class ApiClient(
             parameter("limit", limit)
         },
     ) { json.decodeFromString<ChangesPageDto>(it) }
+
+    // ── TUS 1.0.0 resumable uploads ────────────────────────────────────────
+
+    /** Creates an upload and returns its id (last segment of the Location header). */
+    suspend fun createUpload(
+        serverUrl: String,
+        token: String,
+        filename: String,
+        destination: String,
+        totalBytes: Long,
+    ): AppResult<String> = try {
+        val metadata = buildString {
+            append("filename ").append(Base64.Default.encode(filename.encodeToByteArray()))
+            if (destination.isNotBlank()) {
+                append(",destination ")
+                append(Base64.Default.encode(destination.encodeToByteArray()))
+            }
+        }
+
+        val response = httpClient.post(url(serverUrl, "/api/tus")) {
+            bearer(token)
+            header("Upload-Length", totalBytes.toString())
+            header("Upload-Metadata", metadata)
+            header("Tus-Resumable", "1.0.0")
+        }
+
+        if (response.status.isSuccess()) {
+            val location = response.headers[HttpHeaders.Location]
+                ?: return AppResult.Failure(AppError.Unexpected("Missing Location header"))
+            AppResult.Success(location.substringAfterLast('/'))
+        } else {
+            AppResult.Failure(response.toApiError())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppResult.Failure(AppError.Network(e.message ?: "Upload could not be created"))
+    }
+
+    /** Appends one chunk and returns the new server offset. */
+    suspend fun uploadChunk(
+        serverUrl: String,
+        token: String,
+        uploadId: String,
+        offset: Long,
+        chunk: ByteArray,
+        withChecksum: Boolean = true,
+    ): AppResult<Long> = try {
+        val response = httpClient.patch(url(serverUrl, "/api/tus/$uploadId")) {
+            bearer(token)
+            header("Upload-Offset", offset.toString())
+            header("Tus-Resumable", "1.0.0")
+            contentType(ContentType("application", "offset+octet-stream"))
+            if (withChecksum) {
+                val digest = chunk.toByteString().sha256().toByteArray()
+                header("Upload-Checksum", "sha256 " + Base64.Default.encode(digest))
+            }
+            setBody(chunk)
+        }
+
+        if (response.status.isSuccess()) {
+            AppResult.Success(
+                response.headers["Upload-Offset"]?.toLongOrNull() ?: (offset + chunk.size),
+            )
+        } else if (response.status.value == 460) {
+            AppResult.Failure(AppError.Unexpected("Chunk checksum mismatch"))
+        } else {
+            AppResult.Failure(response.toApiError())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppResult.Failure(AppError.Network(e.message ?: "Chunk upload failed"))
+    }
+
+    /** Current server offset for an upload (resume point). */
+    suspend fun uploadOffset(
+        serverUrl: String,
+        token: String,
+        uploadId: String,
+    ): AppResult<Long> = try {
+        val response = httpClient.head(url(serverUrl, "/api/tus/$uploadId")) {
+            bearer(token)
+            header("Tus-Resumable", "1.0.0")
+        }
+        if (response.status.isSuccess()) {
+            AppResult.Success(response.headers["Upload-Offset"]?.toLongOrNull() ?: 0L)
+        } else {
+            AppResult.Failure(response.toApiError())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppResult.Failure(AppError.Network(e.message ?: "Upload state unavailable"))
+    }
+
+    suspend fun cancelUpload(
+        serverUrl: String,
+        token: String,
+        uploadId: String,
+    ): AppResult<Unit> = try {
+        val response = httpClient.delete(url(serverUrl, "/api/tus/$uploadId")) {
+            bearer(token)
+            header("Tus-Resumable", "1.0.0")
+        }
+        if (response.status.isSuccess()) AppResult.Success(Unit) else AppResult.Failure(response.toApiError())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppResult.Failure(AppError.Network(e.message ?: "Upload could not be cancelled"))
+    }
 
     /** Overwrites a text file. */
     suspend fun saveText(

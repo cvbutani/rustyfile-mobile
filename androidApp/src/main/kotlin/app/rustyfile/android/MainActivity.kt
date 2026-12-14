@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import app.rustyfile.android.work.SyncWorker
+import app.rustyfile.android.work.UploadWorker
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -56,7 +57,9 @@ class MainActivity : ComponentActivity() {
                                 factory = BrowseViewModel.factory(
                                     container.browseStateHolder,
                                     container.fileRepository,
+                                    container.uploadManager,
                                     downloadDir,
+                                    onUploadQueued = { UploadWorker.enqueue(this@MainActivity) },
                                 ),
                             ),
                             onDisconnect = {

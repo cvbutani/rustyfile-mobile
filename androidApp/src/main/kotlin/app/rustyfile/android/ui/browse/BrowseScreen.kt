@@ -1,6 +1,8 @@
 package app.rustyfile.android.ui.browse
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -17,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -25,17 +28,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.rustyfile.android.util.copyToUploadCache
+import app.rustyfile.shared.data.UploadTask
 import app.rustyfile.shared.network.dto.FileEntryDto
 import app.rustyfile.shared.network.dto.SearchHitDto
 import app.rustyfile.shared.presentation.browse.Breadcrumb
 import app.rustyfile.shared.presentation.browse.BrowseUiState
+import kotlinx.coroutines.launch
 
 @Composable
 fun BrowseRoute(
@@ -46,6 +54,17 @@ fun BrowseRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val viewer by viewModel.viewer.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val uploads by viewModel.uploads.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                copyToUploadCache(context, uri)?.let(viewModel::enqueueUpload)
+            }
+        }
+    }
 
     BackHandler(enabled = viewer != null) { viewModel.closeViewer() }
 
@@ -65,6 +84,8 @@ fun BrowseRoute(
         null -> BrowseScreen(
             state = state,
             notice = notice,
+            uploads = uploads,
+            onPickUpload = { picker.launch(arrayOf("*/*")) },
             onEntryClick = viewModel::onEntryClick,
             onOpen = viewModel::open,
             onUp = viewModel::up,
@@ -83,6 +104,8 @@ fun BrowseRoute(
 fun BrowseScreen(
     state: BrowseUiState,
     notice: String?,
+    uploads: List<UploadTask>,
+    onPickUpload: () -> Unit,
     onEntryClick: (FileEntryDto) -> Unit,
     onOpen: (String) -> Unit,
     onUp: () -> Unit,
@@ -102,6 +125,7 @@ fun BrowseScreen(
             ) {
                 TextButton(onClick = onUp, enabled = state.path.isNotBlank()) { Text("UP") }
                 TextButton(onClick = onRefresh) { Text("REFRESH") }
+                TextButton(onClick = onPickUpload) { Text("UPLOAD") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDisconnect) { Text("DISCONNECT") }
             }
@@ -134,6 +158,41 @@ fun BrowseScreen(
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = onDismissNotice) { Text("OK") }
+                    }
+                }
+            }
+
+            if (uploads.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    uploads.take(3).forEach { task ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = task.filename,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${(task.progress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { task.progress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            task.error?.let { error ->
+                                Text(
+                                    text = error,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }

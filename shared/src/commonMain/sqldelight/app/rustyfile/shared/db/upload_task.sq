@@ -1,0 +1,33 @@
+CREATE TABLE upload_task (
+    id TEXT NOT NULL PRIMARY KEY,
+    local_path TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    total_bytes INTEGER NOT NULL,
+    uploaded_bytes INTEGER NOT NULL DEFAULT 0,
+    tus_id TEXT,
+    state TEXT NOT NULL,
+    error TEXT
+);
+
+upsert:
+INSERT OR REPLACE INTO upload_task(id, local_path, destination, filename, total_bytes, uploaded_bytes, tus_id, state, error)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+all:
+SELECT * FROM upload_task ORDER BY rowid DESC;
+
+pending:
+SELECT * FROM upload_task WHERE state IN ('QUEUED', 'UPLOADING', 'PAUSED') ORDER BY rowid ASC;
+
+byId:
+SELECT * FROM upload_task WHERE id = ?;
+
+setProgress:
+UPDATE upload_task SET uploaded_bytes = ?, tus_id = COALESCE(?, tus_id) WHERE id = ?;
+
+setState:
+UPDATE upload_task SET state = ?, error = ? WHERE id = ?;
+
+delete:
+DELETE FROM upload_task WHERE id = ?;

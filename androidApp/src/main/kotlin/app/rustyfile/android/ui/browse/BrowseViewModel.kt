@@ -12,6 +12,8 @@ import app.rustyfile.shared.domain.FileKinds
 import app.rustyfile.shared.network.dto.FileEntryDto
 import app.rustyfile.shared.presentation.browse.BrowseStateHolder
 import app.rustyfile.shared.presentation.browse.BrowseUiState
+import app.rustyfile.shared.transfers.UploadManager
+import app.rustyfile.shared.data.UploadTask
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +41,14 @@ sealed interface ViewerScreen {
 class BrowseViewModel(
     private val stateHolder: BrowseStateHolder,
     private val repository: FileRepository,
+    private val uploadManager: UploadManager,
     private val downloadDir: String,
+    private val onUploadQueued: () -> Unit,
 ) : ViewModel() {
     val state: StateFlow<BrowseUiState> = stateHolder.state
+
+    /** Upload queue exposed to the transfers UI. */
+    val uploads: StateFlow<List<UploadTask>> = uploadManager.uploads
 
     private val _viewer = MutableStateFlow<ViewerScreen?>(null)
     val viewer: StateFlow<ViewerScreen?> = _viewer.asStateFlow()
@@ -100,6 +107,22 @@ class BrowseViewModel(
         _notice.value = null
     }
 
+    /** Queues a copied document for upload into the current directory. */
+    fun enqueueUpload(localPath: String) {
+        val destination = stateHolder.state.value.path
+        viewModelScope.launch {
+            when (val result = uploadManager.enqueue(localPath, destination)) {
+                is AppResult.Success -> {
+                    _notice.value = "Queued ${result.value.filename}"
+                    uploadManager.start()
+                    onUploadQueued()
+                }
+                is AppResult.Failure ->
+                    _notice.value = "Upload failed: ${result.error.message()}"
+            }
+        }
+    }
+
     private fun openEditor(path: String) {
         _viewer.value = ViewerScreen.Editor(path = path, content = "", loading = true)
         viewModelScope.launch {
@@ -150,9 +173,19 @@ class BrowseViewModel(
         fun factory(
             stateHolder: BrowseStateHolder,
             repository: FileRepository,
+            uploadManager: UploadManager,
             downloadDir: String,
+            onUploadQueued: () -> Unit,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { BrowseViewModel(stateHolder, repository, downloadDir) }
+            initializer {
+                BrowseViewModel(
+                    stateHolder,
+                    repository,
+                    uploadManager,
+                    downloadDir,
+                    onUploadQueued,
+                )
+            }
         }
     }
 }

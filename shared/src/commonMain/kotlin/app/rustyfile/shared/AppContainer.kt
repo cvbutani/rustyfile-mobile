@@ -11,12 +11,15 @@ import app.rustyfile.shared.data.RemoteFileRepository
 import app.rustyfile.shared.db.DatabaseDriverFactory
 import app.rustyfile.shared.db.RustyFileDatabase
 import app.rustyfile.shared.db.SqlDelightCache
+import app.rustyfile.shared.db.SqlDelightUploadQueue
+import app.rustyfile.shared.data.UploadQueue
 import app.rustyfile.shared.network.ApiClient
 import app.rustyfile.shared.network.HttpClientFactory
 import app.rustyfile.shared.presentation.browse.BrowseStateHolder
 import app.rustyfile.shared.presentation.login.LoginStateHolder
 import app.rustyfile.shared.settings.SettingsStore
 import app.rustyfile.shared.sync.SyncEngine
+import app.rustyfile.shared.transfers.UploadManager
 import io.ktor.client.HttpClient
 
 /**
@@ -61,12 +64,18 @@ class AppContainer(
     val syncEngine: SyncEngine =
         SyncEngine(apiClientLazy.value, authRepository, fileCache, fileCache)
 
+    val uploadQueue: UploadQueue = SqlDelightUploadQueue(database)
+
+    val uploadManager: UploadManager =
+        UploadManager(apiClientLazy.value, authRepository, uploadQueue, dispatchers = dispatchers)
+
     val browseStateHolder: BrowseStateHolder = BrowseStateHolder(fileRepository, dispatchers)
 
     /** Releases the HTTP client and cancels state-holder coroutines. */
     fun close() {
         loginStateHolder.clear()
         browseStateHolder.clear()
+        uploadManager.clear()
         if (httpClientLazy.isInitialized()) {
             httpClient.close()
         }
