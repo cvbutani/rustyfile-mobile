@@ -2,13 +2,9 @@ package app.rustyfile.shared.db
 
 import android.content.Context
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 
-actual class DatabaseDriverFactory(
-    @Suppress("unused") // Used by AndroidSqliteDriver once the schema exists (Phase 3).
-    private val context: Context,
-) {
-    actual fun createDriver(): SqlDriver {
-        // TODO(Phase 3): AndroidSqliteDriver(RustyFileDatabase.Schema, context, "rustyfile.db")
-        TODO("SQLDelight schema lands in Phase 3")
-    }
+class AndroidDatabaseDriverFactory(private val context: Context) : DatabaseDriverFactory {
+    override fun createDriver(): SqlDriver =
+        AndroidSqliteDriver(RustyFileDatabase.Schema, context, "rustyfile.db")
 }

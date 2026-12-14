@@ -5,6 +5,7 @@ import app.rustyfile.shared.core.AppError
 import app.rustyfile.shared.core.AppResult
 import app.rustyfile.shared.network.ApiClient
 import app.rustyfile.shared.network.dto.DirListingDto
+import app.rustyfile.shared.network.dto.FileEntryDto
 import app.rustyfile.shared.network.dto.SearchResultsDto
 
 /** File operations used by the presentation layer. Kept as an interface for test fakes. */
@@ -22,12 +23,16 @@ interface FileRepository {
     suspend fun thumbnail(path: String, size: Int = 256): AppResult<ByteArray>
 
     suspend fun download(path: String, targetPath: String): AppResult<Unit>
+
+    /** Offline fallback: entries for a directory from the local cache. */
+    suspend fun cachedListing(path: String): List<FileEntryDto>
 }
 
 /** [FileRepository] backed by the RustyFile HTTP API and the active session. */
 class RemoteFileRepository(
     private val api: ApiClient,
     private val authRepository: AuthRepository,
+    private val cache: FileCache,
 ) : FileRepository {
     private suspend fun connection(): Pair<String, String>? {
         val serverUrl = authRepository.session.value?.serverUrl ?: return null
@@ -44,7 +49,14 @@ class RemoteFileRepository(
     }
 
     override suspend fun list(path: String, cursor: String?): AppResult<DirListingDto> =
-        withConnection { url, token -> api.listDirectory(url, token, path, cursor = cursor) }
+        when (val result = withConnection { url, token -> api.listDirectory(url, token, path, cursor = cursor) }) {
+            is AppResult.Success -> {
+                // Populate the cache as the user browses (the sync engine keeps it fresh).
+                cache.upsert(result.value.items)
+                result
+            }
+            is AppResult.Failure -> result
+        }
 
     override suspend fun search(query: String, scope: String): AppResult<SearchResultsDto> =
         withConnection { url, token -> api.search(url, token, query, scope) }
@@ -68,4 +80,6 @@ class RemoteFileRepository(
 
     override suspend fun download(path: String, targetPath: String): AppResult<Unit> =
         withConnection { url, token -> api.downloadTo(url, token, path, targetPath) }
+
+    override suspend fun cachedListing(path: String): List<FileEntryDto> = cache.children(path)
 }

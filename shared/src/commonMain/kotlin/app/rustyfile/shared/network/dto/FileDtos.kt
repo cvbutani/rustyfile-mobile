@@ -62,3 +62,24 @@ data class SearchResultsDto(
     val total: Int = 0,
     val query: String = "",
 )
+
+/** One entry of the delta-sync journal. */
+@Serializable
+data class ChangeDto(
+    val id: Long,
+    val path: String,
+    /** `created`, `modified`, `deleted` or `renamed`. */
+    val kind: String,
+    @SerialName("old_path") val oldPath: String? = null,
+    val ts: Long = 0,
+)
+
+/** `GET /api/changes` response. */
+@Serializable
+data class ChangesPageDto(
+    val changes: List<ChangeDto> = emptyList(),
+    @SerialName("next_cursor") val nextCursor: Long = 0,
+    @SerialName("has_more") val hasMore: Boolean = false,
+    /** Cursor too old or ahead of the journal: the client must resync fully. */
+    val reset: Boolean = false,
+)

@@ -1,0 +1,13 @@
+CREATE TABLE sync_state (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+get:
+SELECT value FROM sync_state WHERE key = ?;
+
+put:
+INSERT OR REPLACE INTO sync_state(key, value) VALUES (?, ?);
+
+deleteAll:
+DELETE FROM sync_state;

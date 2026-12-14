@@ -3,7 +3,9 @@ package app.rustyfile.android
 import android.app.Application
 import app.rustyfile.shared.AppContainer
 import app.rustyfile.shared.auth.AndroidTokenStore
+import app.rustyfile.shared.db.AndroidDatabaseDriverFactory
 import app.rustyfile.shared.settings.SharedPreferencesSettingsStore
+import app.rustyfile.android.work.SyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,14 +19,22 @@ class RustyFileApplication : Application() {
         AppContainer(
             tokenStore = AndroidTokenStore(applicationContext),
             settingsStore = SharedPreferencesSettingsStore(applicationContext),
+            databaseDriverFactory = AndroidDatabaseDriverFactory(applicationContext),
             defaultServerUrl = DEFAULT_BASE_URL,
         )
     }
 
     override fun onCreate() {
         super.onCreate()
-        // Restore the persisted session before the first frame settles.
-        appScope.launch { container.authRepository.restore() }
+        SyncWorker.schedule(this)
+        // Restore the persisted session before the first frame settles, then
+        // kick off a background sync when already signed in.
+        appScope.launch {
+            container.authRepository.restore()
+            if (container.authRepository.session.value != null) {
+                SyncWorker.syncNow(applicationContext)
+            }
+        }
     }
 
     companion object {

@@ -8,11 +8,15 @@ import app.rustyfile.shared.core.DefaultDispatcherProvider
 import app.rustyfile.shared.core.DispatcherProvider
 import app.rustyfile.shared.data.FileRepository
 import app.rustyfile.shared.data.RemoteFileRepository
+import app.rustyfile.shared.db.DatabaseDriverFactory
+import app.rustyfile.shared.db.RustyFileDatabase
+import app.rustyfile.shared.db.SqlDelightCache
 import app.rustyfile.shared.network.ApiClient
 import app.rustyfile.shared.network.HttpClientFactory
 import app.rustyfile.shared.presentation.browse.BrowseStateHolder
 import app.rustyfile.shared.presentation.login.LoginStateHolder
 import app.rustyfile.shared.settings.SettingsStore
+import app.rustyfile.shared.sync.SyncEngine
 import io.ktor.client.HttpClient
 
 /**
@@ -25,9 +29,15 @@ import io.ktor.client.HttpClient
 class AppContainer(
     tokenStore: TokenStore,
     settingsStore: SettingsStore,
+    databaseDriverFactory: DatabaseDriverFactory,
     defaultServerUrl: String = DEFAULT_BASE_URL,
     dispatchers: DispatcherProvider = DefaultDispatcherProvider,
 ) {
+    private val database = RustyFileDatabase(databaseDriverFactory.createDriver())
+
+    /** Local tree mirror + sync cursor (also implements SyncStateStore). */
+    val fileCache: SqlDelightCache = SqlDelightCache(database)
+
     private val httpClientLazy = lazy { HttpClientFactory().create() }
     val httpClient: HttpClient by httpClientLazy
 
@@ -45,7 +55,11 @@ class AppContainer(
     val loginStateHolder: LoginStateHolder =
         LoginStateHolder(authRepository, defaultServerUrl, dispatchers)
 
-    val fileRepository: FileRepository = RemoteFileRepository(apiClientLazy.value, authRepository)
+    val fileRepository: FileRepository =
+        RemoteFileRepository(apiClientLazy.value, authRepository, fileCache)
+
+    val syncEngine: SyncEngine =
+        SyncEngine(apiClientLazy.value, authRepository, fileCache, fileCache)
 
     val browseStateHolder: BrowseStateHolder = BrowseStateHolder(fileRepository, dispatchers)
 

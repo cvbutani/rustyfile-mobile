@@ -15,8 +15,10 @@ import app.rustyfile.android.ui.browse.BrowseViewModel
 import app.rustyfile.android.ui.login.LoginRoute
 import app.rustyfile.android.ui.login.LoginViewModel
 import app.rustyfile.android.ui.theme.RustyFileTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import app.rustyfile.android.work.SyncWorker
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -35,6 +37,12 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val session by container.authRepository.session.collectAsStateWithLifecycle()
                     val scope = rememberCoroutineScope()
+
+                    LaunchedEffect(session) {
+                        if (session != null) {
+                            SyncWorker.syncNow(this@MainActivity)
+                        }
+                    }
 
                     if (session == null) {
                         LoginRoute(

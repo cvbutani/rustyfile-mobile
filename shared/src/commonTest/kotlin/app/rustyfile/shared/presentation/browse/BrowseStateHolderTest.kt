@@ -54,6 +54,8 @@ private class FakeFileRepository : FileRepository {
 
     override suspend fun download(path: String, targetPath: String): AppResult<Unit> =
         AppResult.Success(Unit)
+
+    override suspend fun cachedListing(path: String): List<FileEntryDto> = emptyList()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

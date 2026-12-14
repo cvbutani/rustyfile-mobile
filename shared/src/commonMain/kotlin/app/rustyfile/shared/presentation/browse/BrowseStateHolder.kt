@@ -104,7 +104,17 @@ class BrowseStateHolder(
                     )
                 }
                 is AppResult.Failure -> _state.update {
-                    it.copy(loading = false, error = result.error.message())
+                    val cached = repository.cachedListing(path)
+                    it.copy(
+                        loading = false,
+                        items = cached,
+                        breadcrumbs = breadcrumbsFor(path),
+                        error = if (cached.isEmpty()) {
+                            result.error.message()
+                        } else {
+                            "${result.error.message()} (showing cached files)"
+                        },
+                    )
                 }
             }
         }

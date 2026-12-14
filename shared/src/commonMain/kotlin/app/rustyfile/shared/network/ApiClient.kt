@@ -2,6 +2,7 @@ package app.rustyfile.shared.network
 
 import app.rustyfile.shared.core.AppError
 import app.rustyfile.shared.core.AppResult
+import app.rustyfile.shared.network.dto.ChangesPageDto
 import app.rustyfile.shared.network.dto.DirListingDto
 import app.rustyfile.shared.network.dto.FileInfoDto
 import app.rustyfile.shared.network.dto.SearchResultsDto
@@ -25,6 +26,9 @@ import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import okio.BufferedSink
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -100,6 +104,41 @@ class ApiClient(
         token,
         configure = { parameter("content", true) },
     ) { json.decodeFromString<FileInfoDto>(it) }
+
+    /** Metadata for a file or a directory, discriminated from the JSON shape. */
+    suspend fun stat(
+        serverUrl: String,
+        token: String,
+        path: String,
+    ): AppResult<StatResult> = when (val text = getText(url(serverUrl, "/api/fs/${encodePath(path)}"), token)) {
+        is AppResult.Failure -> text
+        is AppResult.Success -> try {
+            val element = json.parseToJsonElement(text.value)
+            val isDirectory = element is JsonObject && element.jsonObject["items"] != null
+            if (isDirectory) {
+                AppResult.Success(StatResult.Directory(json.decodeFromJsonElement<DirListingDto>(element)))
+            } else {
+                AppResult.Success(StatResult.File(json.decodeFromJsonElement<FileInfoDto>(element)))
+            }
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.Unexpected("Invalid server response: ${e.message}"))
+        }
+    }
+
+    /** One page of the delta-sync journal. */
+    suspend fun changes(
+        serverUrl: String,
+        token: String,
+        since: Long,
+        limit: Int = 500,
+    ): AppResult<ChangesPageDto> = getJson(
+        url(serverUrl, "/api/changes"),
+        token,
+        configure = {
+            parameter("since", since)
+            parameter("limit", limit)
+        },
+    ) { json.decodeFromString<ChangesPageDto>(it) }
 
     /** Overwrites a text file. */
     suspend fun saveText(
@@ -263,3 +302,9 @@ private const val STREAM_BUFFER_BYTES = 64 * 1024
 
 @Serializable
 private data class ErrorBody(val error: String)
+
+/** Result of [ApiClient.stat]: the server returns a listing for dirs and file info for files. */
+sealed interface StatResult {
+    data class File(val info: FileInfoDto) : StatResult
+    data class Directory(val listing: DirListingDto) : StatResult
+}

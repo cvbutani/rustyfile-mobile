@@ -1,0 +1,37 @@
+CREATE TABLE file_node (
+    path TEXT NOT NULL PRIMARY KEY,
+    parent TEXT NOT NULL,
+    name TEXT NOT NULL,
+    is_dir INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    modified TEXT NOT NULL,
+    mime_type TEXT,
+    extension TEXT
+);
+
+CREATE INDEX file_node_parent ON file_node(parent);
+
+upsert:
+INSERT OR REPLACE INTO file_node(path, parent, name, is_dir, size, modified, mime_type, extension)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+children:
+SELECT * FROM file_node WHERE parent = ? ORDER BY is_dir DESC, name COLLATE NOCASE ASC;
+
+byPath:
+SELECT * FROM file_node WHERE path = ?;
+
+byPrefix:
+SELECT * FROM file_node WHERE path = ? OR path LIKE ? ESCAPE '\' ORDER BY path;
+
+deletePath:
+DELETE FROM file_node WHERE path = ? OR path LIKE ? ESCAPE '\';
+
+deleteChildren:
+DELETE FROM file_node WHERE parent = ?;
+
+deleteAll:
+DELETE FROM file_node;
+
+countAll:
+SELECT COUNT(*) FROM file_node;

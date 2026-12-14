@@ -59,6 +59,7 @@ kotlin {
         // Host-side Android unit tests (commonTest runs here as well) use JUnit 4.
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)
+            implementation(libs.sqldelight.sqlite.driver)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

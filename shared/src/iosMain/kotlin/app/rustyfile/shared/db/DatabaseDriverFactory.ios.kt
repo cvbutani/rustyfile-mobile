@@ -1,10 +1,9 @@
 package app.rustyfile.shared.db
 
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.native.NativeSqliteDriver
 
-actual class DatabaseDriverFactory {
-    actual fun createDriver(): SqlDriver {
-        // TODO(Phase 3): NativeSqliteDriver(RustyFileDatabase.Schema, "rustyfile.db")
-        TODO("SQLDelight schema lands in Phase 3")
-    }
+class IosDatabaseDriverFactory : DatabaseDriverFactory {
+    override fun createDriver(): SqlDriver =
+        NativeSqliteDriver(RustyFileDatabase.Schema, "rustyfile.db")
 }
