@@ -6,6 +6,7 @@ import app.rustyfile.shared.auth.AndroidTokenStore
 import app.rustyfile.shared.db.AndroidDatabaseDriverFactory
 import app.rustyfile.shared.settings.SharedPreferencesSettingsStore
 import app.rustyfile.android.work.SyncWorker
+import app.rustyfile.android.work.UploadNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,7 @@ class RustyFileApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        UploadNotifications.ensureChannel(this)
         SyncWorker.schedule(this)
         // Restore the persisted session before the first frame settles, then
         // kick off a background sync when already signed in.
