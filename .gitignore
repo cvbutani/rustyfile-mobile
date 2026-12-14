@@ -1,0 +1,55 @@
+# Gradle
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+**/.kotlin/
+
+# Local configuration (SDK path, machine-specific settings)
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.fleet/
+
+# Android
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+captures/
+.cxx/
+release/
+
+# Xcode
+DerivedData/
+*.xcuserstate
+xcuserdata/
+**/xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+timeline.xctimeline
+playground.xcworkspace
+
+# Kotlin/Native
+*.klib
+*.framework
+*.xcframework
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

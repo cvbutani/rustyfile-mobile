@@ -1,0 +1,5 @@
+// Set TEAM_ID to your Apple Developer Team ID to run on a physical device.
+// The iOS Simulator builds with an empty TEAM_ID (automatic signing, no team required).
+TEAM_ID=
+BUNDLE_ID=app.rustyfile.ios
+APP_NAME=RustyFile
