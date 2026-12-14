@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import Shared
 
 struct ContentView: View {
@@ -12,6 +13,9 @@ struct ContentView: View {
                 LoginView(viewModel: viewModel)
             } else {
                 BrowseView(viewModel: viewModel)
+                    .navigationDestination(isPresented: $viewModel.showingLibrary) {
+                        LibraryView(viewModel: viewModel)
+                    }
             }
         }
     }
@@ -99,6 +103,14 @@ private struct BrowseView: View {
                 NoticeBanner(message: notice, onDismiss: { viewModel.clearNotice() })
             }
 
+            if !viewModel.uploads.isEmpty {
+                UploadsPanel(
+                    uploads: viewModel.uploads,
+                    onRetry: { viewModel.retryUpload(id: $0) },
+                    onRemove: { viewModel.removeUpload(id: $0) }
+                )
+            }
+
             if let error = state.error {
                 Text(error)
                     .font(.footnote)
@@ -111,7 +123,34 @@ private struct BrowseView: View {
         .padding(.top, 8)
         .navigationTitle("Browse")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Button("Upload") {
+                    viewModel.presentUploadImporter()
+                }
+                Button("Library") {
+                    viewModel.openLibrary()
+                }
+            }
+        }
         .task { await viewModel.observeBrowseState() }
+        .task { await viewModel.observeUploads() }
+        .fileImporter(
+            isPresented: $viewModel.showingUploadImporter,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                Task { @MainActor in
+                    viewModel.enqueueUploads(urls)
+                }
+            case .failure(let error):
+                Task { @MainActor in
+                    viewModel.postNotice("File picker failed: \(error.localizedDescription)")
+                }
+            }
+        }
         .sheet(item: $viewModel.editor) { _ in
             EditorView(viewModel: viewModel)
         }
@@ -204,6 +243,108 @@ private struct NoticeBanner: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .padding(.horizontal, 16)
     }
+}
+
+private struct UploadsPanel: View {
+    let uploads: [UploadTask]
+    let onRetry: (String) -> Void
+    let onRemove: (String) -> Void
+
+    var body: some View {
+        Group {
+            if uploads.count <= 2 {
+                rows
+            } else {
+                ScrollView {
+                    rows
+                }
+                .frame(maxHeight: 190)
+            }
+        }
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(uploads, id: \.id) { task in
+                UploadRow(
+                    task: task,
+                    onRetry: { onRetry(task.id) },
+                    onRemove: { onRemove(task.id) }
+                )
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+    }
+}
+
+private struct UploadRow: View {
+    let task: UploadTask
+    let onRetry: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        // Avoid comparing Kotlin enum values directly in Swift: derive the visible state
+        // from `String(describing:)`, which works whether SKIE exports UploadState as a
+        // Swift enum or a Kotlin class wrapper.
+        let stateText = uploadStateLabel(task.state)
+        let rawState = String(describing: task.state).lowercased()
+        let isFailed = rawState.contains("failed")
+        let progress = max(0, min(1, Double(task.progress)))
+
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Text(task.filename)
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                Text("\(Int((progress * 100).rounded(.down)))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Text(stateText)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(isFailed ? Color.red : Color.secondary)
+            }
+            ProgressView(value: progress)
+                .tint(isFailed ? Color.red : Color.accentColor)
+            HStack(spacing: 8) {
+                Text("\(formatBytes(task.uploadedBytes)) / \(formatBytes(task.totalBytes))")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if isFailed {
+                    Button("Retry", action: onRetry)
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderless)
+                }
+                Button("Remove", role: .destructive, action: onRemove)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
+            }
+            if let error = task.error, !error.isEmpty {
+                Text(error)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+private func uploadStateLabel(_ state: UploadState) -> String {
+    let raw = String(describing: state).lowercased()
+    if raw.contains("uploading") { return "Uploading" }
+    if raw.contains("queued") { return "Queued" }
+    if raw.contains("paused") { return "Paused" }
+    if raw.contains("completed") { return "Completed" }
+    if raw.contains("failed") { return "Failed" }
+    if raw.contains("cancel") { return "Canceled" }
+    return String(describing: state)
 }
 
 private struct EntryListView: View {
@@ -467,4 +608,266 @@ private struct ImagePreviewView: View {
         }
         .background(Color(uiColor: .systemBackground))
     }
+}
+
+private struct LibraryView: View {
+    @ObservedObject var viewModel: AppViewModel
+    @State private var tab = 0
+    @State private var versionsPath = ""
+
+    var body: some View {
+        let state = viewModel.libraryState
+        VStack(spacing: 8) {
+            Picker("Section", selection: $tab) {
+                Text("Favorites").tag(0)
+                Text("Recent").tag(1)
+                Text("Trash").tag(2)
+                Text("Versions").tag(3)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+
+            if let error = state.error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+            }
+
+            if state.loading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                switch tab {
+                case 0:
+                    favoritesTab(state)
+                case 1:
+                    recentTab(state)
+                case 2:
+                    trashTab(state)
+                default:
+                    versionsTab(state)
+                }
+            }
+        }
+        .padding(.top, 8)
+        .navigationTitle("Library")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if versionsPath.isEmpty {
+                versionsPath = viewModel.libraryState.versionsPath ?? ""
+            }
+            viewModel.refreshLibrary()
+        }
+        .task { await viewModel.observeLibraryState() }
+        .alert(item: $viewModel.libraryPrompt) { prompt in
+            alert(for: prompt)
+        }
+    }
+
+    private func alert(for prompt: LibraryPrompt) -> Alert {
+        let confirmAction = { viewModel.confirmLibraryPrompt(prompt) }
+        let primary: Alert.Button = prompt.confirmIsDestructive
+            ? Alert.Button.destructive(Text(prompt.confirmTitle), action: confirmAction)
+            : Alert.Button.default(Text(prompt.confirmTitle), action: confirmAction)
+        return Alert(
+            title: Text(prompt.title),
+            message: Text(prompt.message),
+            primaryButton: primary,
+            secondaryButton: .cancel(Text("Cancel")) {
+                viewModel.cancelLibraryPrompt()
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func favoritesTab(_ state: LibraryUiState) -> some View {
+        if state.favorites.isEmpty {
+            emptyLabel("No favorites yet")
+        } else {
+            List {
+                ForEach(state.favorites, id: \.self) { path in
+                    HStack(spacing: 8) {
+                        Button {
+                            viewModel.openFromLibrary(path: path)
+                        } label: {
+                            PathRow(path: path, subtitle: nil)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button("Unstar") {
+                            viewModel.toggleFavorite(path: path)
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+            .listStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func recentTab(_ state: LibraryUiState) -> some View {
+        if state.recent.isEmpty {
+            emptyLabel("No recent files")
+        } else {
+            List {
+                ForEach(state.recent, id: \.path) { entry in
+                    HStack(spacing: 8) {
+                        Button {
+                            viewModel.openFromLibrary(path: entry.path)
+                        } label: {
+                            PathRow(
+                                path: entry.path,
+                                subtitle: "\(entry.kind) · \(formatTimestamp(entry.ts))"
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button(state.favorites.contains(entry.path) ? "Unstar" : "Star") {
+                            viewModel.toggleFavorite(path: entry.path)
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+            .listStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func trashTab(_ state: LibraryUiState) -> some View {
+        if state.trash.isEmpty {
+            emptyLabel("Trash is empty")
+        } else {
+            List {
+                ForEach(state.trash, id: \.id) { entry in
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.originalPath)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text("\(trashKindLabel(entry)) · \(formatTimestamp(entry.trashedAt))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        Button("Restore") {
+                            viewModel.restoreTrash(id: entry.id, originalPath: entry.originalPath)
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .buttonStyle(.borderless)
+
+                        Button("Delete", role: .destructive) {
+                            viewModel.requestPurgeTrash(id: entry.id, originalPath: entry.originalPath)
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+            .listStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func versionsTab(_ state: LibraryUiState) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                TextField("File path", text: $versionsPath)
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Load") {
+                    let trimmed = versionsPath.trimmingCharacters(in: .whitespacesAndNewlines)
+                    viewModel.loadVersions(path: trimmed)
+                }
+                .font(.footnote.weight(.semibold))
+                .disabled(versionsPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.horizontal, 16)
+
+            if state.versions.isEmpty {
+                if let loadedPath = state.versionsPath {
+                    emptyLabel("No versions for \(loadedPath)")
+                } else {
+                    emptyLabel("Enter a file path to load versions")
+                }
+            } else {
+                List {
+                    ForEach(state.versions, id: \.id) { version in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("v\(version.version) · \(formatBytes(version.sizeBytes))")
+                                    .font(.footnote.weight(.medium))
+                                Text("\(version.path) · \(formatTimestamp(version.createdAt))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer(minLength: 4)
+                            Button("Restore") {
+                                viewModel.requestRestoreVersion(
+                                    id: version.id,
+                                    version: version.version,
+                                    path: version.path
+                                )
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+    }
+
+    private func emptyLabel(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .multilineTextAlignment(.center)
+            .padding(16)
+    }
+}
+
+private struct PathRow: View {
+    let path: String
+    let subtitle: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(path)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let subtitle = subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+private func trashKindLabel(_ entry: TrashEntryDto) -> String {
+    if entry.isDir { return "DIR" }
+    // `sizeBytes` is a nullable Kotlin Long; formatting through Optional.map keeps
+    // this independent of whether SKIE exports it as Int64? or KotlinLong?.
+    if let size = entry.sizeBytes.map({ "\($0) B" }) {
+        return size
+    }
+    return "FILE"
+}
+
+private func formatTimestamp(_ seconds: Int64) -> String {
+    let date = Date(timeIntervalSince1970: TimeInterval(seconds))
+    return DateFormatter.localizedString(from: date, dateStyle: .medium, timeStyle: .short)
 }
