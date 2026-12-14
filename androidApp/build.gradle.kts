@@ -9,6 +9,8 @@ plugins {
 android {
     namespace = "app.rustyfile.android"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
+    // Compose 1.13 / Material3 1.5 AARs require compileSdk 37.1+.
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "app.rustyfile.android"

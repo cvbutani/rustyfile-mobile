@@ -13,10 +13,6 @@ class BrowseViewModel(
 ) : ViewModel() {
     val state: StateFlow<String> = stateHolder.state
 
-    override fun onCleared() {
-        stateHolder.clear()
-    }
-
     companion object {
         fun factory(stateHolder: BrowseStateHolder): ViewModelProvider.Factory = viewModelFactory {
             initializer { BrowseViewModel(stateHolder) }

@@ -4,13 +4,16 @@ package app.rustyfile.shared.auth
  * Secure storage for the `rf_...` personal API token.
  *
  * Implementations:
- * - Android: Keystore-backed encrypted storage (`AndroidTokenStore` in `androidMain`)
- * - iOS: Keychain (`KeychainTokenStore` in `iosMain`)
+ * - Android: Keystore-backed AES-GCM storage (`AndroidTokenStore` in `androidMain`)
+ * - iOS: Keychain (`KeychainTokenStore` implemented in Swift and passed into `AppContainer`)
+ *
+ * Operations are synchronous: they are fast, local, and always invoked from a suspend
+ * context that dispatches to IO where needed.
  */
 interface TokenStore {
-    suspend fun read(): String?
+    fun read(): String?
 
-    suspend fun save(token: String)
+    fun save(token: String)
 
-    suspend fun clear()
+    fun clear()
 }
