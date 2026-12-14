@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Foundation
 import Security
 import Shared
@@ -106,8 +107,51 @@ private extension KotlinByteArray {
     }
 }
 
-/// Owns the shared `AppContainer` and bridges its `StateFlow`s to SwiftUI.
-/// SKIE turns Kotlin `StateFlow` into an `AsyncSequence`, consumed with `for await`.
+/// Schedules the periodic background delta sync with BGTaskScheduler.
+/// Registration must happen before the app finishes launching, hence the
+/// call from `AppViewModel.init`.
+final class SyncScheduler {
+    static let shared = SyncScheduler()
+    private static let taskIdentifier = "app.rustyfile.refresh"
+
+    private var container: AppContainer?
+
+    private init() {}
+
+    func register(container: AppContainer) {
+        self.container = container
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.taskIdentifier, using: nil) { task in
+            self.handle(task: task)
+        }
+    }
+
+    /// Requests the next refresh; iOS decides when it actually runs.
+    func schedule() {
+        let request = BGAppRefreshTaskRequest(identifier: Self.taskIdentifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            // Simulator or missing background mode: foreground sync still works.
+        }
+    }
+
+    private func handle(task: BGTask) {
+        schedule()
+        guard let container else {
+            task.setTaskCompleted(success: false)
+            return
+        }
+        let work = Task {
+            _ = try? await container.syncEngine.sync()
+            task.setTaskCompleted(success: !Task.isCancelled)
+        }
+        task.expirationHandler = {
+            work.cancel()
+        }
+    }
+}
+
 @MainActor
 final class AppViewModel: ObservableObject {
     private let container: AppContainer
@@ -125,6 +169,7 @@ final class AppViewModel: ObservableObject {
         let container = AppContainer(
             tokenStore: KeychainTokenStore(),
             settingsStore: UserDefaultsSettingsStore(),
+            databaseDriverFactory: IosDatabaseDriverFactory(),
             defaultServerUrl: "http://localhost:8080",
             dispatchers: DefaultDispatcherProvider.shared
         )
@@ -132,6 +177,9 @@ final class AppViewModel: ObservableObject {
         self.loginStateHolder = container.loginStateHolder
         self.loginState = container.loginStateHolder.state.value
         self.browseState = container.browseStateHolder.state.value
+
+        SyncScheduler.shared.register(container: container)
+        SyncScheduler.shared.schedule()
     }
 
     /// Restores the persisted session and starts observing shared state.
