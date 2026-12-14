@@ -22,8 +22,9 @@ suspend fun copyToUploadCache(context: Context, uri: Uri): String? = withContext
             }
             ?: "upload.bin"
 
-        val directory = File(context.cacheDir, "uploads").apply { mkdirs() }
-        val target = File(directory, "${System.currentTimeMillis()}_$displayName")
+        val safeName = File(displayName).name
+        val directory = File(context.cacheDir, "uploads/${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        val target = File(directory, safeName)
 
         context.contentResolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { output -> input.copyTo(output) }

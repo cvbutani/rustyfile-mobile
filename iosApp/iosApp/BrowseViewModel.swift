@@ -52,6 +52,7 @@ struct EditorScreenState: Identifiable {
     let id: String
     let path: String
     var content: String
+    var etag: String?
     var loading: Bool
     var saving: Bool
     var error: String?
@@ -59,6 +60,7 @@ struct EditorScreenState: Identifiable {
     init(
         path: String,
         content: String = "",
+        etag: String? = nil,
         loading: Bool = true,
         saving: Bool = false,
         error: String? = nil
@@ -66,6 +68,7 @@ struct EditorScreenState: Identifiable {
         self.id = path
         self.path = path
         self.content = content
+        self.etag = etag
         self.loading = loading
         self.saving = saving
         self.error = error
@@ -652,7 +655,11 @@ final class AppViewModel: ObservableObject {
 
         Task { @MainActor in
             do {
-                let result = try await container.fileRepository.saveText(path: path, content: content)
+                let result = try await container.fileRepository.saveText(
+                    path: path,
+                    content: content,
+                    etag: current.etag
+                )
                 guard var latest = editor, latest.path == path else { return }
                 if isSuccess(result) {
                     latest.saving = false
@@ -660,6 +667,16 @@ final class AppViewModel: ObservableObject {
                     editor = latest
                     notice = "Saved \(path)"
                     refresh()
+
+                    // Refresh the validator so the next save is conflict-checked
+                    // against the version we just wrote.
+                    if let refreshed = try? await container.fileRepository.readText(path: path),
+                       let file = textFileValue(refreshed),
+                       var currentEditor = editor,
+                       currentEditor.path == path {
+                        currentEditor.etag = file.etag
+                        editor = currentEditor
+                    }
                 } else {
                     latest.saving = false
                     latest.error = failureMessage(result) ?? "Failed to save file"
@@ -688,10 +705,11 @@ final class AppViewModel: ObservableObject {
             do {
                 let result = try await container.fileRepository.readText(path: path)
                 guard editor?.path == path else { return }
-                if let content = stringValue(result) {
+                if let file = textFileValue(result) {
                     editor = EditorScreenState(
                         path: path,
-                        content: content,
+                        content: file.content,
+                        etag: file.etag,
                         loading: false,
                         saving: false,
                         error: nil
@@ -785,6 +803,11 @@ final class AppViewModel: ObservableObject {
         return success.value as? String
     }
 
+    private func textFileValue(_ result: AppResult) -> TextFile? {
+        guard let success = result as? AppResultSuccess<AnyObject> else { return nil }
+        return success.value as? TextFile
+    }
+
     private func byteArrayValue(_ result: AppResult) -> KotlinByteArray? {
         guard let success = result as? AppResultSuccess<AnyObject> else { return nil }
         return success.value as? KotlinByteArray
@@ -802,7 +825,12 @@ final class AppViewModel: ObservableObject {
 
     private func message(for error: AppError) -> String {
         if let network = error as? AppErrorNetwork { return network.message }
-        if let http = error as? AppErrorHttp { return http.message }
+        if let http = error as? AppErrorHttp {
+            if http.status == 412 {
+                return "File changed on the server. Reopen it to load the latest version."
+            }
+            return http.message
+        }
         if let unexpected = error as? AppErrorUnexpected { return unexpected.message }
         if let validation = error as? AppErrorValidation { return validation.message }
         return "\(error)"
