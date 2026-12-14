@@ -152,17 +152,120 @@ final class SyncScheduler {
     }
 }
 
+/// Runs pending uploads from a `BGProcessingTask` (`app.rustyfile.upload`).
+///
+/// Background continuation here is best-effort: iOS grants a limited execution
+/// window, and the task drains whatever is queued via `UploadManager.processQueue()`.
+/// True background `URLSession` chunk streaming (so chunks keep flowing while the
+/// app is suspended) is a follow-up. TUS resume makes interrupted uploads safe:
+/// every chunk advances the persisted server offset, and the next run re-queries
+/// `HEAD` before continuing from that offset.
+final class UploadScheduler {
+    static let shared = UploadScheduler()
+    private static let taskIdentifier = "app.rustyfile.upload"
+
+    private var container: AppContainer?
+
+    private init() {}
+
+    func register(container: AppContainer) {
+        self.container = container
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.taskIdentifier, using: nil) { task in
+            self.handle(task: task)
+        }
+    }
+
+    /// Requests a processing window; iOS decides when it actually runs.
+    func schedule() {
+        let request = BGProcessingTaskRequest(identifier: Self.taskIdentifier)
+        request.requiresNetworkConnectivity = true
+        request.requiresExternalPower = false
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 1)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            // Simulator or missing background mode: foreground processing still works.
+        }
+    }
+
+    private func handle(task: BGTask) {
+        guard let container else {
+            task.setTaskCompleted(success: false)
+            return
+        }
+        let work = Task {
+            // A cold background launch may not have run AppViewModel.start() yet, so restore
+            // the persisted session/token before asking the upload manager to drain the queue.
+            try? await container.authRepository.restore()
+            _ = try? await container.uploadManager.processQueue()
+            task.setTaskCompleted(success: !Task.isCancelled)
+        }
+        task.expirationHandler = {
+            work.cancel()
+        }
+    }
+}
+
+/// A destructive/confirming action presented from the Library screen.
+enum LibraryPromptAction {
+    case restoreTrashRenamed(trashId: Int64)
+    case purgeTrash(trashId: Int64)
+    case restoreVersion(versionId: Int64)
+}
+
+/// Identifiable wrapper for SwiftUI's `alert(item:)`.
+struct LibraryPrompt: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+    let confirmTitle: String
+    let confirmIsDestructive: Bool
+    let action: LibraryPromptAction
+}
+
+/// A private per-upload sandbox directory. Each picked file is copied into its own
+/// uniquely named folder so the original filename is preserved: `UploadManager.enqueue`
+/// derives the server-side filename from the last path component of `localPath`.
+private func uploadSandboxDirectory() throws -> URL {
+    let fileManager = FileManager.default
+    let support = try fileManager.url(
+        for: .applicationSupportDirectory,
+        in: .userDomainMask,
+        appropriateFor: nil,
+        create: true
+    )
+    let uploads = support.appendingPathComponent("Uploads", isDirectory: true)
+    try fileManager.createDirectory(at: uploads, withIntermediateDirectories: true)
+    return uploads
+}
+
 @MainActor
 final class AppViewModel: ObservableObject {
     private let container: AppContainer
     private let loginStateHolder: LoginStateHolder
 
+    /// Tracks an in-flight trash restore so a failed (conflicting) restore can offer
+    /// the shared state holder's rename fallback.
+    private struct PendingTrashRestore {
+        let id: Int64
+        let originalPath: String
+        var baselineError: String?
+        var prompted: Bool
+    }
+
+    private var pendingTrashRestore: PendingTrashRestore?
+
     @Published private(set) var session: Session?
     @Published private(set) var loginState: LoginUiState
     @Published private(set) var browseState: BrowseUiState
+    @Published private(set) var libraryState: LibraryUiState
+    @Published private(set) var uploads: [UploadTask] = []
     @Published var editor: EditorScreenState?
     @Published var imagePreview: ImagePreviewScreenState?
     @Published private(set) var notice: String?
+    @Published var showingLibrary = false
+    @Published var showingUploadImporter = false
+    @Published var libraryPrompt: LibraryPrompt?
 
     init() {
         // The iOS simulator reaches a server on the Mac through localhost.
@@ -177,9 +280,11 @@ final class AppViewModel: ObservableObject {
         self.loginStateHolder = container.loginStateHolder
         self.loginState = container.loginStateHolder.state.value
         self.browseState = container.browseStateHolder.state.value
+        self.libraryState = container.libraryStateHolder.state.value
 
         SyncScheduler.shared.register(container: container)
         SyncScheduler.shared.schedule()
+        UploadScheduler.shared.register(container: container)
     }
 
     /// Restores the persisted session and starts observing shared state.
@@ -203,6 +308,9 @@ final class AppViewModel: ObservableObject {
                 wasConnected = false
                 editor = nil
                 imagePreview = nil
+                showingLibrary = false
+                libraryPrompt = nil
+                pendingTrashRestore = nil
             }
         }
     }
@@ -216,6 +324,19 @@ final class AppViewModel: ObservableObject {
     func observeBrowseState() async {
         for await state in container.browseStateHolder.state {
             self.browseState = state
+        }
+    }
+
+    func observeUploads() async {
+        for await tasks in container.uploadManager.uploads {
+            self.uploads = tasks
+        }
+    }
+
+    func observeLibraryState() async {
+        for await state in container.libraryStateHolder.state {
+            self.libraryState = state
+            handlePendingTrashRestore(state)
         }
     }
 
@@ -261,9 +382,219 @@ final class AppViewModel: ObservableObject {
         editor = nil
         imagePreview = nil
         notice = nil
+        showingLibrary = false
+        showingUploadImporter = false
+        libraryPrompt = nil
+        pendingTrashRestore = nil
         container.browseStateHolder.clearSearch()
         let repository = container.authRepository
         Task { try? await repository.clear() }
+    }
+
+    func postNotice(_ message: String) {
+        notice = message
+    }
+
+    // MARK: - Uploads
+
+    func presentUploadImporter() {
+        showingUploadImporter = true
+    }
+
+    /// Copies picked documents into the app sandbox, queues them for the current
+    /// browse directory, starts processing, and submits the background continuation task.
+    func enqueueUploads(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        // Capture the current browse directory once for the whole batch.
+        let targetDirectory = container.browseStateHolder.state.value.path
+
+        Task { @MainActor in
+            var queued = 0
+            var lastFailure: String?
+            for url in urls {
+                do {
+                    let localURL = try await copyToUploadSandbox(url)
+                    let result = try await container.uploadManager.enqueue(
+                        localPath: localURL.path,
+                        destination: targetDirectory
+                    )
+                    if uploadTaskValue(result) != nil {
+                        queued += 1
+                    } else {
+                        lastFailure = failureMessage(result) ?? "Unknown error"
+                        try? FileManager.default.removeItem(at: localURL.deletingLastPathComponent())
+                    }
+                } catch {
+                    lastFailure = error.localizedDescription
+                }
+            }
+
+            if queued > 0 {
+                if let lastFailure {
+                    notice = "Queued \(queued) file(s); last error: \(lastFailure)"
+                } else {
+                    notice = queued == 1 ? "Queued 1 file" : "Queued \(queued) files"
+                }
+                container.uploadManager.start()
+                UploadScheduler.shared.schedule()
+            } else if let lastFailure {
+                notice = "Upload failed: \(lastFailure)"
+            }
+        }
+    }
+
+    /// Copies a security-scoped picker URL into Application Support and returns the
+    /// sandboxed file URL. The copy runs off the main actor so large files do not jank UI.
+    private func copyToUploadSandbox(_ source: URL) async throws -> URL {
+        try await Task.detached(priority: .userInitiated) {
+            let fileManager = FileManager.default
+            let base = try uploadSandboxDirectory()
+            let scoped = source.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { source.stopAccessingSecurityScopedResource() }
+            }
+
+            let name = source.lastPathComponent.isEmpty ? "upload.bin" : source.lastPathComponent
+            let folder = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            let target = folder.appendingPathComponent(name)
+            do {
+                try fileManager.copyItem(at: source, to: target)
+                return target
+            } catch {
+                try? fileManager.removeItem(at: folder)
+                throw error
+            }
+        }.value
+    }
+
+    func retryUpload(id: String) {
+        Task { @MainActor in
+            try? await container.uploadManager.retry(id: id)
+            container.uploadManager.start()
+            UploadScheduler.shared.schedule()
+        }
+    }
+
+    func removeUpload(id: String) {
+        Task { @MainActor in
+            try? await container.uploadManager.remove(id: id)
+        }
+    }
+
+    // MARK: - Library
+
+    func openLibrary() {
+        pendingTrashRestore = nil
+        libraryPrompt = nil
+        showingLibrary = true
+    }
+
+    func refreshLibrary() {
+        container.libraryStateHolder.refresh()
+    }
+
+    func toggleFavorite(path: String) {
+        container.libraryStateHolder.toggleFavorite(path: path)
+    }
+
+    func loadVersions(path: String) {
+        container.libraryStateHolder.loadVersions(path: path)
+    }
+
+    /// Navigates the browser to a favorite/recent path and pops back from the Library.
+    func openFromLibrary(path: String) {
+        container.browseStateHolder.clearSearch()
+        container.browseStateHolder.open(path: path)
+        showingLibrary = false
+    }
+
+    /// Starts a trash restore without renaming. If the shared state holder publishes a
+    /// failure, `observeLibraryState` offers the rename fallback.
+    func restoreTrash(id: Int64, originalPath: String) {
+        libraryPrompt = nil
+        pendingTrashRestore = PendingTrashRestore(
+            id: id,
+            originalPath: originalPath,
+            baselineError: libraryState.error,
+            prompted: false
+        )
+        container.libraryStateHolder.restoreTrash(id: id, rename: false)
+    }
+
+    func requestPurgeTrash(id: Int64, originalPath: String) {
+        libraryPrompt = LibraryPrompt(
+            title: "Delete permanently?",
+            message: "“\(originalPath)” will be permanently deleted. This cannot be undone.",
+            confirmTitle: "Delete",
+            confirmIsDestructive: true,
+            action: .purgeTrash(trashId: id)
+        )
+    }
+
+    func requestRestoreVersion(id: Int64, version: Int64, path: String) {
+        libraryPrompt = LibraryPrompt(
+            title: "Restore version v\(version)?",
+            message: "Restore “\(path)” to version v\(version)? The current content is kept in version history.",
+            confirmTitle: "Restore",
+            confirmIsDestructive: false,
+            action: .restoreVersion(versionId: id)
+        )
+    }
+
+    func confirmLibraryPrompt(_ prompt: LibraryPrompt) {
+        libraryPrompt = nil
+        switch prompt.action {
+        case .restoreTrashRenamed(let trashId):
+            if var pending = pendingTrashRestore, pending.id == trashId {
+                pending.prompted = true
+                pending.baselineError = libraryState.error
+                pendingTrashRestore = pending
+            }
+            container.libraryStateHolder.restoreTrash(id: trashId, rename: true)
+        case .purgeTrash(let trashId):
+            container.libraryStateHolder.purgeTrash(id: trashId)
+        case .restoreVersion(let versionId):
+            container.libraryStateHolder.restoreVersion(id: versionId)
+        }
+    }
+
+    func cancelLibraryPrompt() {
+        libraryPrompt = nil
+        pendingTrashRestore = nil
+        if libraryState.error != nil {
+            // LibraryStateHolder does not have a clearError intent; refresh resets `error`
+            // so the next failed restore publishes a fresh state update.
+            container.libraryStateHolder.refresh()
+        }
+    }
+
+    /// LibraryUiState carries only a human-readable error string (no error code), so
+    /// any failed restore is treated as a possible path conflict and offers a rename.
+    private func handlePendingTrashRestore(_ state: LibraryUiState) {
+        guard var pending = pendingTrashRestore else { return }
+        let stillInTrash = state.trash.contains { entry in entry.id == pending.id }
+        if !stillInTrash {
+            // Restored successfully (the trash list refreshed without this entry).
+            pendingTrashRestore = nil
+            if state.error != nil {
+                // Clear the stale error left by the earlier conflict response.
+                container.libraryStateHolder.refresh()
+            }
+            return
+        }
+        guard !pending.prompted, !state.loading, let error = state.error, error != pending.baselineError else {
+            return
+        }
+        pending.prompted = true
+        pendingTrashRestore = pending
+        libraryPrompt = LibraryPrompt(
+            title: "Restore conflict",
+            message: "Restoring “\(pending.originalPath)” failed: \(error)\n\nRestore it with a new name instead?",
+            confirmTitle: "Restore with new name",
+            confirmIsDestructive: false,
+            action: .restoreTrashRenamed(trashId: pending.id)
+        )
     }
 
     // MARK: - Entry taps and viewers
@@ -457,6 +788,11 @@ final class AppViewModel: ObservableObject {
     private func byteArrayValue(_ result: AppResult) -> KotlinByteArray? {
         guard let success = result as? AppResultSuccess<AnyObject> else { return nil }
         return success.value as? KotlinByteArray
+    }
+
+    private func uploadTaskValue(_ result: AppResult) -> UploadTask? {
+        guard let success = result as? AppResultSuccess<AnyObject> else { return nil }
+        return success.value as? UploadTask
     }
 
     private func failureMessage(_ result: AppResult) -> String? {
