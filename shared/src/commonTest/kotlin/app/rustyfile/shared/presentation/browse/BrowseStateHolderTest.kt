@@ -84,6 +84,12 @@ private class FakeFileRepository : FileRepository {
     override suspend fun extractArchive(path: String): AppResult<Unit> =
         AppResult.Success(Unit)
 
+    override suspend fun mediaUrl(path: String): AppResult<String> =
+        AppResult.Success("http://srv/api/fs/download/$path")
+
+    override suspend fun hlsUrl(path: String): AppResult<String> =
+        AppResult.Success("http://srv/api/hls/playlist/$path")
+
     override suspend fun cachedListing(path: String): List<FileEntryDto> = emptyList()
 }
 

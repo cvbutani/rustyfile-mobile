@@ -137,3 +137,11 @@ data class SystemStatsDto(
     @SerialName("thumbnails_bytes") val thumbnailsBytes: Long = 0,
     @SerialName("db_bytes") val dbBytes: Long = 0,
 )
+
+/** `GET /api/media/sign` response: a short-lived URL usable without auth headers. */
+@Serializable
+data class SignedMediaDto(
+    /** Server-relative URL including `exp` and `sig` query parameters. */
+    val url: String,
+    @SerialName("expires_at") val expiresAt: Long = 0,
+)

@@ -94,6 +94,11 @@ fun BrowseRoute(
             onBack = viewModel::closeViewer,
             modifier = modifier,
         )
+        is ViewerScreen.Media -> MediaScreen(
+            screen = screen,
+            onBack = viewModel::closeViewer,
+            modifier = modifier,
+        )
         null -> BrowseScreen(
             state = state,
             notice = notice,

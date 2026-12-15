@@ -10,6 +10,7 @@ import app.rustyfile.shared.network.dto.RecentDto
 import app.rustyfile.shared.network.dto.RestoreTrashDto
 import app.rustyfile.shared.network.dto.RestoreVersionDto
 import app.rustyfile.shared.network.dto.SearchResultsDto
+import app.rustyfile.shared.network.dto.SignedMediaDto
 import app.rustyfile.shared.network.dto.SystemStatsDto
 import app.rustyfile.shared.network.dto.TrashListDto
 import app.rustyfile.shared.network.dto.VersionListDto
@@ -350,6 +351,44 @@ class ApiClient(
         url(serverUrl, "/api/system/stats"),
         token,
     ) { json.decodeFromString<SystemStatsDto>(it) }
+
+    /**
+     * Short-lived signed URL for native media players (AVPlayer/ExoPlayer)
+     * that cannot attach the bearer header. Returns an absolute URL.
+     */
+    suspend fun signedMediaUrl(
+        serverUrl: String,
+        token: String,
+        path: String,
+    ): AppResult<String> = when (
+        val result = getJson(url(serverUrl, "/api/media/sign"), token, configure = {
+            parameter("path", path)
+        }) { json.decodeFromString<SignedMediaDto>(it) }
+    ) {
+        is AppResult.Failure -> result
+        is AppResult.Success -> AppResult.Success(
+            serverUrl.trim().trimEnd('/') + result.value.url,
+        )
+    }
+
+    /**
+     * Signed HLS playlist URL for adaptive video playback. Reuses the
+     * signature from [signedMediaUrl]: the HLS endpoints validate it against
+     * the source path and rewrite segment URLs with the same parameters.
+     */
+    suspend fun signedHlsUrl(
+        serverUrl: String,
+        token: String,
+        path: String,
+    ): AppResult<String> = when (val signed = signedMediaUrl(serverUrl, token, path)) {
+        is AppResult.Failure -> signed
+        is AppResult.Success -> {
+            val query = signed.value.substringAfter('?', "")
+            val suffix = "/api/hls/playlist/${encodePath(path)}" +
+                if (query.isEmpty()) "" else "?$query"
+            AppResult.Success(url(serverUrl, suffix))
+        }
+    }
 
     /** Raw file bytes (used for image previews). */
     suspend fun readBytes(

@@ -47,6 +47,12 @@ interface FileRepository {
     /** Extracts an archive on the server next to the archive. */
     suspend fun extractArchive(path: String): AppResult<Unit>
 
+    /** Short-lived signed URL for native media playback. */
+    suspend fun mediaUrl(path: String): AppResult<String>
+
+    /** Short-lived signed HLS playlist URL for adaptive video playback. */
+    suspend fun hlsUrl(path: String): AppResult<String>
+
     /** Offline fallback: entries for a directory from the local cache. */
     suspend fun cachedListing(path: String): List<FileEntryDto>
 }
@@ -124,6 +130,12 @@ class RemoteFileRepository(
 
     override suspend fun extractArchive(path: String): AppResult<Unit> =
         withConnection { url, token -> api.extractArchive(url, token, path) }
+
+    override suspend fun mediaUrl(path: String): AppResult<String> =
+        withConnection { url, token -> api.signedMediaUrl(url, token, path) }
+
+    override suspend fun hlsUrl(path: String): AppResult<String> =
+        withConnection { url, token -> api.signedHlsUrl(url, token, path) }
 
     override suspend fun cachedListing(path: String): List<FileEntryDto> = cache.children(path)
 }

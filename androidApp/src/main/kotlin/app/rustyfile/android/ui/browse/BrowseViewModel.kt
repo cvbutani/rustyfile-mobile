@@ -37,6 +37,14 @@ sealed interface ViewerScreen {
         val loading: Boolean = false,
         val error: String? = null,
     ) : ViewerScreen
+
+    data class Media(
+        val path: String,
+        val url: String?,
+        val isVideo: Boolean,
+        val loading: Boolean = false,
+        val error: String? = null,
+    ) : ViewerScreen
 }
 
 /** Wraps the shared browse state holder and adds Android-only file viewing. */
@@ -81,6 +89,7 @@ class BrowseViewModel(
             entry.isDir -> stateHolder.open(entry.path)
             FileKinds.isText(entry) -> openEditor(entry.path)
             FileKinds.isImage(entry) -> openImage(entry.path)
+            FileKinds.isVideo(entry) || FileKinds.isAudio(entry) -> openMedia(entry)
             else -> download(entry.path)
         }
     }
@@ -166,6 +175,31 @@ class BrowseViewModel(
                     _viewer.value = ViewerScreen.Image(
                         path = path,
                         bytes = null,
+                        error = result.error.message(),
+                    )
+            }
+        }
+    }
+
+    private fun openMedia(entry: FileEntryDto) {
+        val isVideo = FileKinds.isVideo(entry)
+        _viewer.value = ViewerScreen.Media(
+            path = entry.path,
+            url = null,
+            isVideo = isVideo,
+            loading = true,
+        )
+
+        viewModelScope.launch {
+            val result = if (isVideo) repository.hlsUrl(entry.path) else repository.mediaUrl(entry.path)
+            when (result) {
+                is AppResult.Success ->
+                    _viewer.value = ViewerScreen.Media(entry.path, result.value, isVideo)
+                is AppResult.Failure ->
+                    _viewer.value = ViewerScreen.Media(
+                        path = entry.path,
+                        url = null,
+                        isVideo = isVideo,
                         error = result.error.message(),
                     )
             }
