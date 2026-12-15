@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -68,6 +69,10 @@ fun BrowseRoute(
     }
 
     BackHandler(enabled = viewer != null) { viewModel.closeViewer() }
+
+    // The shared holder is created before login; reload once the browse screen
+    // becomes visible so the pre-login "not connected" state is replaced.
+    LaunchedEffect(Unit) { viewModel.refresh() }
 
     when (val screen = viewer) {
         is ViewerScreen.Editor -> EditorScreen(

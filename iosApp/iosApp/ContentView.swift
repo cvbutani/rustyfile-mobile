@@ -133,7 +133,10 @@ private struct BrowseView: View {
                 }
             }
         }
-        .task { await viewModel.observeBrowseState() }
+        .task {
+            viewModel.refresh()
+            await viewModel.observeBrowseState()
+        }
         .task { await viewModel.observeUploads() }
         .fileImporter(
             isPresented: $viewModel.showingUploadImporter,

@@ -102,10 +102,26 @@ On Windows use `.\gradlew.bat`.
 - iOS code is unverified (no macOS/Xcode on the dev machine).
 - iOS uploads continue in-process / via `BGProcessingTask`; a true background `URLSession` chunk
   uploader is a follow-up. TUS resume makes interrupted uploads safe.
-- Android uploads run in a WorkManager worker (10-minute window); large uploads resume in later runs.
+- Android uploads run in a foreground WorkManager worker; large uploads resume in later runs.
 - No biometric app lock or localization yet.
 - The web-facing RustyFile server must be reachable over TLS in production; cleartext HTTP is only
-  for LAN development.
+  for local development (see the network security config).
+
+### Emulator networking
+
+The emulator normally reaches a server on the host through `http://10.0.2.2:8080`. On some Windows
+setups that TCP path times out for the app while still working from the emulator shell. Reliable
+fallback:
+
+```bash
+adb reverse tcp:8080 tcp:8080
+# then use http://localhost:8080 in the app's Server URL field
+```
+
+`adb reverse` must be re-run after the adb server restarts or the device reconnects. For a physical
+device, use the host's LAN IP and add that exact IP to
+`androidApp/src/main/res/xml/network_security_config.xml` for cleartext HTTP, or serve RustyFile
+over HTTPS.
 
 ## Pinned versions
 
