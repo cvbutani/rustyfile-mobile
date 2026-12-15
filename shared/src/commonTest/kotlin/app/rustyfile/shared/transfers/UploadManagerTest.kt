@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.io.encoding.Base64
 import okio.ByteString.Companion.toByteString
@@ -114,10 +115,7 @@ class UploadManagerTest {
         advanceUntilIdle()
 
         assertIs<AppResult.Success<Unit>>(result)
-        val stored = queue.byId(task.id)!!
-        assertEquals(UploadState.COMPLETED, stored.state)
-        assertEquals(20, stored.uploadedBytes)
-        assertEquals("up1", stored.tusId)
+        assertNull(queue.byId(task.id), "completed uploads are pruned from the queue")
         assertEquals(0, patchOffset)
         manager.clear()
     }
@@ -167,7 +165,7 @@ class UploadManagerTest {
         assertIs<AppResult.Success<Unit>>(result)
         assertEquals(5, patchOffset, "chunk must start at the server offset")
         assertEquals(payload.copyOfRange(5, 20).toList(), patchedBytes?.toList())
-        assertEquals(UploadState.COMPLETED, queue.byId("t1")!!.state)
+        assertNull(queue.byId("t1"), "completed uploads are pruned from the queue")
         manager.clear()
     }
 
@@ -205,7 +203,26 @@ class UploadManagerTest {
         manager.processQueue()
         advanceUntilIdle()
 
-        assertEquals(UploadState.COMPLETED, queue.byId(task.id)!!.state)
+        assertNull(queue.byId(task.id), "the retried upload completed and was pruned")
+        manager.clear()
+    }
+
+    @Test
+    fun enqueueDeduplicatesPendingUploads() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/dup.bin".toPath()) { write(ByteArray(4)) }
+
+        val (manager, queue) = manager(fs, dispatcher) {
+            respond("", HttpStatusCode.NotFound)
+        }
+
+        val first = assertIs<AppResult.Success<UploadTask>>(manager.enqueue("/data/dup.bin", "")).value
+        val second = assertIs<AppResult.Success<UploadTask>>(manager.enqueue("/data/dup.bin", "")).value
+
+        assertEquals(first.id, second.id)
+        assertEquals(1, queue.tasks.size)
         manager.clear()
     }
 

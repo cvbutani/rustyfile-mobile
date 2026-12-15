@@ -54,6 +54,15 @@ class UploadManager(
         val size = runCatching { fileSystem.metadata(path).size }.getOrNull()
             ?: return AppResult.Failure(AppError.Validation("File not readable: $localPath"))
 
+        // Re-uploading the same file while it is still pending reuses the task.
+        queue.pending()
+            .firstOrNull {
+                it.destination == destination &&
+                    it.filename == path.name &&
+                    it.totalBytes == size
+            }
+            ?.let { return AppResult.Success(it) }
+
         val task = UploadTask(
             id = newId(),
             localPath = localPath,
@@ -81,6 +90,7 @@ class UploadManager(
             upload(serverUrl, token, task)
         }
 
+        pruneCompleted()
         refresh()
         AppResult.Success(Unit)
     }
@@ -175,6 +185,13 @@ class UploadManager(
 
     private suspend fun refresh() {
         _uploads.value = queue.all()
+    }
+
+    /** Finished uploads are not useful in the queue (the file is in the listing now). */
+    private suspend fun pruneCompleted() {
+        queue.all()
+            .filter { it.state == UploadState.COMPLETED }
+            .forEach { queue.delete(it.id) }
     }
 
     private suspend fun connection(): Pair<String, String>? {
