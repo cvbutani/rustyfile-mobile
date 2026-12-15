@@ -12,9 +12,9 @@ SwiftUI on iOS. This repository is a separate project from the RustyFile backend
 | Phase 1 auth + secure token storage | built | Keychain (Swift) authored, not compiled |
 | Phase 2 browsing, search, editor, image preview, download | built | authored, not compiled |
 | Phase 3 SQLDelight cache + delta sync + background sync | built | BGTaskScheduler authored, not compiled |
-| Phase 4 resumable TUS uploads | built | UI delegated, not compiled |
-| Phase 6 trash / versions / favorites / recent | built | UI delegated, not compiled |
-| File actions (new folder, rename, delete), archives, stats, media playback | built | delegated, not compiled |
+| Phase 4 resumable TUS uploads | built | UI authored, not compiled |
+| Phase 6 trash / versions / favorites / recent | built | UI authored, not compiled |
+| File actions (new folder, rename, delete), archives, stats, media playback | built | authored, not compiled |
 
 Windows/Android verification: `:shared:testAndroidHostTest` passes the shared test suite and
 `:androidApp:assembleDebug` produces an APK. **iOS has never been compiled** -- it needs macOS and
