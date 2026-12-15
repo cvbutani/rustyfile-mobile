@@ -45,7 +45,11 @@ class UploadManager(
     val uploads: StateFlow<List<UploadTask>> = _uploads.asStateFlow()
 
     init {
-        scope.launch { refresh() }
+        scope.launch {
+            // Drop finished uploads left over from a previous process.
+            pruneCompleted()
+            refresh()
+        }
     }
 
     /** Queues a local file for upload into [destination]. */
