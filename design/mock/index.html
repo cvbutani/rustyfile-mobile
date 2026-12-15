@@ -1,0 +1,2833 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustyFile Mobile — Foundry prototype</title>
+<style>
+@font-face{font-family:'Barlow';font-style:normal;font-weight:400;font-display:swap;src:url('fonts/barlow-400.woff2') format('woff2')}
+@font-face{font-family:'Barlow';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/barlow-500.woff2') format('woff2')}
+@font-face{font-family:'Barlow';font-style:normal;font-weight:600;font-display:swap;src:url('fonts/barlow-600.woff2') format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/barlow-condensed-500.woff2') format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:600;font-display:swap;src:url('fonts/barlow-condensed-600.woff2') format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:700;font-display:swap;src:url('fonts/barlow-condensed-700.woff2') format('woff2')}
+@font-face{font-family:'DM Mono';font-style:normal;font-weight:400;font-display:swap;src:url('fonts/dm-mono-400.woff2') format('woff2')}
+@font-face{font-family:'DM Mono';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/dm-mono-500.woff2') format('woff2')}
+
+/* ───────────────────────── Review board ───────────────────────── */
+:root{
+  --stage-bg:#12100E; --stage-rail:#171512; --stage-line:rgba(241,236,226,.10); --stage-line-2:rgba(241,236,226,.18);
+  --stage-text:#F1ECE2; --stage-2:#B7AEA0; --stage-3:#978E80; --stage-rust:#F27545; --stage-on-rust:#1B0E08;
+}
+*{box-sizing:border-box}
+html{background:var(--stage-bg)}
+body{margin:0;background:var(--stage-bg);color:var(--stage-text);font-family:'Barlow',system-ui,sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh}
+button{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--rust,var(--stage-rust));outline-offset:2px}
+[hidden]{display:none!important}
+.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.studio{display:grid;grid-template-columns:260px minmax(0,1fr) 320px;grid-template-areas:"rail stage notes";max-width:1580px;margin:0 auto;min-height:100vh}
+.rail{grid-area:rail;position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;background:var(--stage-rail);border-right:1px solid var(--stage-line);padding:26px 22px 22px;display:flex;flex-direction:column;gap:26px;scrollbar-width:thin;scrollbar-color:var(--stage-line-2) transparent}
+.brand{display:flex;align-items:center;gap:12px}
+.stage-mark{width:44px;height:44px;flex:none;display:grid;place-items:center;background:var(--stage-rust);color:var(--stage-on-rust);font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:33px;line-height:1;border-radius:6px;clip-path:polygon(0 0,100% 0,100% 72%,72% 100%,0 100%);position:relative}
+.stage-mark::after{content:"";position:absolute;top:5px;right:5px;width:4px;height:4px;border-radius:50%;background:var(--stage-on-rust);opacity:.7}
+.brand-name{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:29px;line-height:.9;letter-spacing:.01em}
+.brand-sub{font:400 12px/1.35 'DM Mono',monospace;color:var(--stage-2);margin-top:5px}
+.rail-group{display:flex;flex-direction:column;gap:8px}
+.rail-label{font:500 11px/1 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--stage-3);margin-bottom:2px}
+.controls{display:flex;flex-direction:column;gap:16px}
+.control-row{display:flex;flex-direction:column;gap:7px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:3px;border:1px solid var(--stage-line-2);border-radius:8px;overflow:hidden;background:rgba(241,236,226,.03)}
+.seg button{min-height:36px;border:0;border-radius:5px;background:transparent;color:var(--stage-2);font:500 14px 'Barlow',sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;transition:background .16s ease,color .16s ease}
+.seg button:hover{color:var(--stage-text);background:rgba(241,236,226,.06)}
+.seg button[aria-pressed="true"]{background:var(--stage-text);color:var(--stage-bg);font-weight:600}
+.seg .ic{width:16px;height:16px}
+.screens{display:flex;flex-direction:column}
+.screens-label{font:500 11px/1 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--stage-3);margin-bottom:8px}
+.scr-btn{display:grid;grid-template-columns:30px 1fr;align-items:baseline;column-gap:4px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--stage-line);padding:11px 2px 11px 0;cursor:pointer;color:var(--stage-2);transition:color .15s ease,padding .15s ease}
+.scr-btn:last-child{border-bottom:1px solid var(--stage-line)}
+.scr-btn .scr-num{font:500 11px 'DM Mono',monospace;color:var(--stage-3);transition:color .15s ease}
+.scr-btn .scr-name{font:500 16px/1.15 'Barlow',sans-serif;letter-spacing:.005em}
+.scr-btn .scr-desc{grid-column:2;font:400 11.5px/1.35 'Barlow',sans-serif;color:var(--stage-3);margin-top:2px}
+.scr-btn:hover{color:var(--stage-text)}
+.scr-btn:hover .scr-num{color:var(--stage-rust)}
+.scr-btn.active{color:var(--stage-text);padding-left:10px;position:relative}
+.scr-btn.active::before{content:"";position:absolute;left:0;top:17px;width:4px;height:4px;background:var(--stage-rust);border-radius:50%}
+.scr-btn.active .scr-num{color:var(--stage-rust)}
+.rail-foot{margin-top:auto;padding-top:16px;border-top:1px solid var(--stage-line);font:400 12px/1.6 'DM Mono',monospace;color:var(--stage-3)}
+
+.stage{grid-area:stage;padding:22px 24px 30px;display:flex;flex-direction:column;min-width:0}
+.stage-head{display:flex;justify-content:space-between;align-items:center;gap:12px;font:500 11px 'DM Mono',monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--stage-3);padding-bottom:14px}
+.stage-head strong{color:var(--stage-text);font-weight:500}
+.stage-hint{display:inline-flex;align-items:center;gap:7px}
+.stage-hint::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--stage-rust)}
+.stage-inner{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:6px;min-width:0}
+.device-fit{position:relative;width:414px;height:868px;margin:0 auto}
+.device{position:absolute;top:0;left:0;width:414px;height:868px;padding:12px;background:#090807;border-radius:54px;box-shadow:0 34px 64px rgba(0,0,0,.56),0 6px 16px rgba(0,0,0,.4),inset 0 0 0 1px rgba(241,236,226,.08);transform:scale(var(--scale,1));transform-origin:top left}
+.device[data-platform="android"]{border-radius:44px;padding:12px;background:#0B0A09}
+.device-screen{position:relative;width:390px;height:844px;border-radius:42px;overflow:hidden;background:#000}
+.device[data-platform="android"] .device-screen{border-radius:32px}
+.device .island{display:none;position:absolute;top:11px;left:50%;transform:translateX(-50%);width:96px;height:28px;border-radius:16px;background:#000;z-index:120;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(241,236,226,.06)}
+.device[data-platform="ios"] .island{display:block}
+.device .punch-hole{display:none;position:absolute;top:11px;left:50%;transform:translateX(-50%);width:9px;height:9px;border-radius:50%;background:#000;z-index:120;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(241,236,226,.14)}
+.device[data-platform="android"] .punch-hole{display:block}
+.stage-foot{padding-top:16px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font:400 12px/1.5 'DM Mono',monospace;color:var(--stage-3)}
+
+.notes{grid-area:notes;border-left:1px solid var(--stage-line);padding:26px 24px 34px;display:flex;flex-direction:column;gap:20px;min-width:0}
+.notes h2{font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:46px;line-height:.95;letter-spacing:.003em;margin:0}
+.notes-purpose{font-size:16px;line-height:1.5;color:var(--stage-2);margin:-8px 0 0;max-width:38ch}
+.notes section{border-top:1px solid var(--stage-line);padding-top:14px}
+.notes h3{font:500 11px 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--stage-3);margin:0 0 9px}
+.notes ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.notes li{position:relative;padding-left:14px;font-size:14px;line-height:1.42;color:var(--stage-text)}
+.notes li::before{content:"";position:absolute;left:0;top:7px;width:5px;height:5px;background:var(--stage-rust);border-radius:1px}
+.notes p{margin:0;font-size:14px;line-height:1.5;color:var(--stage-2)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:36px;padding:0 12px;border-radius:6px;border:1px solid var(--stage-line-2);background:transparent;color:var(--stage-2);font:500 13px 'Barlow',sans-serif;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.chip:hover{color:var(--stage-text);border-color:rgba(241,236,226,.32)}
+.chip[aria-pressed="true"]{background:var(--stage-rust);border-color:var(--stage-rust);color:var(--stage-on-rust);font-weight:600}
+.approval{border:1px solid var(--stage-line-2);border-radius:10px;padding:14px 14px 15px;background:rgba(241,236,226,.03)}
+.approval .approval-title{font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:23px;line-height:1;margin-bottom:7px}
+.approval p{font-size:13px;line-height:1.5;color:var(--stage-2)}
+
+@media (max-width:1180px){
+  .studio{grid-template-columns:228px minmax(0,1fr);grid-template-areas:"rail stage" "rail notes";grid-template-rows:auto 1fr}
+  .notes{border-left:0;border-top:1px solid var(--stage-line);display:grid;grid-template-columns:1fr 1fr;gap:20px 28px;align-items:start;padding:24px 24px 34px}
+  .notes h2,.notes .notes-purpose{grid-column:1/-1;margin:0}
+  .notes h2{font-size:40px}
+  .notes section{border-top:1px solid var(--stage-line);padding-top:14px}
+  .notes .approval{grid-column:1/-1}
+}
+@media (max-width:820px){
+  .studio{display:flex;flex-direction:column}
+  .rail{position:static;height:auto;overflow:visible;border-right:0;border-bottom:1px solid var(--stage-line);padding:16px 16px 12px;display:grid;grid-template-columns:1fr auto;gap:12px 14px}
+  .brand{grid-column:1/-1;gap:10px}
+  .stage-mark{width:34px;height:34px;font-size:25px;border-radius:5px}
+  .brand-name{font-size:24px}
+  .brand-sub{font-size:12px;margin-top:3px}
+  .controls{grid-column:1/-1;display:flex;flex-direction:row;gap:12px}
+  .control-row{flex:1;min-width:0}
+  .rail-group.screen-group{grid-column:1/-1}
+  .rail-group.screen-group .screens-label{display:none}
+  .screens{flex-direction:row;overflow-x:auto;gap:0;margin:0 -16px;padding:0 12px;scrollbar-width:none}
+  .screens::-webkit-scrollbar{display:none}
+  .scr-btn{flex:none;display:flex;align-items:center;gap:6px;width:auto;padding:9px 10px 11px;border-top:0;border-bottom:2px solid transparent;white-space:nowrap}
+  .scr-btn:last-child{border-bottom:2px solid transparent}
+  .scr-btn .scr-desc{display:none}
+  .scr-btn.active{padding-left:10px}
+  .scr-btn.active::before{display:none}
+  .scr-btn.active{border-bottom-color:var(--stage-rust)}
+  .rail-foot{display:none}
+  .stage{padding:14px 12px 22px}
+  .stage-head{padding:0 4px 12px;font-size:11px}
+  .stage-hint{display:none}
+  .notes{display:flex;border-top:1px solid var(--stage-line);padding:22px 18px 32px;gap:18px}
+  .notes h2{font-size:40px}
+}
+@media (max-width:400px){
+  .controls{flex-direction:column}
+  .stage{padding-left:8px;padding-right:8px}
+}
+
+/* ───────────────────────── Phone app shell ───────────────────────── */
+.app{
+  width:100%;height:100%;position:relative;overflow:hidden;display:flex;flex-direction:column;
+  font-family:var(--font-ui);font-size:15px;line-height:1.4;color:var(--text);background:var(--bg);
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;user-select:none;
+  --bg:#EFEAE1;--surface:#F7F4EE;--surface-2:#E5DFD4;--surface-3:#DAD3C6;
+  --text:#1B1916;--text-2:#5A534A;--text-3:#6B6358;--line:#CFC7BA;--line-2:#A79E90;
+  --rust:#B8431C;--rust-strong:#9E3715;--on-rust:#F7F4EE;--rust-soft:rgba(184,67,28,.10);
+  --ok:#356046;--ok-soft:rgba(53,96,70,.12);--warn:#7E5310;--warn-soft:rgba(126,83,16,.12);--danger:#A12F25;--danger-soft:rgba(161,47,37,.10);
+  --scrim:rgba(27,25,22,.46);--snack-bg:#1B1916;--snack-text:#F7F4EE;
+  --code-bg:#F7F4EE;--code-h:#1B1916;--code-k:#993A18;--code-s:#356046;--code-c:#6B6358;--code-line:rgba(184,67,28,.07);
+  --shadow-1:0 2px 6px rgba(27,25,22,.12),0 14px 34px rgba(27,25,22,.18);
+  --code-hi:#FFD9C6;
+  --glass-bg:rgba(247,244,238,.66);--glass-bg-strong:rgba(247,244,238,.84);--glass-active:rgba(247,244,238,.82);--glass-border:rgba(27,25,22,.11);--glass-highlight:rgba(255,255,255,.72);--glass-shadow:0 10px 28px rgba(27,25,22,.16),0 1px 2px rgba(27,25,22,.08);--glass-blur:blur(22px) saturate(165%);
+}
+.app[data-theme="dark"]{
+  --bg:#141210;--surface:#1B1916;--surface-2:#24211D;--surface-3:#2F2B25;
+  --text:#F1ECE2;--text-2:#B7AEA0;--text-3:#9C9385;--line:#342F29;--line-2:#4A443B;
+  --rust:#F27545;--rust-strong:#FF8A5C;--on-rust:#1B0E08;--rust-soft:rgba(242,117,69,.14);
+  --ok:#86BD96;--ok-soft:rgba(134,189,150,.14);--warn:#E0AE55;--warn-soft:rgba(224,174,85,.14);--danger:#FF8A75;--danger-soft:rgba(255,138,117,.12);
+  --scrim:rgba(0,0,0,.64);--snack-bg:#F1ECE2;--snack-text:#141210;
+  --code-bg:#181614;--code-h:#F1ECE2;--code-k:#F27545;--code-s:#9BC8A9;--code-c:#9C9385;--code-line:rgba(242,117,69,.10);
+  --shadow-1:0 2px 6px rgba(0,0,0,.35),0 16px 38px rgba(0,0,0,.5);
+  --code-hi:#5B2A17;
+  --glass-bg:rgba(36,33,29,.62);--glass-bg-strong:rgba(36,33,29,.82);--glass-active:rgba(241,236,226,.13);--glass-border:rgba(241,236,226,.15);--glass-highlight:rgba(255,255,255,.10);--glass-shadow:0 12px 30px rgba(0,0,0,.42),0 1px 2px rgba(0,0,0,.3);--glass-blur:blur(24px) saturate(150%);
+}
+.app[data-glass="clear"]{--glass-bg:rgba(247,244,238,.34);--glass-bg-strong:rgba(247,244,238,.58);--glass-active:rgba(247,244,238,.52)}
+.app[data-theme="dark"][data-glass="clear"]{--glass-bg:rgba(28,26,23,.32);--glass-bg-strong:rgba(28,26,23,.58);--glass-active:rgba(241,236,226,.16)}
+.app *{box-sizing:border-box}
+.app[data-platform="android"]{
+  --font-ui:'Barlow',sans-serif;--font-display:'Barlow Condensed',sans-serif;--font-mono:'DM Mono',monospace;
+  --status-h:34px;--bottom-h:80px;--home-pad:14px;--tap:48px;--radius-field:10px;--radius-sheet:28px 28px 0 0;--radius-btn:26px;
+}
+.app[data-platform="ios"]{
+  --font-ui:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif;--font-display:'Barlow Condensed',sans-serif;--font-mono:'DM Mono',monospace;
+  --status-h:50px;--bottom-h:84px;--home-pad:22px;--tap:44px;--radius-field:11px;--radius-sheet:16px 16px 0 0;--radius-btn:13px;
+}
+.app.is-immersive{background:#0C0B0A;color:#F1ECE2}
+.app button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.app button:disabled{cursor:default}
+.app button:focus-visible{outline:2px solid var(--rust);outline-offset:-2px}
+.app input:focus-visible,.app textarea:focus-visible{outline:none}
+.app input,.app textarea{caret-color:var(--rust)}
+.app .ic{width:22px;height:22px;flex:none;display:block}
+.app .ic-sm{width:18px;height:18px}
+.app .ic-xs{width:15px;height:15px}
+.app .ic-lg{width:26px;height:26px}
+.spin{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes riseIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes screenIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes sheetUp{from{transform:translateY(102%)}to{transform:translateY(0)}}
+@keyframes dlgIn{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes snackIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes popIn{from{opacity:0;transform:translateY(-4px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes pulse{0%,100%{opacity:.55}50%{opacity:.95}}
+@keyframes pourSweep{0%{background-position:140% 0}100%{background-position:-140% 0}}
+.app ::selection{background:var(--rust);color:var(--on-rust)}
+.app ::-webkit-scrollbar{width:4px;height:4px}
+.app ::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:4px}
+.app ::-webkit-scrollbar-track{background:transparent}
+.screen{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;animation:screenIn .24s cubic-bezier(.2,.8,.2,1) both}
+.app.has-overlay .screen{animation:none}
+.scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+
+/* status bar */
+.statusbar{flex:none;height:var(--status-h);display:flex;justify-content:space-between;align-items:flex-end;padding:0 24px 9px;font-weight:600;font-size:14px;letter-spacing:-.01em;position:relative;z-index:4;color:var(--text)}
+.app[data-platform="android"] .statusbar{align-items:center;padding:4px 20px 0;font-size:13px;letter-spacing:0}
+.app[data-platform="ios"] .statusbar{padding:0 26px 10px;font-size:15px;letter-spacing:-.02em}
+.statusbar .sb-right{display:flex;align-items:center;gap:5px}
+.statusbar svg{display:block;fill:currentColor}
+.is-immersive .statusbar{color:#F1ECE2}
+
+/* brand mark + headers */
+.mark{position:relative;display:grid;place-items:center;width:28px;height:28px;flex:none;background:var(--rust);color:var(--on-rust);font-family:var(--font-display);font-weight:700;font-size:21px;line-height:1;border-radius:5px;clip-path:polygon(0 0,100% 0,100% 72%,72% 100%,0 100%)}
+.mark::after{content:"";position:absolute;top:4px;right:4px;width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.75}
+.mark.sm{width:26px;height:26px;font-size:19px;border-radius:4px}
+.mark.lg{width:46px;height:46px;font-size:35px;border-radius:7px}
+.mark.lg::after{top:6px;right:6px;width:5px;height:5px}
+.topbar{flex:none;display:flex;align-items:center;justify-content:space-between;padding:4px 8px 4px 16px;min-height:52px}
+.topbar-title{display:flex;align-items:center;gap:10px;min-width:0}
+.topbar h1{font-family:var(--font-display);font-weight:600;font-size:31px;line-height:1;letter-spacing:.006em;margin:0}
+.topbar-actions{display:flex;align-items:center}
+.icon-btn{width:var(--tap);height:var(--tap);min-width:var(--tap);flex:none;border:0;background:transparent;color:var(--text);display:grid;place-items:center;border-radius:50%;position:relative;transition:background .15s ease,transform .12s ease,color .15s ease}
+.icon-btn:hover{background:var(--surface-2)}
+.icon-btn:active{transform:scale(.93)}
+.icon-btn.quiet{color:var(--text-3)}
+.icon-btn.quiet:hover{color:var(--text)}
+.icon-btn.danger{color:var(--danger)}
+.ios-head{flex:none;padding:0 8px 2px 16px}
+.ios-head .nav-row{display:flex;align-items:flex-end;justify-content:space-between;min-height:44px;gap:8px}
+.large-title{font-family:var(--font-display);font-weight:600;font-size:39px;line-height:.94;letter-spacing:.006em;margin:0 0 2px}
+.ios-head .tools{display:flex;align-items:center;padding-bottom:2px}
+.ios-head .tools .icon-btn{color:var(--rust)}
+.ios-head .tools .icon-btn.quiet{color:var(--text)}
+
+/* breadcrumb + search */
+.files-head{flex:none}
+.crumbs{display:flex;align-items:center;gap:1px;overflow-x:auto;padding:0 12px 5px 14px;scrollbar-width:none;white-space:nowrap}
+.crumbs::-webkit-scrollbar{display:none}
+.crumb{flex:none;border:0;background:none;padding:10px 6px;min-height:44px;min-width:44px;color:var(--text-2);font:500 11px var(--font-mono);letter-spacing:.055em;text-transform:uppercase;border-radius:5px}
+.crumb:hover{color:var(--text)}
+.crumb.current{color:var(--rust)}
+.crumb-sep{flex:none;color:var(--line-2);font:400 11px var(--font-mono);padding:0 1px}
+.search-wrap{padding:0 16px 10px}
+.search-field{display:flex;align-items:center;gap:10px;height:48px;padding:0 4px 0 12px;border-radius:var(--radius-field);background:var(--surface);border:1px solid var(--line);color:var(--text-3);transition:border-color .16s ease,box-shadow .16s ease}
+.search-field:focus-within{border-color:var(--rust);box-shadow:0 0 0 3px var(--rust-soft)}
+.search-field input{flex:1;min-width:0;height:100%;border:0;background:transparent;color:var(--text);font:400 16px var(--font-ui);outline:none;padding:0;letter-spacing:-.005em}
+.search-field input::placeholder{color:var(--text-3);opacity:1}
+.search-field input::-webkit-search-cancel-button{display:none}
+.clear-btn{width:44px;height:44px;flex:none;border:0;background:var(--surface-2);color:var(--text-2);border-radius:50%;display:grid;place-items:center}
+.clear-btn:hover{color:var(--text)}
+
+/* ledger rows */
+.ledger-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px 6px;font:500 11px var(--font-mono);letter-spacing:.085em;text-transform:uppercase;color:var(--text-3)}
+.ledger-head b{font-weight:500;color:var(--text-2)}
+.ledger-head span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:58%;text-align:right}
+.row{display:flex;align-items:center;gap:12px;padding:0 4px 0 16px;min-height:68px;border-bottom:1px solid var(--line);background:transparent;cursor:pointer;transition:background .14s ease}
+.row:hover{background:var(--surface)}
+.row:active{background:var(--surface-2)}
+.app[data-platform="ios"] .row{padding-right:2px;min-height:66px;gap:11px}
+.type-tile{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text-2)}
+.type-tile.folder{background:var(--rust-soft);border-color:transparent;color:var(--rust)}
+.type-tile.image{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
+.type-tile .ic{width:20px;height:20px}
+.row-main{flex:1;min-width:0;padding:11px 0}
+.row-name{display:flex;align-items:center;gap:6px;font-size:16px;font-weight:500;line-height:1.25;letter-spacing:-.006em;white-space:nowrap;overflow:hidden}
+.row-name .nm{overflow:hidden;text-overflow:ellipsis}
+.app[data-platform="ios"] .row-name{font-size:16.5px;font-weight:600;letter-spacing:-.02em}
+.row-meta{font:400 11.5px/1.4 var(--font-mono);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px;letter-spacing:-.015em}
+.row-meta + .row-meta{margin-top:1px;color:var(--text-3)}
+.app[data-platform="ios"] .row-meta{font-size:11px;letter-spacing:-.02em}
+.fav-pip{display:inline-flex;color:var(--rust);flex:none}
+.fav-pip .ic{width:13px;height:13px}
+.row-end{display:flex;align-items:center;flex:none}
+.row-chev{color:var(--text-3);margin-right:-2px}
+.row-menu{width:var(--tap);height:var(--tap);color:var(--text-3)}
+.row-menu:hover{color:var(--text)}
+mark{background:var(--rust-soft);color:var(--rust);border-radius:2px;padding:0 1px;font-weight:600}
+
+/* upload ticker */
+#ticker-slot{padding:0 16px}
+.ticker{display:flex;align-items:center;gap:10px;width:100%;padding:10px 8px 11px 10px;margin-bottom:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;text-align:left;color:var(--text);transition:border-color .15s ease,background .15s ease}
+.ticker:hover{border-color:var(--line-2)}
+.ticker-ic{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:7px;background:var(--rust-soft);color:var(--rust)}
+.ticker-main{flex:1;min-width:0}
+.ticker-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}
+.ticker-name{font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticker-pct{font:500 11px var(--font-mono);color:var(--rust);font-variant-numeric:tabular-nums}
+.ticker .row-chev{color:var(--text-3)}
+
+/* Pour Line — the signature move */
+.pour{position:relative;height:6px;border-radius:2px;background:var(--surface-3);z-index:0}
+.pour-fill{position:absolute;left:0;top:1px;bottom:1px;min-width:2px;border-radius:2px;background:var(--rust);z-index:1;transition:width .45s linear}
+.pour-fill::after{content:"";position:absolute;right:-1px;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:#FFF1E8;box-shadow:0 0 0 1px var(--rust)}
+.pour.active .pour-fill{background-image:linear-gradient(90deg,var(--rust) 0%,var(--rust) 58%,var(--code-hi) 100%);background-size:240% 100%;animation:pourSweep 2.4s linear infinite}
+.pour.failed .pour-fill{background:var(--danger)}
+.pour.failed .pour-fill::after{display:none}
+.pour.done .pour-fill{background:var(--ok)}
+.pour.done .pour-fill::after{display:none}
+.pour .tick{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--line-2);opacity:.75;z-index:2}
+.pour-sm{height:5px}
+
+/* banners + states */
+.banner{display:flex;align-items:flex-start;gap:10px;margin:0 16px 10px;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:13.5px;line-height:1.4}
+.banner .ic{margin-top:1px}
+.banner-copy{flex:1;min-width:0}
+.banner-copy strong{display:block;font-weight:600;margin-bottom:1px}
+.banner-copy span{color:var(--text-2)}
+.banner-error{background:var(--danger-soft);border-color:transparent;color:var(--text)}
+.banner-error .ic{color:var(--danger)}
+.banner-warn{background:var(--warn-soft);border-color:transparent}
+.banner-warn .ic{color:var(--warn)}
+.banner-btn{flex:none;align-self:center;min-height:44px;padding:0 12px;margin:-6px -4px -6px 0;border:0;border-radius:8px;background:transparent;color:var(--rust);font:600 13px var(--font-ui);letter-spacing:.01em}
+.banner-btn:hover{background:var(--rust-soft)}
+.state{display:flex;flex-direction:column;align-items:center;text-align:center;padding:44px 30px 36px;gap:0}
+.state-icon{width:64px;height:64px;display:grid;place-items:center;border-radius:16px;background:var(--surface-2);color:var(--text-2);margin-bottom:18px;border:1px solid var(--line)}
+.state-icon.rust{background:var(--rust-soft);color:var(--rust);border-color:transparent}
+.state-icon.danger{background:var(--danger-soft);color:var(--danger);border-color:transparent}
+.state-icon .ic{width:30px;height:30px}
+.state h2{font-family:var(--font-display);font-weight:600;font-size:30px;line-height:1.02;letter-spacing:.004em;margin:0 0 8px}
+.app[data-platform="ios"] .state h2{font-family:var(--font-ui);font-size:21px;font-weight:650;letter-spacing:-.025em;line-height:1.2}
+.state p{font-size:14.5px;line-height:1.5;color:var(--text-2);margin:0;max-width:29ch}
+.state-actions{display:flex;flex-direction:column;gap:8px;margin-top:20px;width:100%;max-width:248px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:var(--radius-btn);border:1px solid transparent;font:600 15px var(--font-ui);letter-spacing:.005em;transition:transform .12s ease,background .15s ease,border-color .15s ease,opacity .15s ease}
+.btn:active{transform:scale(.98)}
+.btn-primary{background:var(--rust);color:var(--on-rust)}
+.btn-primary:hover{background:var(--rust-strong)}
+.btn-primary:disabled{opacity:.42}
+.btn-secondary{background:transparent;color:var(--text);border-color:var(--line-2)}
+.btn-secondary:hover{background:var(--surface-2)}
+.btn-sm{min-height:40px;padding:0 16px;font-size:14px}
+.skeleton-row{display:flex;align-items:center;gap:12px;min-height:68px;padding:0 16px;border-bottom:1px solid var(--line)}
+.sk{background:var(--surface-2);border-radius:6px;animation:pulse 1.4s ease-in-out infinite}
+.sk-tile{width:36px;height:36px;flex:none;border-radius:8px}
+.sk-lines{flex:1;display:flex;flex-direction:column;gap:8px}
+.sk-line{height:11px;border-radius:4px}
+.sk-line.w1{width:42%}.sk-line.w2{width:64%}.sk-line.w3{width:52%}.sk-line.short{height:8px;width:30%;opacity:.75}
+.search-status{display:flex;align-items:center;gap:9px;padding:12px 16px 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-2)}
+.search-status .ic{color:var(--rust)}
+
+/* FAB */
+.fab{position:absolute;right:16px;bottom:calc(var(--bottom-h) + 14px);z-index:6;display:inline-flex;align-items:center;gap:9px;height:56px;padding:0 20px 0 16px;border:0;background:var(--rust);color:var(--on-rust);font:600 15.5px var(--font-ui);letter-spacing:.01em;border-radius:15px;clip-path:polygon(0 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%);box-shadow:0 3px 8px rgba(0,0,0,.24),0 12px 24px rgba(0,0,0,.2);transition:transform .12s ease,background .15s ease}
+.fab:hover{background:var(--rust-strong)}
+.fab:active{transform:scale(.96)}
+.fab .ic{width:22px;height:22px}
+
+/* bottom navigation */
+.bottom-area{position:relative;flex:none;height:var(--bottom-h);padding-bottom:var(--home-pad);background:var(--surface);border-top:1px solid var(--line);z-index:8}
+.bottom-nav{display:flex;align-items:stretch;justify-content:space-around;height:calc(var(--bottom-h) - var(--home-pad));padding:0 8px}
+.nav-item{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:0;background:none;color:var(--text-3);padding:4px 0;min-height:48px;transition:color .16s ease}
+.nav-ind{display:grid;place-items:center;width:56px;height:30px;border-radius:15px;transition:background .18s ease,transform .18s ease}
+.nav-label{font:500 12px var(--font-ui);letter-spacing:.005em}
+.app[data-platform="android"] .nav-item.active{color:var(--rust)}
+.app[data-platform="android"] .nav-item.active .nav-ind{background:var(--rust-soft)}
+.app[data-platform="android"] .nav-item.active .nav-label{font-weight:600}
+.app[data-platform="ios"] .bottom-nav{padding:4px 10px 0}
+.app[data-platform="ios"] .nav-item{gap:3px;justify-content:center;padding-top:5px}
+.app[data-platform="ios"] .nav-ind{width:44px;height:28px;border-radius:10px}
+.app[data-platform="ios"] .nav-item.active{color:var(--rust)}
+.app[data-platform="ios"] .nav-label{font-size:11px;font-weight:500;letter-spacing:.005em}
+.app[data-platform="ios"] .nav-item.active .nav-label{font-weight:600}
+.nav-badge{position:absolute;top:6px;left:calc(50% + 7px);min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--rust);color:var(--on-rust);font:600 11px/17px var(--font-mono);text-align:center;box-shadow:0 0 0 2px var(--surface)}
+.home-indicator{position:absolute;left:50%;bottom:7px;transform:translateX(-50%);width:108px;height:4px;border-radius:2px;background:var(--text);opacity:.32}
+.app[data-platform="ios"] .home-indicator{width:134px;height:5px;bottom:8px;opacity:.38}
+
+/* connect */
+.connect-screen{overflow:hidden}
+.connect-scroll{flex:1;min-height:0;overflow-y:auto;padding:14px 24px 22px;display:flex;flex-direction:column}
+.connect-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:34px}
+.connect-brand{display:flex;align-items:center;gap:11px}
+.wordmark{font-family:var(--font-display);font-weight:700;font-size:27px;letter-spacing:.045em;line-height:1}
+.connect-title{font-family:var(--font-display);font-weight:600;font-size:52px;line-height:.94;letter-spacing:.002em;margin:0 0 12px;max-width:8ch}
+.app[data-platform="ios"] .connect-title{font-size:54px}
+.connect-lead{font-size:15.5px;line-height:1.48;color:var(--text-2);margin:0 0 24px;max-width:31ch}
+.connect-form{display:flex;flex-direction:column;margin-top:2px}
+.app[data-platform="ios"] .connect-form{margin-top:6px}
+.field-label{font:500 11px var(--font-mono);letter-spacing:.065em;text-transform:uppercase;color:var(--text-2);margin:0 0 7px 2px}
+.app[data-platform="ios"] .field-label{font-family:var(--font-ui);font-size:12.5px;font-weight:500;letter-spacing:.01em;text-transform:none;margin-left:4px;color:var(--text-2)}
+.field{display:flex;align-items:center;gap:10px;height:54px;padding:0 6px 0 14px;border-radius:var(--radius-field);border:1px solid var(--line);background:var(--surface);color:var(--text-3);margin-bottom:6px;transition:border-color .16s ease,box-shadow .16s ease}
+.field:focus-within{border-color:var(--rust);box-shadow:0 0 0 3px var(--rust-soft);color:var(--rust)}
+.field input{flex:1;min-width:0;height:100%;border:0;background:none;color:var(--text);font:400 16px var(--font-ui);outline:none;padding:0;letter-spacing:-.005em}
+.field input::placeholder{color:var(--text-3);opacity:1}
+.field .icon-btn{width:44px;height:44px;min-width:44px;color:var(--text-2)}
+.field-help{display:flex;align-items:flex-start;gap:7px;font-size:12.5px;line-height:1.45;color:var(--text-2);margin:2px 2px 20px}
+.app[data-platform="ios"] .field-help{font-size:12.5px;margin-top:0}
+.field-help .ic{margin-top:1px;color:var(--text-3)}
+.link-btn{display:inline-flex;align-items:center;min-height:44px;margin:-13px 0;padding:0 2px;border:0;background:none;color:var(--rust);font:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;text-align:left;vertical-align:middle}
+.connect-submit{width:100%;height:54px;margin-top:2px;border:0;border-radius:var(--radius-btn);background:var(--rust);color:var(--on-rust);display:flex;align-items:center;justify-content:center;gap:9px;font:600 16px var(--font-ui);letter-spacing:.01em;transition:background .15s ease,opacity .15s ease,transform .12s ease}
+.connect-submit:hover{background:var(--rust-strong)}
+.connect-submit:active{transform:scale(.985)}
+.connect-submit:disabled{opacity:.4}
+.connect-submit .spinner{width:18px;height:18px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite}
+.security-note{display:flex;align-items:flex-start;gap:8px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font:400 11.5px/1.5 var(--font-mono);color:var(--text-2)}
+.security-note .ic{margin-top:2px;color:var(--text-3)}
+.connect-spacer{flex:1;min-height:16px}
+
+/* detail bars + editor */
+.detail-bar{flex:none;display:flex;align-items:center;gap:4px;min-height:56px;padding:2px 8px 2px 4px}
+.detail-title{flex:1;min-width:0;padding:0 4px}
+.detail-title .dt-name{font-size:16px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
+.detail-title .dt-path{font:400 11px/1.4 var(--font-mono);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.save-btn{flex:none;min-height:48px;padding:0 18px;border:0;border-radius:24px;background:var(--rust);color:var(--on-rust);font:600 14px var(--font-ui);letter-spacing:.015em;display:inline-flex;align-items:center;gap:7px}
+.app[data-platform="ios"] .save-btn{background:transparent;color:var(--rust);border-radius:0;padding:0 8px;min-height:var(--tap);font-size:17px;font-weight:600;letter-spacing:-.01em}
+.save-btn:disabled{opacity:.36}
+.app[data-platform="ios"] .save-btn:disabled{opacity:.4}
+.save-btn .spinner{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite}
+.editor-banner{margin:0 16px 8px}
+.editor-shell{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--code-bg);border-top:1px solid var(--line);overflow:hidden}
+.editor-body{flex:1;min-height:0;display:grid;grid-template-columns:42px minmax(0,1fr);overflow:hidden;position:relative}
+.line-numbers{overflow:hidden;padding:14px 8px 30px 0;text-align:right;white-space:pre;font:400 12.5px/21px var(--font-mono);color:var(--text-3);user-select:none;background:var(--code-bg);border-right:1px solid var(--line);font-variant-numeric:tabular-nums}
+.code-wrap{position:relative;min-width:0;min-height:0;overflow:hidden}
+.code-highlight,.code-input{position:absolute;inset:0;margin:0;padding:14px 16px 60px 12px;border:0;font:400 13px/21px var(--font-mono);letter-spacing:-.01em;white-space:pre;tab-size:2;overflow:auto;scrollbar-width:none;font-variant-ligatures:none}
+.code-highlight::-webkit-scrollbar,.code-input::-webkit-scrollbar{display:none}
+.code-highlight{pointer-events:none;color:var(--text);background:var(--code-bg);z-index:1}
+.code-input{z-index:2;resize:none;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--rust);outline:none;user-select:text}
+.code-input::selection{background:var(--rust-soft);-webkit-text-fill-color:transparent}
+.tok-h{color:var(--code-h);font-weight:500}
+.tok-k{color:var(--code-k)}
+.tok-s{color:var(--code-s)}
+.tok-c{color:var(--code-c);font-style:italic}
+.tok-b{font-weight:500}
+.editor-foot{flex:none;display:flex;justify-content:space-between;gap:10px;padding:8px 16px 12px;border-top:1px solid var(--line);background:var(--code-bg);font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-2)}
+.app[data-platform="ios"] .editor-foot{padding-bottom:20px}
+.editor-foot .ef-state{display:inline-flex;align-items:center;gap:6px}
+.editor-foot .dot{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.editor-foot .dot.unsaved{background:var(--rust)}
+.editor-foot .dot.conflict{background:var(--danger)}
+
+/* image viewer */
+.image-screen{background:#0C0B0A;color:#F1ECE2}
+.image-top{flex:none;display:flex;align-items:center;gap:4px;min-height:54px;padding:0 8px 0 4px;background:#0C0B0A}
+.image-top .icon-btn{color:#F1ECE2}
+.image-top .icon-btn:hover{background:rgba(241,236,226,.10)}
+.image-top .image-name{flex:1;min-width:0;text-align:center;font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+.image-top .icon-btn.fav-on{color:#FF8A5C}
+.image-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;background:#0C0B0A;overflow:hidden}
+.image-stage img{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;animation:fade .35s ease both}
+.image-state{display:flex;flex-direction:column;align-items:center;text-align:center;padding:24px;gap:0}
+.image-state .state-icon{background:rgba(241,236,226,.08);border-color:rgba(241,236,226,.14);color:#F1ECE2}
+.image-state h2{color:#F1ECE2}
+.image-state p{color:#B7AEA0}
+.image-state .spinner{width:30px;height:30px;border-radius:50%;border:2.5px solid #F27545;border-right-color:transparent;animation:spin .8s linear infinite;margin-bottom:18px}
+.image-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px 14px;border-top:1px solid rgba(241,236,226,.12);background:#0C0B0A}
+.app[data-platform="ios"] .image-foot{padding-bottom:22px}
+.image-foot .if-name{font-size:14px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.image-foot .if-meta{font:400 11px/1.4 var(--font-mono);color:#B7AEA0;margin-top:2px;letter-spacing:.01em}
+
+/* transfers */
+.pour-summary{display:grid;grid-template-columns:repeat(2,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:4px 0 0;background:var(--surface)}
+.ps-cell{padding:11px 8px 12px 14px;border-right:1px solid var(--line)}
+.ps-cell:last-child{border-right:0}
+.ps-num{display:block;font-family:var(--font-display);font-weight:600;font-size:30px;line-height:.9;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.ps-cell.rust .ps-num{color:var(--rust)}
+.ps-cell.danger .ps-num{color:var(--danger)}
+.ps-cell.ok .ps-num{color:var(--ok)}
+.ps-label{display:block;font:500 11px var(--font-mono);letter-spacing:.03em;text-transform:uppercase;color:var(--text-2);margin-top:5px;white-space:nowrap}
+.transfer{display:flex;align-items:flex-start;gap:12px;padding:14px 16px 15px;border-bottom:1px solid var(--line)}
+.transfer .type-tile{width:34px;height:34px;margin-top:1px}
+.transfer-main{flex:1;min-width:0}
+.transfer-top{display:flex;align-items:baseline;gap:8px}
+.transfer-name{flex:1;min-width:0;font-size:15.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.005em}
+.transfer-pct{flex:none;font:500 12px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--text)}
+.transfer-sub{display:flex;justify-content:space-between;gap:8px;margin:3px 0 9px;font:400 11px/1.35 var(--font-mono);color:var(--text-2);letter-spacing:-.01em}
+.transfer-sub .dest{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.transfer-sub .bytes{flex:none;font-variant-numeric:tabular-nums}
+.transfer-state{display:flex;align-items:center;gap:5px;margin-top:8px;font:500 11px var(--font-mono);letter-spacing:.02em;text-transform:uppercase;color:var(--rust)}
+.transfer-state.ok{color:var(--ok)}
+.transfer-state.danger{color:var(--danger)}
+.transfer-state .ic{width:14px;height:14px}
+.transfer-error{margin:6px 0 0;font-size:13px;line-height:1.42;color:var(--text-2)}
+.transfer-actions{display:flex;align-items:center;gap:4px;margin-top:8px}
+.transfer-actions .btn{min-height:44px;padding:0 16px;font-size:13.5px}
+.btn-tonal{background:var(--rust-soft);color:var(--rust);border-color:transparent}
+.btn-tonal:hover{background:var(--rust-soft);filter:brightness(.97)}
+.btn-text{background:none;border-color:transparent;color:var(--text-2);padding:0 10px}
+.btn-text:hover{color:var(--text);background:var(--surface-2)}
+.btn-text.danger{color:var(--danger)}
+.app[data-platform="ios"] .transfer-actions .btn{border-radius:0;background:none;min-height:44px;padding:0 10px;font-weight:600;color:var(--rust)}
+.app[data-platform="ios"] .transfer-actions .btn.danger{color:var(--danger)}
+.transfer.done .transfer-name{color:var(--text-2)}
+.cast-stamp{display:inline-flex;align-items:center;gap:4px;font:600 11px var(--font-mono);letter-spacing:.08em;color:var(--ok);border:1px solid var(--ok);border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:1px}
+.section-head{display:flex;justify-content:space-between;align-items:center;padding:16px 16px 6px;font:500 11px var(--font-mono);letter-spacing:.085em;text-transform:uppercase;color:var(--text-2)}
+.section-head .count{color:var(--text-3)}
+.transfers-scroll{padding-bottom:20px}
+
+/* library */
+.tabs{flex:none;padding:0 12px;margin-top:2px}
+.tabs-android{display:flex;border-bottom:1px solid var(--line);margin:0 0 0;padding:0}
+.tab-a{flex:1;position:relative;min-height:48px;border:0;background:none;color:var(--text-2);font:500 13.5px var(--font-ui);letter-spacing:.005em;padding:0 2px}
+.tab-a.active{color:var(--text);font-weight:600}
+.tabs-android .tab-a.active::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:3px;border-radius:2px 2px 0 0;background:var(--rust)}
+.tabs-ios{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;background:var(--surface-2);border-radius:9px;padding:2px;margin:4px 16px 2px;padding-left:2px;padding-right:2px}
+.tabs-ios .tab-a{min-height:44px;border-radius:7px;font-size:12.5px;font-weight:500;letter-spacing:-.005em;padding:0 2px}
+.tabs-ios .tab-a.active{background:var(--surface);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.04)}
+.app[data-theme="dark"] .tabs-ios .tab-a.active{background:var(--surface-3);box-shadow:none}
+.library-body{padding-bottom:20px}
+.library-empty{padding-top:38px}
+.lookup-row{display:flex;align-items:center;gap:8px;padding:12px 16px 8px}
+.lookup-field{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:44px;padding:0 10px;border-radius:var(--radius-field);border:1px solid var(--line);background:var(--surface);color:var(--text-3)}
+.lookup-field:focus-within{border-color:var(--rust);box-shadow:0 0 0 3px var(--rust-soft)}
+.lookup-field input{flex:1;min-width:0;height:100%;border:0;background:none;color:var(--text);font:400 14px var(--font-ui);outline:none}
+.lookup-field input::placeholder{color:var(--text-3);opacity:1}
+.lookup-field .ic{width:17px;height:17px}
+.lookup-load{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:var(--radius-btn);background:var(--rust);color:var(--on-rust);font:600 14px var(--font-ui)}
+.app[data-platform="ios"] .lookup-load{border-radius:11px}
+.lookup-load:disabled{opacity:.38}
+.version-row{display:flex;align-items:center;gap:12px;padding:12px 8px 12px 16px;border-bottom:1px solid var(--line)}
+.version-num{width:48px;flex:none;font-family:var(--font-display);font-weight:600;font-size:25px;line-height:1;letter-spacing:.01em;color:var(--text)}
+.version-row.current .version-num{color:var(--rust)}
+.version-main{flex:1;min-width:0}
+.version-meta{font:400 11.5px/1.4 var(--font-mono);color:var(--text-2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.current-tag{display:inline-block;font:600 11px var(--font-mono);letter-spacing:.07em;color:var(--rust);border:1px solid var(--rust);border-radius:3px;padding:1px 4px;margin-left:6px;vertical-align:2px}
+.version-row .restore-btn{flex:none;min-height:44px;padding:0 12px;border:0;background:var(--rust-soft);color:var(--rust);border-radius:10px;font:600 13px var(--font-ui)}
+.app[data-platform="ios"] .version-row .restore-btn{background:none;padding:0 8px;min-height:44px;font-size:15px}
+.empty-inline{display:flex;flex-direction:column;align-items:center;text-align:center;padding:36px 30px 24px}
+.empty-inline .state-icon{width:56px;height:56px;margin-bottom:16px;border-radius:14px}
+.empty-inline h3{font-family:var(--font-display);font-weight:600;font-size:27px;line-height:1.04;margin:0 0 6px;letter-spacing:.004em}
+.app[data-platform="ios"] .empty-inline h3{font-family:var(--font-ui);font-size:19px;font-weight:650;letter-spacing:-.02em}
+.empty-inline p{margin:0;font-size:14px;line-height:1.48;color:var(--text-2);max-width:29ch}
+.empty-inline .btn{margin-top:18px}
+
+/* sheets, popups, dialogs, snackbar */
+.overlay{position:absolute;inset:0;z-index:60}
+.scrim{position:absolute;inset:0;background:var(--scrim);animation:fade .2s ease both}
+.sheet-panel{position:absolute;left:0;right:0;bottom:0;max-height:88%;overflow-y:auto;background:var(--surface);border-radius:var(--radius-sheet);border-top:1px solid var(--line);box-shadow:0 -14px 40px rgba(0,0,0,.28);padding:6px 0 14px;animation:sheetUp .32s cubic-bezier(.2,.85,.25,1) both;scrollbar-width:thin}
+.app[data-platform="ios"] .sheet-panel{padding-bottom:20px}
+.sheet-grip{width:32px;height:4px;border-radius:2px;background:var(--line-2);margin:4px auto 8px}
+.app[data-platform="ios"] .sheet-grip{width:36px;background:var(--line-2);margin-bottom:10px}
+.sheet-id{display:flex;align-items:center;gap:12px;padding:8px 20px 16px;border-bottom:1px solid var(--line)}
+.sheet-id .type-tile{width:42px;height:42px;border-radius:9px}
+.sheet-id .si-main{min-width:0;flex:1}
+.sheet-id .si-name{font-size:18px;font-weight:600;line-height:1.25;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app[data-platform="android"] .sheet-id .si-name{font-family:var(--font-display);font-size:25px;font-weight:600;letter-spacing:.005em;line-height:1.05}
+.sheet-id .si-path{font:400 11.5px/1.4 var(--font-mono);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.sheet-id .si-meta{font:400 11px/1.4 var(--font-mono);color:var(--text-3);margin-top:1px}
+.sheet-actions{display:flex;flex-direction:column;padding:6px 8px 2px}
+.sheet-action{display:flex;align-items:center;gap:13px;width:100%;min-height:58px;padding:8px 12px;border:0;background:none;color:var(--text);border-radius:11px;text-align:left;font:500 15.5px var(--font-ui);letter-spacing:-.005em;transition:background .14s ease}
+.sheet-action:hover{background:var(--surface-2)}
+.sheet-action .sa-ic{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:9px;background:var(--surface-2);color:var(--text-2)}
+.sheet-action.primary{color:var(--rust);font-weight:600}
+.sheet-action.primary .sa-ic{background:var(--rust-soft);color:var(--rust)}
+.sheet-action.danger{color:var(--danger)}
+.sheet-action.danger .sa-ic{background:var(--danger-soft);color:var(--danger)}
+.sheet-action .sa-txt{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.sheet-action .sa-sub{font:400 11.5px/1.35 var(--font-mono);color:var(--text-2);letter-spacing:-.01em}
+.sheet-action.primary .sa-sub{color:var(--text-2)}
+.sheet-cancel{margin:6px 8px 0;padding-top:6px;border-top:1px solid var(--line)}
+.sheet-cancel button{width:100%;height:54px;border:0;border-radius:11px;background:var(--surface-2);color:var(--text);font:600 16px var(--font-ui)}
+.sheet-copy{padding:2px 20px 4px}
+.sheet-copy h2{font-family:var(--font-display);font-weight:600;font-size:34px;line-height:.98;letter-spacing:.004em;margin:4px 0 8px}
+.app[data-platform="ios"] .sheet-copy h2{font-family:var(--font-ui);font-size:23px;font-weight:700;letter-spacing:-.025em;line-height:1.15}
+.sheet-copy > p{font-size:14.5px;line-height:1.5;color:var(--text-2);margin:0 0 8px}
+.steps{list-style:none;margin:8px 0 6px;padding:0;display:flex;flex-direction:column}
+.steps li{display:flex;gap:12px;padding:13px 0;border-top:1px solid var(--line)}
+.steps li:last-child{border-bottom:1px solid var(--line)}
+.step-n{width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:6px;background:var(--rust-soft);color:var(--rust);font:600 12px var(--font-mono)}
+.steps strong{display:block;font-size:15px;font-weight:600;line-height:1.3;letter-spacing:-.005em}
+.steps span.step-txt{display:block;font-size:13.5px;line-height:1.45;color:var(--text-2);margin-top:2px}
+.sheet-foot{padding:14px 20px 2px}
+.sheet-foot .btn{width:100%}
+.popup-scrim{position:absolute;inset:0;z-index:62}
+.popup{position:absolute;top:calc(var(--status-h) + 48px);right:10px;z-index:63;min-width:214px;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-1);animation:popIn .16s ease both}
+.popup button{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:0 12px;border:0;background:none;color:var(--text);border-radius:8px;text-align:left;font:500 14.5px var(--font-ui)}
+.popup button:hover{background:var(--surface-2)}
+.popup button.danger{color:var(--danger)}
+.popup hr{border:0;border-top:1px solid var(--line);margin:5px 4px}
+.dialog-scrim{position:absolute;inset:0;z-index:80;display:grid;place-items:center;padding:22px;background:var(--scrim);animation:fade .18s ease both}
+.dialog-backdrop{position:absolute;inset:0;border:0;background:transparent;padding:0;cursor:default}
+.dialog{position:relative;width:100%;max-width:312px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:22px;padding:22px 22px 14px;box-shadow:0 22px 50px rgba(0,0,0,.36);animation:dlgIn .2s cubic-bezier(.2,.85,.25,1) both;text-align:left}
+.app[data-platform="ios"] .dialog{max-width:280px;border-radius:14px;padding:20px 18px 8px;text-align:center;box-shadow:0 22px 54px rgba(0,0,0,.4)}
+.dialog h2{font-family:var(--font-display);font-weight:600;font-size:29px;line-height:1.02;letter-spacing:.004em;margin:0 0 8px}
+.app[data-platform="ios"] .dialog h2{font-family:var(--font-ui);font-size:18px;font-weight:650;line-height:1.25;letter-spacing:-.02em;margin-bottom:5px}
+.dialog p{margin:0 0 16px;font-size:14.5px;line-height:1.46;color:var(--text-2)}
+.app[data-platform="ios"] .dialog p{font-size:13px;line-height:1.4;margin-bottom:12px}
+.dialog-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px}
+.dialog-actions button{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:none;color:var(--rust);font:600 14px var(--font-ui)}
+.dialog-actions button:hover{background:var(--rust-soft)}
+.dialog-actions button.danger{color:var(--danger)}
+.dialog-actions button.danger:hover{background:var(--danger-soft)}
+.app[data-platform="ios"] .dialog-actions{flex-direction:column;margin:14px -18px -8px;gap:0}
+.app[data-platform="ios"] .dialog-actions button{width:100%;min-height:44px;border-radius:0;border-top:1px solid var(--line);font-size:17px;font-weight:400}
+.app[data-platform="ios"] .dialog-actions button:hover{background:var(--surface-2)}
+.app[data-platform="ios"] .dialog-actions button.cancel{font-weight:600}
+.snackbar{position:absolute;left:12px;right:12px;bottom:calc(var(--bottom-h,0px) + 12px);z-index:55;display:flex;align-items:center;gap:12px;min-height:48px;padding:10px 12px 10px 16px;border-radius:8px;background:var(--snack-bg);color:var(--snack-text);font:500 14px/1.35 var(--font-ui);box-shadow:0 10px 28px rgba(0,0,0,.32);animation:snackIn .25s cubic-bezier(.2,.85,.25,1) both}
+.app:not(.has-nav) .snackbar{bottom:20px}
+.app.has-nav.has-fab .snackbar{bottom:calc(var(--bottom-h) + 82px)}
+.app[data-platform="ios"] .snackbar{border-radius:14px;padding:12px 16px 12px 18px;min-height:52px}
+.snackbar .snack-msg{flex:1;min-width:0}
+.snackbar button{flex:none;min-height:36px;border:0;background:none;color:var(--rust);font:600 12.5px var(--font-ui);letter-spacing:.06em;text-transform:uppercase;padding:0 6px}
+.app[data-platform="ios"] .snackbar button{color:inherit;text-transform:none;letter-spacing:0;font-size:14.5px;opacity:.9}
+
+/* ───────────────────────── Added capabilities: actions, media, stats, load more ───────────────────────── */
+.stats-strip{flex:none;display:grid;grid-template-columns:repeat(3,1fr);margin:2px 16px 0;background:var(--surface);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.stat-cell{padding:8px 8px 9px 12px;border-right:1px solid var(--line);min-width:0}
+.stat-cell:last-child{border-right:0}
+.stat-k{display:block;font:500 11px var(--font-mono);letter-spacing:.05em;text-transform:uppercase;color:var(--text-2);white-space:nowrap}
+.stat-v{display:block;font:500 13px var(--font-mono);color:var(--text);font-variant-numeric:tabular-nums;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.load-more-wrap{padding:14px 16px 6px;display:flex;justify-content:center}
+.load-more{width:100%;max-width:340px;min-height:46px;border:1px solid var(--line-2);border-radius:12px;background:var(--surface);color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:8px;font:500 13px var(--font-mono);letter-spacing:.01em}
+.load-more:hover{border-color:var(--rust);color:var(--rust)}
+.dialog-input{display:block;width:100%;height:48px;padding:0 12px;margin:2px 0 4px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface);color:var(--text);font:400 16px var(--font-ui);outline:none}
+.dialog-input:focus{border-color:var(--rust);box-shadow:0 0 0 3px var(--rust-soft)}
+.app[data-platform="ios"] .dialog-input{border-radius:9px}
+.dialog-error{min-height:18px;margin:2px 0 6px;font-size:12.5px;line-height:1.4;color:var(--danger)}
+.dialog.dialog-form{max-width:330px}
+.app[data-platform="ios"] .dialog.dialog-form{text-align:left}
+.app[data-platform="ios"] .dialog.dialog-form .dialog-actions{text-align:center}
+
+/* Media player */
+.media-screen{background:#0C0B0A;color:#F1ECE2}
+.media-top{flex:none;display:flex;align-items:center;gap:4px;min-height:54px;padding:0 8px 0 4px;background:#0C0B0A}
+.media-top .icon-btn{color:#F1ECE2}
+.media-top .icon-btn:hover{background:rgba(241,236,226,.10)}
+.media-top .media-name{flex:1;min-width:0;text-align:center;font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+.media-top .media-kind{font:500 11px var(--font-mono);letter-spacing:.05em;color:#B7AEA0;text-transform:uppercase;border:1px solid rgba(241,236,226,.2);border-radius:4px;padding:3px 6px;margin-right:6px}
+.media-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;background:#0C0B0A;overflow:hidden}
+.media-frame{position:relative;width:100%;aspect-ratio:16/10;max-height:100%;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.media-frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.78}
+.media-frame .media-veil{position:absolute;inset:0;background:rgba(12,11,10,.28)}
+.media-bigplay{position:relative;z-index:2;width:66px;height:66px;border-radius:50%;border:1px solid rgba(241,236,226,.26);background:rgba(24,22,20,.52);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);color:#F1ECE2;display:grid;place-items:center;box-shadow:0 10px 28px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18)}
+.media-bigplay .ic{width:28px;height:28px}
+.audio-plate{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px;text-align:center}
+.audio-glyph{width:112px;height:112px;border-radius:26px;background:rgba(241,236,226,.07);border:1px solid rgba(241,236,226,.16);display:grid;place-items:center;color:#F27545;margin-bottom:6px}
+.audio-glyph .ic{width:46px;height:46px}
+.audio-plate .ap-name{font-family:var(--font-display);font-weight:600;font-size:32px;line-height:1.02;color:#F1ECE2}
+.audio-plate .ap-meta{font:400 11.5px var(--font-mono);color:#B7AEA0;letter-spacing:.01em}
+.media-controls{flex:none;margin:0 12px 14px;padding:12px 14px 12px;border-radius:22px;background:rgba(24,22,20,.66);border:1px solid rgba(241,236,226,.16);backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%);box-shadow:0 12px 32px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.10);color:#F1ECE2}
+.app[data-device="tablet"] .media-controls{width:min(760px,80%);margin:0 auto 22px}
+.media-now{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+.media-now .mn-name{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.media-now .mn-meta{flex:none;font:400 11px var(--font-mono);color:#B7AEA0}
+.media-progress{display:flex;align-items:center;gap:10px;font:500 11px var(--font-mono);color:#B7AEA0;font-variant-numeric:tabular-nums}
+.media-track{position:relative;flex:1;height:18px;display:flex;align-items:center;cursor:pointer}
+.media-track::before{content:"";position:absolute;left:0;right:0;height:6px;border-radius:3px;background:rgba(241,236,226,.20)}
+.media-track .mt-fill{position:absolute;left:0;height:6px;border-radius:3px;background:#F27545;width:0}
+.media-track .mt-knob{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;background:#F1ECE2;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.45);left:0}
+.media-buttons{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:8px}
+.media-btn{width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:#F1ECE2;display:grid;place-items:center}
+.media-btn:hover{background:rgba(241,236,226,.10)}
+.media-btn.main{width:52px;height:52px;background:#F27545;color:#1B0E08;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.media-btn.main .ic{width:24px;height:24px}
+.media-screen .image-foot{padding-bottom:14px}
+
+/* ───────────────────────── iOS 26/27 Liquid Glass — system chrome only ───────────────────────── */
+.app[data-platform="ios"][data-device="phone"] .bottom-area{position:absolute;left:0;right:0;bottom:0;height:auto;background:transparent;border-top:0;padding:0 16px 26px;pointer-events:none;z-index:20}
+.app[data-platform="ios"][data-device="phone"] .bottom-nav{pointer-events:auto;height:64px;padding:4px 8px;gap:4px;align-items:center;background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);border-radius:32px;box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-highlight)}
+.app[data-platform="ios"][data-device="phone"] .nav-item{min-height:48px;padding:2px 0;gap:1px}
+.app[data-platform="ios"][data-device="phone"] .nav-ind{width:54px;height:30px;border-radius:15px;background:transparent;transition:background .18s ease}
+.app[data-platform="ios"][data-device="phone"] .nav-item.active .nav-ind{background:var(--glass-active);box-shadow:inset 0 1px 0 var(--glass-highlight)}
+.app[data-platform="ios"][data-device="phone"] .home-indicator{position:absolute;bottom:8px;width:134px;height:5px;background:var(--text);opacity:.42}
+.app[data-platform="ios"][data-device="phone"] .nav-badge{top:0;left:calc(50% + 10px)}
+.app[data-platform="ios"][data-device="phone"] .library-body,
+.app[data-platform="ios"][data-device="phone"] .transfers-scroll{padding-bottom:118px}
+.app[data-platform="ios"] .ios-head .tools{align-items:center;gap:0;padding:2px;background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);border-radius:26px;box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-highlight)}
+.app[data-platform="ios"] .ios-head .tools .icon-btn{width:44px;height:44px;min-width:44px;border-radius:50%}
+.app[data-platform="ios"] .ios-head .tools .icon-btn:hover{background:var(--glass-active)}
+.app[data-platform="ios"] .detail-bar > .icon-btn,
+.app[data-platform="ios"] .editor-screen .detail-bar > .icon-btn{width:44px;height:44px;background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-highlight)}
+.app[data-platform="ios"] .save-btn{background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);border-radius:22px;padding:0 16px;min-height:44px;box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-highlight);color:var(--rust);font-size:16px;font-weight:650;letter-spacing:-.01em}
+.app[data-platform="ios"] .save-btn:disabled{opacity:.38}
+.app[data-platform="ios"] .tabs-ios{background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);box-shadow:inset 0 1px 0 var(--glass-highlight)}
+.app[data-platform="ios"] .tabs-ios .tab-a.active{background:var(--glass-active);box-shadow:0 1px 3px rgba(0,0,0,.12),inset 0 1px 0 var(--glass-highlight)}
+.app[data-platform="ios"] .sheet-panel{background:var(--glass-bg-strong);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);border-bottom:0;box-shadow:0 -14px 40px rgba(0,0,0,.28),inset 0 1px 0 var(--glass-highlight)}
+.app[data-platform="ios"] .sheet-cancel{border-top:0;padding-top:2px}
+.app[data-platform="ios"] .sheet-cancel button{background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);box-shadow:inset 0 1px 0 var(--glass-highlight)}
+.app[data-platform="ios"] .sheet-menu{left:10px;right:10px;bottom:10px;border-radius:28px;border-bottom:1px solid var(--glass-border);padding-bottom:10px}
+.app[data-platform="ios"] .sheet-menu .sheet-cancel{margin:4px 4px 0}
+.app[data-platform="ios"] .dialog{background:var(--glass-bg-strong);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);box-shadow:0 24px 60px rgba(0,0,0,.4),inset 0 1px 0 var(--glass-highlight)}
+.app[data-platform="ios"] .dialog-actions button{border-top-color:var(--glass-border)}
+.app[data-platform="ios"] .image-top .icon-btn,
+.app[data-platform="ios"] .media-top .icon-btn{background:rgba(24,22,20,.46);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(241,236,226,.16);box-shadow:0 8px 22px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.12);color:#F1ECE2}
+.app[data-platform="ios"] .image-top .icon-btn.fav-on{color:#FF8A5C}
+.app[data-platform="ios"] .image-top,
+.app[data-platform="ios"] .media-top{padding-left:12px;padding-right:12px;gap:6px}
+.app[data-platform="ios"] .image-foot,
+.app[data-platform="ios"] .media-screen .image-foot{margin:0 12px 18px;border-radius:20px;border:1px solid rgba(241,236,226,.14);background:rgba(24,22,20,.58);backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%)}
+
+/* ───────────────────────── Tablet / iPad layouts ───────────────────────── */
+.device[data-device="tablet"]{width:1194px;height:834px;border-radius:40px;padding:12px;background:#090807}
+.device[data-device="tablet"] .device-screen{width:1170px;height:810px;border-radius:29px}
+.device[data-device="tablet"] .island,.device[data-device="tablet"] .punch-hole{display:none!important}
+.app[data-device="tablet"]{--status-h:28px;--bottom-h:0px;--home-pad:0px;--tap:44px}
+.app[data-device="tablet"][data-platform="android"]{--font-ui:'Barlow',sans-serif;--font-display:'Barlow Condensed',sans-serif;--font-mono:'DM Mono',monospace;--radius-field:10px}
+.app[data-device="tablet"][data-platform="ios"]{--font-ui:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif;--font-display:'Barlow Condensed',sans-serif;--font-mono:'DM Mono',monospace;--radius-field:11px}
+.app[data-device="tablet"] .statusbar{height:28px;align-items:center;padding:0 24px;font-size:12px}
+.app[data-device="tablet"] .screen{height:100%}
+.tablet-shell{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
+.tablet-content{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.tablet-content > .scroll{flex:1;min-height:0}
+.tab-rail{flex:none;width:92px;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:14px 0 16px;gap:24px}
+.tab-rail .rail-mark{width:34px;height:34px;font-size:25px;border-radius:6px}
+.rail-items{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%}
+.rail-item{width:76px;border:0;background:none;color:var(--text-2);display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;border-radius:14px;font:500 11.5px var(--font-ui);letter-spacing:.01em}
+.rail-ind{width:58px;height:34px;border-radius:17px;display:grid;place-items:center;transition:background .18s ease}
+.rail-item.active{color:var(--rust);font-weight:600}
+.rail-item.active .rail-ind{background:var(--rust-soft)}
+.rail-item .ic{width:22px;height:22px}
+.rail-badge{position:absolute;top:-2px;right:8px;min-width:17px;height:17px;border-radius:9px;background:var(--rust);color:var(--on-rust);font:600 11px/17px var(--font-mono);text-align:center;padding:0 4px}
+.rail-item .rail-ind{position:relative}
+.app[data-device="tablet"][data-platform="ios"] .tab-rail{display:none}
+.ipad-sidebar{flex:none;width:252px;margin:10px 0 12px 12px;padding:16px 12px 14px;border-radius:26px;background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-highlight);display:flex;flex-direction:column;min-height:0;z-index:2}
+.side-brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
+.side-brand .side-name{font-family:var(--font-display);font-weight:700;font-size:24px;letter-spacing:.045em;line-height:1}
+.side-brand .side-sub{font:400 11px var(--font-mono);color:var(--text-2);margin-top:2px}
+.side-label{font:500 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-2);padding:0 10px 8px}
+.side-items{display:flex;flex-direction:column;gap:4px}
+.side-item{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 12px;border:0;border-radius:14px;background:transparent;color:var(--text);font:500 16px var(--font-ui);letter-spacing:-.01em;text-align:left;position:relative}
+.side-item .ic{width:22px;height:22px;color:var(--text-2)}
+.side-item:hover{background:var(--glass-active)}
+.side-item.active{background:var(--glass-active);color:var(--rust);font-weight:600;box-shadow:inset 0 1px 0 var(--glass-highlight)}
+.side-item.active .ic{color:var(--rust)}
+.side-badge{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--rust);color:var(--on-rust);font:600 11px/20px var(--font-mono);text-align:center}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--glass-border);font:400 11px/1.5 var(--font-mono);color:var(--text-2)}
+.side-foot .sf-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:6px}
+.app[data-device="tablet"][data-platform="ios"] .ipad-sidebar{display:flex}
+.app[data-device="tablet"][data-platform="android"] .ipad-sidebar{display:none}
+.app[data-device="tablet"] .topbar{padding:2px 16px 2px 26px;min-height:56px}
+.app[data-device="tablet"] .topbar h1{font-size:36px}
+.app[data-device="tablet"] .ios-head{padding:0 20px 4px 28px}
+.app[data-device="tablet"] .large-title{font-size:46px;margin:4px 0 2px}
+.app[data-device="tablet"] .crumbs{padding-left:26px;padding-right:26px}
+.app[data-device="tablet"] .search-wrap{padding:0 26px 12px}
+.app[data-device="tablet"] .search-field{max-width:620px}
+.app[data-device="tablet"] #ticker-slot{padding:0 26px}
+.app[data-device="tablet"] #ticker-slot .ticker{max-width:620px}
+.app[data-device="tablet"] .files-scroll{overflow-y:auto}
+.tablet-ledger{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);column-gap:26px;align-items:start;padding:0 14px 34px 0}
+.tablet-pane{min-width:0}
+.tablet-pane.single{grid-column:1/-1}
+.tablet-pane .ledger-head{padding:12px 10px 6px 26px}
+.tablet-pane .ledger-head span:last-child{max-width:62%}
+.tablet-pane .row{padding-left:26px;padding-right:8px;min-height:72px}
+.tablet-pane .row-meta{font-size:12px}
+.tablet-empty{padding:34px 26px;font:400 13px/1.5 var(--font-mono);color:var(--text-2);border-bottom:1px solid var(--line)}
+.tablet-grid-head{padding:12px 26px 6px}
+.tablet-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:26px;padding:0 14px 28px 0;align-items:start}
+.tablet-grid .row{padding-left:26px;padding-right:8px;min-height:72px}
+.app[data-device="tablet"] .fab{right:26px;bottom:24px}
+.app[data-device="tablet"] .state{padding-top:56px}
+.app[data-device="tablet"] .state-actions{flex-direction:row;justify-content:center;max-width:none}
+.app[data-device="tablet"] .banner{margin-left:26px;margin-right:26px;max-width:760px}
+.app[data-device="tablet"] .sheet-panel{left:auto;right:24px;bottom:24px;width:392px;max-height:82%;border-radius:22px;border:1px solid var(--line);box-shadow:var(--shadow-1);padding-bottom:14px}
+.app[data-device="tablet"][data-platform="ios"] .sheet-panel{background:var(--glass-bg-strong);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);border:1px solid var(--glass-border);box-shadow:0 22px 60px rgba(0,0,0,.34),inset 0 1px 0 var(--glass-highlight)}
+.app[data-device="tablet"] .sheet-cancel button{min-height:48px}
+.app[data-device="tablet"] .snackbar{left:auto;right:26px;bottom:24px;width:380px}
+.app[data-device="tablet"] .dialog{max-width:360px}
+.app[data-device="tablet"] .dialog-actions button{min-height:44px}
+.tablet-simple{flex:1;min-height:0;display:flex;flex-direction:column}
+.tablet-simple .section-inner{width:100%;max-width:860px;margin:0 auto;padding:0 8px 32px}
+.app[data-device="tablet"][data-platform="ios"] .tablet-simple .section-inner{padding-bottom:118px}
+.app[data-device="tablet"] .stats-strip{margin:4px 0 0}
+.app[data-device="tablet"] .stat-cell{padding:10px 14px 11px 18px}
+.app[data-device="tablet"] .stat-v{font-size:14.5px}
+.app[data-device="tablet"] .tabs{padding:0}
+.app[data-device="tablet"][data-platform="android"] .tabs-android{padding:0 8px}
+.app[data-device="tablet"][data-platform="ios"] .tabs-ios{margin:2px 0}
+.app[data-device="tablet"] .library-body,
+.app[data-device="tablet"] .transfers-scroll{padding-bottom:24px}
+.app[data-device="tablet"] .state{padding-top:64px}
+.tablet-connect{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,440px);gap:56px;align-items:center;padding:28px 64px 44px}
+.tablet-connect .tc-left{min-width:0}
+.tablet-connect .tc-form{border:1px solid var(--line);border-radius:20px;background:var(--surface);padding:26px 26px 22px}
+.tablet-connect .connect-title{font-size:68px;max-width:9ch;margin-bottom:16px}
+.tablet-connect .connect-lead{font-size:17px;max-width:34ch;margin-bottom:0}
+.tablet-connect .connect-form{margin-top:0}
+.media-stage.tablet-media{padding:12px 0}
+.media-stage.tablet-media .media-frame{width:min(920px,84%);aspect-ratio:16/9;border-radius:12px;max-height:100%}
+
+
+.sheet-sep{height:1px;background:var(--line);margin:6px 12px}
+.app[data-device="tablet"] .library-body > *,
+.app[data-device="tablet"] .transfers-scroll > *{max-width:840px;margin-left:auto;margin-right:auto}
+.app[data-device="tablet"] .library-body > .stats-strip,
+.app[data-device="tablet"] .transfers-scroll > .pour-summary{max-width:none}
+
+@media (prefers-reduced-motion:reduce){
+  .app *,.screen,.sheet-panel,.dialog,.snackbar,.popup,.pour-fill,.scrim{animation:none!important;transition:none!important}
+  .sk{animation:none!important;opacity:.75}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M9 13h6M9 17h5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-more-v" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-more-h" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-ellipsis-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="12" r="1.15" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.15" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r="1.15" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 20h16"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12m0 0 5-5m-5 5-5-5M4 20h16"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m0 0-6-6m6 6-6 6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.65 5.45 6 .88-4.35 4.2 1.03 6-5.33-2.83-5.33 2.83 1.03-6L3.35 9.83l6-.88Z"/></symbol>
+    <symbol id="i-star-fill" viewBox="0 0 24 24"><path d="m12 3.5 2.65 5.45 6 .88-4.35 4.2 1.03 6-5.33-2.83-5.33 2.83 1.03-6L3.35 9.83l6-.88Z" fill="currentColor" stroke="currentColor"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l.8 13h9.4l.8-13M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-restore" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5M12 7v5l3.2 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.4 4.4L19 7.5"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.2 2.8 2.8L16 9.5"/></symbol>
+    <symbol id="i-alert-triangle" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19ZM12 9v5M12 17.5v.2"/></symbol>
+    <symbol id="i-alert-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.2"/></symbol>
+    <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 3-2.2M19 13a10 10 0 0 0-8.5-2.9M2.5 9.5a15 15 0 0 1 4.3-2.7M21.5 9.5a15 15 0 0 0-11-4.2M12 20h.01"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-3.7L4 9m0-5v5h5M4 13a8 8 0 0 0 14.3 3.7L20 15m0 5v-5h-5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A11 11 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.2 6.5A17 17 0 0 0 2 12s3.6 7 10 7c1.3 0 2.5-.3 3.5-.7M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h5M11 16.5h5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></symbol>
+    <symbol id="i-arrows" viewBox="0 0 24 24"><path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1Z"/></symbol>
+    <symbol id="i-unlink" viewBox="0 0 24 24"><path d="M9 15l6-6M8 12l-2 2a4 4 0 0 0 5.7 5.7l2-2M16 12l2-2A4 4 0 0 0 12.3 4.3l-2 2"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3Z"/><path d="M3 10h18l-2 8a2 2 0 0 1-2 1.6H5.5A2 2 0 0 1 3.5 18Z"/></symbol>
+    <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 11v5M9.5 13.5h5"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4l11-11a2.1 2.1 0 0 0-3-3L5 17Z"/><path d="m14.5 6.5 3 3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5Z" fill="currentColor" stroke="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3Z"/></symbol>
+    <symbol id="i-skip-back" viewBox="0 0 24 24"><path d="M5 5v14M19 6l-9 6 9 6Z"/></symbol>
+    <symbol id="i-skip-fwd" viewBox="0 0 24 24"><path d="M19 5v14M5 6l9 6-9 6Z"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h4l5-3.5v12l-5-3.5H4ZM16 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
+    <symbol id="i-zip" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M10 9h2M10 12h2M10 15h2"/></symbol>
+  </defs>
+</svg>
+
+<div class="studio">
+  <aside class="rail">
+    <div class="brand">
+      <span class="stage-mark" aria-hidden="true">R</span>
+      <div>
+        <div class="brand-name">RUSTYFILE</div>
+        <div class="brand-sub">Foundry · mobile mock</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="control-row">
+        <div class="rail-label">Platform</div>
+        <div class="seg" role="group" aria-label="Platform">
+          <button type="button" data-set-platform="android" aria-pressed="true">Android</button>
+          <button type="button" data-set-platform="ios" aria-pressed="false">iOS</button>
+        </div>
+      </div>
+      <div class="control-row">
+        <div class="rail-label">Appearance</div>
+        <div class="seg" role="group" aria-label="Appearance">
+          <button type="button" data-set-theme="light" aria-pressed="true">Light</button>
+          <button type="button" data-set-theme="dark" aria-pressed="false">Dark</button>
+        </div>
+      </div>
+      <div class="control-row">
+        <div class="rail-label">Device</div>
+        <div class="seg" role="group" aria-label="Device">
+          <button type="button" data-set-device="phone" aria-pressed="true">Phone</button>
+          <button type="button" data-set-device="tablet" aria-pressed="false">Tablet</button>
+        </div>
+      </div>
+      <div class="control-row" id="glassControl" hidden>
+        <div class="rail-label">iOS glass chrome</div>
+        <div class="seg" role="group" aria-label="iOS glass appearance">
+          <button type="button" data-set-glass="tinted" aria-pressed="true">Tinted</button>
+          <button type="button" data-set-glass="clear" aria-pressed="false">Clear</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="rail-group screen-group">
+      <div class="screens-label">Screens</div>
+      <nav class="screens" aria-label="Prototype screens">
+        <button type="button" class="scr-btn" data-screen="connect"><span class="scr-num">01</span><span><span class="scr-name">Connect</span><span class="scr-desc" hidden>Server URL + API token</span></span></button>
+        <button type="button" class="scr-btn active" data-screen="files"><span class="scr-num">02</span><span><span class="scr-name">Files</span><span class="scr-desc" hidden>Browse, search, act</span></span></button>
+        <button type="button" class="scr-btn" data-screen="search"><span class="scr-num">03</span><span><span class="scr-name">Search</span><span class="scr-desc" hidden>Live results + empty</span></span></button>
+        <button type="button" class="scr-btn" data-screen="actions"><span class="scr-num">04</span><span><span class="scr-name">File actions</span><span class="scr-desc" hidden>Open, archive, rename, delete</span></span></button>
+        <button type="button" class="scr-btn" data-screen="editor"><span class="scr-num">05</span><span><span class="scr-name">Editor</span><span class="scr-desc" hidden>Text + conflicts</span></span></button>
+        <button type="button" class="scr-btn" data-screen="image"><span class="scr-num">06</span><span><span class="scr-name">Image viewer</span><span class="scr-desc" hidden>Dark matte preview</span></span></button>
+        <button type="button" class="scr-btn" data-screen="media"><span class="scr-num">07</span><span><span class="scr-name">Media player</span><span class="scr-desc" hidden>Video HLS + audio</span></span></button>
+        <button type="button" class="scr-btn" data-screen="transfers"><span class="scr-num">08</span><span><span class="scr-name">Transfers</span><span class="scr-desc" hidden>Pour Line queue</span></span></button>
+        <button type="button" class="scr-btn" data-screen="library"><span class="scr-num">09</span><span><span class="scr-name">Library</span><span class="scr-desc" hidden>Favourites, trash, versions</span></span></button>
+      </nav>
+    </div>
+
+    <div class="rail-foot">
+      Live HTML mock · phone 390 × 844 · tablet 1170 × 810<br>
+      Android + iOS patterns · light + dark<br>
+      iOS 26/27 Liquid Glass chrome preview · synthetic data
+    </div>
+  </aside>
+
+  <main class="stage">
+    <div class="stage-head">
+      <span><strong id="stageTitle">Files</strong> <span id="stageMeta">Android · Light</span></span>
+      <span class="stage-hint">Tap inside the device</span>
+    </div>
+    <div class="stage-inner">
+      <div class="device-fit" id="deviceFit">
+        <div class="device" id="device" data-platform="android" data-device="phone">
+          <div class="device-screen">
+            <div class="app" id="app" data-platform="android" data-theme="light" data-device="phone"></div>
+            <span class="island" aria-hidden="true"></span>
+            <span class="punch-hole" aria-hidden="true"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="stage-foot">
+      <span>Foundry v0.1 · Barlow / Barlow Condensed / DM Mono</span>
+      <span>Approve in chat → Compose + SwiftUI port</span>
+    </div>
+  </main>
+
+  <aside class="notes" id="notes" aria-live="polite"></aside>
+</div>
+
+<script>
+/* ───────────────────────── Mock data (synthetic) ───────────────────────── */
+const TREE = {
+  '/': [
+    {name:'projects', path:'/projects', isDir:true, count:4, modified:'2h ago'},
+    {name:'photos', path:'/photos', isDir:true, count:38, modified:'Yesterday'},
+    {name:'design', path:'/design', isDir:true, count:9, modified:'5 Dec'},
+    {name:'invoices', path:'/invoices', isDir:true, count:0, modified:'3 Dec'},
+    {name:'README.md', path:'/README.md', size:4301, mime:'text/markdown', modified:'2h ago'},
+    {name:'chicago-dusk.jpg', path:'/chicago-dusk.jpg', size:203778, mime:'image/jpeg', modified:'Yesterday'},
+    {name:'server-config.toml', path:'/server-config.toml', size:1132, mime:'application/toml', modified:'4 Dec'},
+    {name:'quarterly-report.pdf', path:'/quarterly-report.pdf', size:1468006, mime:'application/pdf', modified:'1 Dec'},
+    {name:'site-backup.tar.gz', path:'/site-backup.tar.gz', size:50331648, mime:'application/gzip', modified:'28 Nov'},
+    {name:'chicago-timelapse.mp4', path:'/chicago-timelapse.mp4', size:19293798, mime:'video/mp4', modified:'12 min ago'},
+    {name:'foundry-ambience.mp3', path:'/foundry-ambience.mp3', size:5033164, mime:'audio/mpeg', modified:'3 Dec'},
+    {name:'release-notes-v2.4.md', path:'/release-notes-v2.4.md', size:6210, mime:'text/markdown', modified:'25 Nov'}
+  ],
+  '/projects': [
+    {name:'rustyfile', path:'/projects/rustyfile', isDir:true, count:5, modified:'2h ago'},
+    {name:'mobile-app', path:'/projects/mobile-app', isDir:true, count:12, modified:'Yesterday'},
+    {name:'roadmap.md', path:'/projects/roadmap.md', size:5210, mime:'text/markdown', modified:'3h ago'},
+    {name:'budget-2026.xlsx', path:'/projects/budget-2026.xlsx', size:884736, mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', modified:'30 Nov'}
+  ],
+  '/projects/rustyfile': [
+    {name:'README.md', path:'/projects/rustyfile/README.md', size:4301, mime:'text/markdown', modified:'2h ago'},
+    {name:'architecture.md', path:'/projects/rustyfile/architecture.md', size:9820, mime:'text/markdown', modified:'Yesterday'},
+    {name:'api-notes.md', path:'/projects/rustyfile/api-notes.md', size:6144, mime:'text/markdown', modified:'2 Dec'},
+    {name:'drop-01.png', path:'/projects/rustyfile/drop-01.png', size:1843200, mime:'image/png', modified:'2 Dec'},
+    {name:'changelog.md', path:'/projects/rustyfile/changelog.md', size:2731, mime:'text/markdown', modified:'29 Nov'}
+  ],
+  '/projects/mobile-app': [
+    {name:'ui-notes.md', path:'/projects/mobile-app/ui-notes.md', size:3280, mime:'text/markdown', modified:'Yesterday'},
+    {name:'screenshots', path:'/projects/mobile-app/screenshots', isDir:true, count:6, modified:'2 Dec'},
+    {name:'release-checklist.md', path:'/projects/mobile-app/release-checklist.md', size:4120, mime:'text/markdown', modified:'1 Dec'}
+  ],
+  '/photos': [
+    {name:'chicago-dusk.jpg', path:'/photos/chicago-dusk.jpg', size:203778, mime:'image/jpeg', modified:'Yesterday'},
+    {name:'desk-setup.jpg', path:'/photos/desk-setup.jpg', size:1835008, mime:'image/jpeg', modified:'3 Dec'},
+    {name:'workshop.jpg', path:'/photos/workshop.jpg', size:2240512, mime:'image/jpeg', modified:'28 Nov'}
+  ],
+  '/design': [
+    {name:'foundry-board.png', path:'/design/foundry-board.png', size:2411724, mime:'image/png', modified:'5 Dec'},
+    {name:'type-specimen.md', path:'/design/type-specimen.md', size:2860, mime:'text/markdown', modified:'4 Dec'},
+    {name:'icon-notes.md', path:'/design/icon-notes.md', size:1940, mime:'text/markdown', modified:'2 Dec'}
+  ],
+  '/invoices': [],
+  '/projects/mobile-app/screenshots': []
+};
+
+const TEXT = {
+  '/README.md': `# RustyFile Mobile
+
+Kotlin Multiplatform client for the RustyFile backend.
+Shared logic: networking, auth, sync, transfers, storage.
+Native UI: Jetpack Compose on Android, SwiftUI on iOS.
+
+## Local setup
+1. Copy gradle.properties.example to gradle.properties
+2. Start the server: cargo run --release --port 8080
+3. Install Android: ./gradlew :androidApp:installDebug
+
+## Notes
+- Text saves send If-Match with the ETag.
+- A 412 means the file changed elsewhere. Reopen before editing.
+- Uploads resume from the last acknowledged TUS chunk.
+
+## Repository layout
+- shared/    shared Kotlin logic and state holders
+- androidApp/  Compose UI, WorkManager workers
+- iosApp/    SwiftUI screens and view models`,
+  '/projects/rustyfile/README.md': `# RustyFile Mobile
+
+Kotlin Multiplatform client for the RustyFile backend.
+Shared logic: networking, auth, sync, transfers, storage.
+Native UI: Jetpack Compose on Android, SwiftUI on iOS.
+
+## Local setup
+1. Copy gradle.properties.example to gradle.properties
+2. Start the server: cargo run --release --port 8080
+3. Install Android: ./gradlew :androidApp:installDebug
+
+## Notes
+- Text saves send If-Match with the ETag.
+- A 412 means the file changed elsewhere. Reopen before editing.
+- Uploads resume from the last acknowledged TUS chunk.`,
+  '/server-config.toml': `# RustyFile server — production
+[server]
+host = "0.0.0.0"
+port = 8080
+base_url = "https://files.ironworks.dev"
+
+[auth]
+token_prefix = "rf_"
+session_days = 30
+
+[storage]
+root = "/srv/rustyfile/data"
+trash_retention_days = 30
+version_retention = 20`,
+  '/projects/roadmap.md': `# RustyFile Mobile — roadmap
+
+## Now
+- Foundry visual system across Android and iOS
+- Upload queue with resumable chunks and clear failures
+- Library: favourites, recent, trash and versions
+
+## Next
+- Tablet layouts with a navigation rail on Android
+- Localisation pass and Dynamic Type audit on iOS
+- Background URLSession uploader for iOS
+
+## Later
+- Share extensions for quick uploads
+- Optional biometric app lock`,
+  '/projects/rustyfile/architecture.md': `# Architecture
+
+UI screens observe shared StateFlow holders through SKIE on iOS.
+Repositories talk to the RustyFile HTTP API through Ktor.
+
+- BrowseStateHolder: listing, pagination, search
+- LibraryStateHolder: favourites, recent, trash, versions
+- UploadManager: persisted TUS queue, chunk checksums
+
+The SQLDelight cache is updated by SyncEngine using /api/changes.`,
+  '/projects/rustyfile/api-notes.md': `# API notes
+
+GET  /api/fs?path=...          list a directory
+GET  /api/fs/search?q=...      search by name
+POST /api/fs?path=...          save text with If-Match
+GET  /api/fs/raw?path=...      raw bytes for images
+POST /api/uploads              create a TUS upload`,
+  '/projects/rustyfile/changelog.md': `# Changelog
+
+## 0.6.0
+- Added Library: favourites, recent, trash, versions
+- Added persistent TUS upload queue
+- Offline cached listings when the server is unreachable
+
+## 0.5.0
+- Text editor with ETag conflict detection
+- Image preview and file downloads`,
+  '/release-notes-v2.4.md': `# RustyFile 2.4
+
+## Highlights
+- Delta sync now replays from a persisted cursor.
+- Upload chunks include a SHA-256 checksum.
+- Trash retention can be configured per server.
+
+## Upgrade notes
+No database migration is required from 2.3.`,
+  '/projects/mobile-app/ui-notes.md': `# UI notes
+
+The next pass replaces the text-button toolbar with native navigation.
+Keep every existing capability, but make file state readable at a glance.
+Use the same words on Android and iOS where the action is the same.`,
+  '/projects/mobile-app/release-checklist.md': `# Release checklist
+
+- [ ] Shared host tests pass
+- [ ] Android debug APK installs on a clean emulator
+- [ ] Night mode and 1.3x font scale checked
+- [ ] iOS build verified on macOS
+- [ ] Token stored in Keystore / Keychain confirmed`,
+  '/design/type-specimen.md': `# Foundry type specimen
+
+- Display: Barlow Condensed 600
+- UI: Barlow 400 / 500 / 600 (SF Pro on iOS controls)
+- Data: DM Mono 400 / 500 for paths, sizes, timings`,
+  '/design/icon-notes.md': `# Icon notes
+
+One stroke weight across the set. Pair every icon with a label or aria name.
+Map to Material Symbols on Android and SF Symbols on iOS in production.`
+};
+
+const RECENT = [
+  {path:'/README.md', kind:'Edited', ts:'12 min ago'},
+  {path:'/chicago-dusk.jpg', kind:'Opened', ts:'Yesterday, 18:04'},
+  {path:'/server-config.toml', kind:'Edited', ts:'Yesterday, 09:12'},
+  {path:'/projects/roadmap.md', kind:'Edited', ts:'3 Dec, 16:40'},
+  {path:'/projects/rustyfile', kind:'Opened', ts:'2 Dec, 11:05'}
+];
+
+const README_DIRTY = TEXT['/README.md'].replace('- Uploads resume from the last acknowledged TUS chunk.', '- Uploads resume from the last acknowledged TUS chunk.\n- Queue progress must stay visible from Files.');
+
+const META = {
+  connect: {
+    num:'01', title:'Connect',
+    purpose:'Point the app at a self-hosted RustyFile server and paste a personal API token. Nothing is stored until the server accepts both.',
+    moves:[
+      'Cast emblem and condensed headline set the Foundry tone before any file appears.',
+      'Token help opens a short sheet instead of sending the user out to a browser.',
+      'The error banner names the failed check and the recovery, not a raw exception.'
+    ],
+    adaptive:'Android keeps filled rust controls and Material fields; iOS uses native system toolbar controls (Liquid Glass on 26/27, solid fallback on 16–25). The form itself stays Foundry-solid on every platform. The security line names Keystore on Android and Keychain on iOS.',
+    tablet:'Two-column layout: brand and promise on the left, Foundry-solid form panel capped at 440px on the right. System chrome, not the form, carries Liquid Glass on iOS 26/27.',
+    states:[['idle','Idle'],['connecting','Connecting'],['error','Error']]
+  },
+  files: {
+    num:'02', title:'Files',
+    purpose:'The daily loop: know where you are, filter instantly, open or act on any item, and reach every file action from one thumb-sized target.',
+    moves:[
+      'Ledger rows with type tiles: folder, text, image, video, audio and archive separate at a glance.',
+      'The Pour Line ticker keeps active uploads visible without turning Files into a queue screen.',
+      'New folder lives in the top bar, Upload keeps the single primary control, and Load more is a ledger footer — not a floating button.'
+    ],
+    adaptive:'Android: extended Upload FAB, 48dp targets, top app bar with New folder + overflow. iOS 26/27: floating Liquid Glass tab bar and glass toolbar group; iOS 16–25 falls back to standard system bars and materials. No FAB on iOS.',
+    tablet:'Android: navigation rail, folders and files side-by-side in two ledger panes. iPad: the tab bar adapts into a floating glass sidebar, with glass toolbar group and two-pane ledger. Compact Split View width returns to the phone layout.',
+    states:[['default','Default'],['more','Load more'],['loading','Loading'],['empty','Empty folder'],['offline','Offline cached'],['error','Error']]
+  },
+  search: {
+    num:'03', title:'Search',
+    purpose:'Search as you type with results as one flat, scannable ledger across every folder.',
+    moves:[
+      'Matches are highlighted in rust inside both filename and path.',
+      'Search has its own skeleton and a specific no-match state with a recovery action.',
+      'Every result keeps the row menu, so search never dead-ends.'
+    ],
+    adaptive:'Same results model on both platforms. The keyboard action maps to ImeAction.Search on Android and submitLabel(.search) on iOS; the search field stays a solid content-layer control.',
+    tablet:'Results become a two-column ledger on tablet with the same query, highlights and row actions. A compact Split View window returns to the single-column phone layout.',
+    states:[['results','Results'],['searching','Searching'],['empty','No matches']]
+  },
+  actions: {
+    num:'04', title:'File actions',
+    purpose:'One sheet holds every current action for a file, folder or archive: open, download, archive operations, rename, favourite, versions and move-to-trash.',
+    moves:[
+      'The header carries tile, name, path, size/type and modified time before any action.',
+      'Actions follow capability: Download ZIP for folders, Extract here for .zip/.tar.gz/.tgz, Play for audio and video.',
+      'Move to Trash sits last in danger colour and always asks for confirmation.'
+    ],
+    adaptive:'Android: Material bottom sheet with 28dp top corners. iOS 26/27: glass sheet with a separate Cancel row; iOS 16–25 uses a solid system sheet. Destructive action has its own separator and colour.',
+    tablet:'iPad opens a native row-anchored 392pt glass popover (approximated here by a right-edge panel); Android tablet uses a 392dp right-anchored panel. The ledger stays visible behind the scrim.',
+    states:[['file','File'],['folder','Folder'],['archive','Archive']]
+  },
+  editor: {
+    num:'05', title:'Editor',
+    purpose:'Edit a text file with a clear saved/unsaved signal and a conflict banner that tells the user exactly how to recover.',
+    moves:[
+      'Code surface uses DM Mono with a line-number rail and a restrained Foundry syntax palette.',
+      'Save stays disabled until the user actually changes something.',
+      'HTTP 412 becomes a plain-language banner with one recovery action: Reload.'
+    ],
+    adaptive:'Android: tonal Save button in the top bar. iOS 26/27: glass back button and tinted glass Save capsule; iOS 16–25 keeps plain system toolbar buttons. Both guard back navigation when there are unsaved edits.',
+    tablet:'Code surface uses the full width with a wider gutter; an external keyboard does not change the editing model. iPad multitasking keeps the editor usable in a narrow Split View column.',
+    states:[['saved','Saved'],['dirty','Unsaved'],['saving','Saving'],['conflict','HTTP 412 conflict']]
+  },
+  image: {
+    num:'06', title:'Image viewer',
+    purpose:'A quiet dark matte for inspecting an image, with filename, dimensions, size, favourite and download one tap away.',
+    moves:[
+      'The only surfaces that stay dark in both themes, like a light table in a dark workshop.',
+      'Dimensions and file size are set in DM Mono and read as spec data.',
+      'Loading and error states stay inside the matte with a retry path.'
+    ],
+    adaptive:'Android: full-screen viewer honouring system Back. iOS: full-screen cover with swipe-to-dismiss; on 26/27 top controls and metadata bar float as clear glass over the matte, with solid dark fallback on iOS 16–25.',
+    tablet:'The image stage expands to the full tablet screen with controls pinned to the top and metadata floating at the bottom; rotation never crops the image.',
+    states:[['default','Default'],['loading','Loading'],['error','Error']]
+  },
+  media: {
+    num:'07', title:'Media player',
+    purpose:'Play video over a signed HLS URL and audio over a signed media URL, on one dark immersive surface shared with the image viewer.',
+    moves:[
+      'Poster frame and filename lead; transport controls sit in one compact bar over the matte.',
+      'The top bar names the stream type (HLS / Audio) and keeps download one tap away.',
+      'Loading and error states explain the signed-URL step and offer Try again.'
+    ],
+    adaptive:'Android maps to ExoPlayer PlayerView (HLS for video, progressive for audio) with system transport controls. iOS maps to AVPlayerViewController / AVPlayer with Picture-in-Picture and the existing background-audio mode; iOS 26/27 system playback controls are Liquid Glass, solid chrome on iOS 16–25.',
+    tablet:'Video expands to a 16:9 stage capped at 920px; audio stays a centred spec plate with a 760px control bar. Rotation and Picture-in-Picture keep playback alive.',
+    states:[['video','Video'],['audio','Audio'],['loading','Loading'],['error','Error']]
+  },
+  transfers: {
+    num:'08', title:'Transfers',
+    purpose:'The signature screen: active and failed uploads show destination, bytes, state and recovery; completed uploads leave the queue with a snackbar confirmation.',
+    moves:[
+      'Pour Line: a rust level with a bright leading meniscus and 25/50/75 ticks; a quiet heat sweep runs only while uploading.',
+      'Failed uploads say that progress is saved, then offer Retry and Remove.',
+      'Summary is a two-cell ledger — uploading and needs attention. Completed uploads leave the queue (matching the shared UploadManager) and confirm with a snackbar.'
+    ],
+    adaptive:'Android: Retry as a tonal button, Remove as text. iOS: borderless text buttons and a floating Liquid Glass tab bar with bottom scroll inset on 26/27. No persistent Finished/Dismiss history is shown: shared UploadManager prunes completed tasks and has no dismiss API. PAUSED/CANCELED are not produced, so no fake pause control is shown.',
+    tablet:'The active/failed ledger is capped to an 840–860px column under the full-width summary strip so rows do not stretch across a tablet; the navigation rail/sidebar stays visible.',
+    states:[['active','Active queue'],['empty','Empty queue']]
+  },
+  library: {
+    num:'09', title:'Library',
+    purpose:'Favourites, Recent, Trash and Versions live in the same ledger as Files, under a three-cell server storage strip.',
+    moves:[
+      'Stats strip shows files/total size, trash count/size and versions count/size in DM Mono — server data, not vanity cards.',
+      'Trash rows show original path and deleted time; Delete forever confirms first.',
+      'Version rows show number, size, timestamp and a CURRENT tag instead of raw IDs.'
+    ],
+    adaptive:'Android: underlined tab row and text actions. iOS 26/27: segmented control and sheets render on functional glass; iOS 16–25 uses solid system controls. Empty states share the same copy.',
+    tablet:'Stats strip spans the content column; lists keep a readable 820px measure. Versions lookup and rows use the extra width without turning into a dense data table.',
+    states:[['favourites','Favourites'],['favourites-empty','Favourites empty'],['recent','Recent'],['recent-empty','Recent empty'],['trash','Trash'],['trash-empty','Trash empty'],['versions','Versions'],['versions-empty','Versions · none']]
+  }
+};
+
+/* ───────────────────────── State ───────────────────────── */
+let S = {};
+let snackTimer = null;
+let connectTimer = null;
+let saveTimer = null;
+let uploadTimer = null;
+
+function freshState(){
+  return {
+    platform:'android', theme:'light', device:'phone', glass:'tinted', screen:'files', path:'/', query:'',
+    modal:null, dialog:null, menuOpen:false,
+    editor:{ path:'/README.md', content:TEXT['/README.md'], base:TEXT['/README.md'] },
+    imagePath:'/chicago-dusk.jpg',
+    media:{ path:'/chicago-timelapse.mp4', kind:'video', state:'ready', playing:false, t:0, duration:24, timer:null },
+    connect:{ serverUrl:'https://files.ironworks.dev', token:'rf_9c41f0e2b7a84d3e9a1c7e2f5b6d7K2M', showToken:false },
+    favorites:['/projects/rustyfile/README.md','/projects/roadmap.md','/design'],
+    trash:[
+      {id:'t1', path:'/projects/old-draft.md', isDir:false, size:18240, trashedAt:'Yesterday'},
+      {id:'t2', path:'/design/old-logo', isDir:true, size:null, trashedAt:'2 Dec'}
+    ],
+    versionPath:'', versions:null, versionsLoadedFor:'',
+    viewStates:{ connect:'idle', files:'default', search:'results', actions:'file', editor:'saved', image:'default', transfers:'active', library:'favourites' },
+    uploads:[
+      {id:'u1', filename:'brand-board.png', total:3984588, uploaded:2471234, state:'uploading', destination:'/projects/rustyfile', error:''},
+      {id:'u2', filename:'site-backup.tar.gz', total:50331648, uploaded:24159191, state:'failed', destination:'/', error:'Connection reset while sending chunk 6. Your progress is saved.'}
+    ],
+    snackbar:null
+  };
+}
+
+/* ───────────────────────── Helpers ───────────────────────── */
+const $ = (sel, root=document) => root.querySelector(sel);
+const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icon = (name, cls='') => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+const isAndroid = () => S.platform === 'android';
+const file = p => p.split('/').filter(Boolean).pop() || 'root';
+const parentPath = p => { const parts = p.split('/').filter(Boolean); parts.pop(); return parts.length ? '/' + parts.join('/') : '/'; };
+function allEntries(){ return Object.values(TREE).flat(); }
+const entryByPath = p => allEntries().find(e => e.path === p) || null;
+function listAt(p){ return TREE[p] || []; }
+function isMedia(e){ return isVideo(e) || isAudio(e); }
+function isVideo(e){ return (e.mime || '').startsWith('video/'); }
+function isAudio(e){ return (e.mime || '').startsWith('audio/'); }
+function isExtractable(e){ const n = (e.name || '').toLowerCase(); return !e.isDir && (n.endsWith('.zip') || n.endsWith('.tar.gz') || n.endsWith('.tgz')); }
+function isTablet(){ return S.device === 'tablet'; }
+function isText(e){ const m = e.mime || ''; return m.startsWith('text/') || ['json','xml','javascript','yaml','toml'].some(k => m.includes(k)); }
+function isImage(e){ return (e.mime || '').startsWith('image/'); }
+function formatBytes(b){
+  if (b < 1024) return b + ' B';
+  const u = ['KB','MB','GB','TB']; let v = b, i = -1;
+  do { v /= 1024; i++; } while (v >= 1024 && i < u.length - 1);
+  return (v >= 10 ? String(Math.round(v)) : v.toFixed(1)) + ' ' + u[i];
+}
+function kindOf(e){
+  if (e.isDir) return 'folder';
+  if (isImage(e)) return 'image';
+  if (isVideo(e)) return 'video';
+  if (isAudio(e)) return 'audio';
+  if (isText(e)) return 'text';
+  if ((e.mime || '').includes('gzip') || (e.mime || '').includes('zip') || (e.mime || '').includes('tar')) return 'archive';
+  return 'file';
+}
+function tileFor(e){
+  const k = kindOf(e);
+  const name = k === 'folder' ? 'folder' : k === 'image' ? 'image' : k === 'text' ? 'file-text' : k === 'archive' ? 'archive' : k === 'video' ? 'video' : k === 'audio' ? 'music' : 'file';
+  return `<span class="type-tile ${k}">${icon(name)}</span>`;
+}
+function typeLabel(e){
+  if (e.isDir) return 'Folder';
+  const k = kindOf(e);
+  return k === 'image' ? 'Image' : k === 'text' ? 'Text' : k === 'archive' ? 'Archive' : k === 'video' ? 'Video' : k === 'audio' ? 'Audio' : 'File';
+}
+const fav = p => S.favorites.includes(p);
+function toggleFav(p){
+  const i = S.favorites.indexOf(p);
+  if (i >= 0) { S.favorites.splice(i, 1); return false; }
+  S.favorites.push(p); return true;
+}
+function versionsFor(path){
+  const name = file(path);
+  const ext = name.split('.').pop();
+  const base = ext === 'md' ? 4200 : ext === 'toml' ? 1100 : ext === 'jpg' ? 199000 : 6200;
+  return [
+    {version:12, size:base + 101, time:'Today, 09:41', current:true},
+    {version:11, size:base + 32, time:'Yesterday, 17:02', current:false},
+    {version:9, size:base - 240, time:'4 Dec, 11:20', current:false},
+    {version:6, size:base - 410, time:'28 Nov, 14:08', current:false}
+  ];
+}
+function activeUploading(){ return S.uploads.filter(u => u.state === 'uploading'); }
+function attentionCount(){ return S.uploads.filter(u => u.state === 'failed').length; }
+function transferBadgeCount(){ return S.viewStates.transfers === 'empty' ? 0 : activeUploading().length + attentionCount(); }
+function filesViewKind(){
+  if (S.query.trim()) return searchResults().length ? 'search' : 'search-empty';
+  const v = S.viewStates.files;
+  if (v === 'loading' || v === 'offline' || v === 'error' || v === 'empty' || v === 'more') return v;
+  return listAt(S.path).length ? 'list' : 'empty';
+}
+function shouldShowFab(){
+  const k = filesViewKind();
+  // Load more is the single primary action on the paginated view; the FAB returns with the full list.
+  return isAndroid() && S.screen === 'files' && !(S.modal && S.modal.type === 'actions') && k === 'list';
+}
+function shouldShowTicker(){
+  const k = filesViewKind();
+  return (k === 'list' || k === 'more' || k === 'search') && activeUploading().length > 0;
+}
+function metaKey(){
+  if (S.screen === 'files') {
+    if (S.modal && S.modal.type === 'actions') return 'actions';
+    if (S.query.trim()) return 'search';
+  }
+  return S.screen;
+}
+function searchResults(){
+  const q = S.query.trim().toLowerCase();
+  if (!q) return [];
+  return allEntries().filter(e => !e.gone && (e.name + ' ' + e.path).toLowerCase().includes(q));
+}
+function highlight(text, q){
+  const raw = String(text ?? ''), query = q.trim();
+  if (!query) return esc(raw);
+  const idx = raw.toLowerCase().indexOf(query.toLowerCase());
+  if (idx < 0) return esc(raw);
+  return esc(raw.slice(0, idx)) + '<mark>' + esc(raw.slice(idx, idx + query.length)) + '</mark>' + esc(raw.slice(idx + query.length));
+}
+function currentLibraryTab(){
+  const v = S.viewStates.library;
+  if (v.startsWith('favourites')) return 'favourites';
+  if (v.startsWith('recent')) return 'recent';
+  if (v.startsWith('trash')) return 'trash';
+  return 'versions';
+}
+function currentChipValue(){
+  const k = metaKey();
+  if (k === 'search') {
+    if (S.viewStates.search === 'searching') return 'searching';
+    return searchResults().length ? 'results' : 'empty';
+  }
+  return S.viewStates[k];
+}
+
+/* ───────────────────────── Status bar ───────────────────────── */
+function statusBar(){
+  return `<div class="statusbar" aria-hidden="true">
+    <span>9:41</span>
+    <span class="sb-right">
+      <svg width="17" height="12" viewBox="0 0 17 12"><rect x="0" y="8" width="3" height="4" rx=".7"/><rect x="4.6" y="6" width="3" height="6" rx=".7"/><rect x="9.2" y="3.5" width="3" height="8.5" rx=".7"/><rect x="13.8" y="1" width="3" height="11" rx="0.7"/></svg>
+      <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.2 5.9 8.9a3 3 0 0 1 4.2 0Zm-4.1-4.4a6.6 6.6 0 0 1 8.2 0l1.4-1.5a8.6 8.6 0 0 0-11 0ZM1.4 4.2a10.3 10.3 0 0 1 13.2 0L16 2.6A12.3 12.3 0 0 0 0 2.6Z"/></svg>
+      <svg width="25" height="12" viewBox="0 0 25 12"><rect x=".6" y=".6" width="21" height="10.8" rx="3" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".55"/><rect x="2.2" y="2.2" width="16.8" height="7.6" rx="1.6"/><path d="M23 4.2v3.6c.9-.3 1.4-.9 1.4-1.8s-.5-1.5-1.4-1.8Z" opacity=".6"/></svg>
+    </span>
+  </div>`;
+}
+
+/* ───────────────────────── Top bars ───────────────────────── */
+function androidTop(title, opts={}){
+  const actions = opts.actions || '';
+  return `<header class="topbar">
+    <div class="topbar-title">${opts.mark ? '<span class="mark sm" aria-hidden="true">R</span>' : ''}<h1>${title}</h1></div>
+    <div class="topbar-actions">${actions}</div>
+  </header>`;
+}
+function iosHead(title, opts={}){
+  return `<header class="ios-head">
+    <div class="nav-row">
+      <h1 class="large-title">${title}</h1>
+      <div class="tools">${opts.tools || ''}</div>
+    </div>
+  </header>`;
+}
+function filesTop(){
+  if (isAndroid()) return androidTop('Files', {mark:!isTablet(), actions:`<button class="icon-btn" type="button" data-action="new-folder" aria-label="New folder">${icon('folder-plus')}</button><button class="icon-btn" type="button" data-action="open-menu" aria-label="More options">${icon('more-v')}</button>`});
+  return iosHead('Files', {tools:`<button class="icon-btn" type="button" data-action="upload" aria-label="Upload files">${icon('plus','ic-lg')}</button><button class="icon-btn" type="button" data-action="new-folder" aria-label="New folder">${icon('folder-plus','ic-lg')}</button><button class="icon-btn quiet" type="button" data-action="open-menu" aria-label="More options">${icon('ellipsis-circle')}</button>`});
+}
+function simpleTop(title, opts={}){
+  if (isAndroid()) return androidTop(title, opts);
+  return iosHead(title, opts);
+}
+function navDefs(){
+  return [['files','folder','Files'],['library','bookmark','Library'],['transfers','arrows','Transfers']];
+}
+function bottomArea(active){
+  const badge = transferBadgeCount();
+  return `<div class="bottom-area">
+    <nav class="bottom-nav" aria-label="Primary">
+      ${navDefs().map(([id, ic, label]) => `<button class="nav-item ${active===id?'active':''}" type="button" data-action="nav" data-target="${id}" ${active===id?'aria-current="page"':''}>
+        <span class="nav-ind">${icon(ic)}${id==='transfers' && badge ? `<span class="nav-badge" aria-label="${badge} active or failed uploads">${badge}</span>` : ''}</span>
+        <span class="nav-label">${label}</span>
+      </button>`).join('')}
+    </nav>
+    <span class="home-indicator" aria-hidden="true"></span>
+  </div>`;
+}
+function tabletNav(active){
+  const badge = transferBadgeCount();
+  if (isAndroid()) {
+    return `<nav class="tab-rail" aria-label="Primary">
+      <span class="mark rail-mark" aria-hidden="true">R</span>
+      <div class="rail-items">
+        ${navDefs().map(([id, ic, label]) => `<button class="rail-item ${active===id?'active':''}" type="button" data-action="nav" data-target="${id}" ${active===id?'aria-current="page"':''}>
+          <span class="rail-ind">${icon(ic)}${id==='transfers' && badge ? `<span class="rail-badge" aria-label="${badge} active or failed uploads">${badge}</span>` : ''}</span>
+          <span>${label}</span>
+        </button>`).join('')}
+      </div>
+    </nav>`;
+  }
+  return `<aside class="ipad-sidebar" aria-label="Primary">
+    <div class="side-brand"><span class="mark sm" aria-hidden="true">R</span><div><div class="side-name">RUSTYFILE</div><div class="side-sub">Foundry workspace</div></div></div>
+    <div class="side-label">Workspace</div>
+    <nav class="side-items" aria-label="Primary">
+      ${navDefs().map(([id, ic, label]) => `<button class="side-item ${active===id?'active':''}" type="button" data-action="nav" data-target="${id}" ${active===id?'aria-current="page"':''}>${icon(ic)}<span>${label}</span>${id==='transfers' && badge ? `<span class="side-badge" aria-label="${badge} active or failed uploads">${badge}</span>` : ''}</button>`).join('')}
+    </nav>
+    <div class="side-foot"><span class="sf-dot" aria-hidden="true"></span>files.ironworks.dev<br>Synced 2m ago · ${S.uploads.filter(u=>u.state==='uploading').length} uploading<br><br><span style="color:var(--text-3)">Glass sidebar · iOS 26/27</span></div>
+  </aside>`;
+}
+function tabletShell(active, content){
+  return `<div class="tablet-shell">${tabletNav(active)}<div class="tablet-content">${content}</div></div>`;
+}
+
+/* ───────────────────────── Pour Line + ticker ───────────────────────── */
+function pourHTML(pct, variant='', small=false){
+  const p = Math.max(0, Math.min(100, pct));
+  return `<div class="pour ${small?'pour-sm':''} ${variant}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p)}">
+    <span class="pour-fill" style="width:${p}%"></span>
+    <i class="tick" style="left:25%"></i><i class="tick" style="left:50%"></i><i class="tick" style="left:75%"></i>
+  </div>`;
+}
+function tickerHTML(){
+  const active = activeUploading();
+  if (!active.length) return '';
+  const u = active[0];
+  const pct = Math.round(u.uploaded / u.total * 100);
+  const extra = active.length > 1 ? ` · +${active.length - 1} more` : '';
+  return `<button class="ticker" type="button" data-action="nav" data-target="transfers" aria-label="Uploading ${esc(u.filename)} ${pct}%. Open Transfers">
+    <span class="ticker-ic">${icon('upload','ic-sm')}</span>
+    <span class="ticker-main">
+      <span class="ticker-top"><span class="ticker-name">Uploading ${esc(u.filename)}${extra}</span><span class="ticker-pct" data-ticker-pct>${pct}%</span></span>
+      ${pourHTML(pct,'active',true)}
+    </span>
+    ${icon('chevron-right','ic-sm row-chev')}
+  </button>`;
+}
+
+/* ───────────────────────── Screens ───────────────────────── */
+function connectFormHTML(){
+  const st = S.viewStates.connect;
+  const err = st === 'error';
+  const connecting = st === 'connecting';
+  const canConnect = S.connect.serverUrl.trim() && S.connect.token.trim();
+  return `${err ? `<div class="banner banner-error" role="alert" style="margin:0 0 14px">${icon('alert-circle','ic-sm')}<div class="banner-copy"><strong>Couldn't reach that server.</strong><span>Check the address and that RustyFile is running, then try again.</span></div></div>` : ''}
+    <form class="connect-form" id="connect-form" novalidate>
+      <label class="field-label" for="server-url">Server URL</label>
+      <div class="field">${icon('server','ic-sm')}<input id="server-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://files.example.com" value="${esc(S.connect.serverUrl)}" aria-label="Server URL"></div>
+      <label class="field-label" for="api-token" style="margin-top:14px">API token</label>
+      <div class="field">${icon('lock','ic-sm')}<input id="api-token" type="${S.connect.showToken?'text':'password'}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="rf_..." value="${esc(S.connect.token)}" aria-label="API token"><button class="icon-btn" type="button" data-action="toggle-token" aria-label="${S.connect.showToken?'Hide token':'Show token'}">${icon(S.connect.showToken?'eye-off':'eye','ic-sm')}</button></div>
+      <div class="field-help">${icon('info','ic-xs')}<span>Create a token in the RustyFile web UI: <button type="button" class="link-btn" data-action="open-help">Settings → API Tokens</button>.</span></div>
+      <button class="connect-submit" type="button" data-action="connect-submit" ${canConnect?'':'disabled'}>${connecting ? '<span class="spinner" aria-hidden="true"></span>Checking server…' : `Connect ${icon('arrow-right','ic-sm')}`}</button>
+    </form>
+    <div class="security-note">${icon('lock','ic-xs')}<span>${isAndroid() ? 'Token encrypted with Android Keystore once verified.' : 'Token stored in the iOS Keychain once verified.'} Nothing is saved while the check fails.</span></div>`;
+}
+function connectScreen(){
+  if (isTablet()) {
+    return `<div class="screen connect-screen">
+      ${statusBar()}
+      <div class="tablet-connect">
+        <div class="tc-left">
+          <div class="connect-top"><div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYFILE</span></div></div>
+          <h1 class="connect-title">Connect your server</h1>
+          <p class="connect-lead">Point RustyFile at the server you run. Your token is checked once, then stored on this device.</p>
+        </div>
+        <div class="tc-form">${connectFormHTML()}</div>
+      </div>
+    </div>`;
+  }
+  return `<div class="screen connect-screen">
+    ${statusBar()}
+    <div class="connect-scroll">
+      <div class="connect-top">
+        <div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYFILE</span></div>
+      </div>
+      <h1 class="connect-title">Connect your server</h1>
+      <p class="connect-lead">Point RustyFile at the server you run. Your token is checked once, then stored on this device.</p>
+      ${connectFormHTML()}
+      <div class="connect-spacer"></div>
+    </div>
+  </div>`;
+}
+
+function breadcrumbsHTML(){
+  const segs = S.path.split('/').filter(Boolean);
+  let html = `<button type="button" class="crumb ${segs.length===0?'current':''}" data-action="crumb" data-path="/">ROOT</button>`;
+  let acc = '';
+  segs.forEach((seg, i) => {
+    acc += '/' + seg;
+    html += `<span class="crumb-sep" aria-hidden="true">/</span><button type="button" class="crumb ${i===segs.length-1?'current':''}" data-action="crumb" data-path="${esc(acc)}">${esc(seg)}</button>`;
+  });
+  return `<nav class="crumbs" aria-label="Current folder">${html}</nav>`;
+}
+function searchBarHTML(){
+  return `<div class="search-wrap"><div class="search-field">
+    ${icon('search','ic-sm')}
+    <input id="search-input" type="search" placeholder="Search files and folders" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(S.query)}" aria-label="Search files and folders" enterkeyhint="search">
+    <button class="clear-btn" type="button" data-action="clear-search" aria-label="Clear search" ${S.query?'':'hidden'}>${icon('x','ic-sm')}</button>
+  </div></div>`;
+}
+function ledgerHTML(items){
+  const dirs = items.filter(e => e.isDir), files = items.filter(e => !e.isDir);
+  let html = '';
+  if (dirs.length) {
+    html += `<div class="ledger-head"><span>Folders · ${dirs.length}</span><span><b>Synced 2m</b></span></div>`;
+    html += dirs.map(rowHTML).join('');
+  }
+  if (files.length) {
+    html += `<div class="ledger-head"><span>Files · ${files.length}</span><span>Name · Size</span></div>`;
+    html += files.map(rowHTML).join('');
+  }
+  return html;
+}
+function rowHTML(e){
+  const meta = e.isDir ? `Folder · ${e.modified}` : `${formatBytes(e.size)} · ${e.modified}`;
+  const k = kindOf(e);
+  return `<div class="row" role="button" tabindex="0" data-action="open-entry" data-path="${esc(e.path)}" aria-label="${esc(e.name)}, ${e.isDir ? 'folder' : typeLabel(e) + ', ' + formatBytes(e.size)}">
+    ${tileFor(e)}
+    <div class="row-main">
+      <div class="row-name"><span class="nm">${esc(e.name)}</span>${fav(e.path)?`<span class="fav-pip" title="Favourite">${icon('star-fill')}</span>`:''}</div>
+      <div class="row-meta">${esc(meta)}</div>
+    </div>
+    <div class="row-end">
+      ${e.isDir ? `<span class="row-chev">${icon('chevron-right','ic-sm')}</span>` : ''}
+      <button class="icon-btn row-menu" type="button" data-action="entry-menu" data-path="${esc(e.path)}" aria-label="Actions for ${esc(e.name)}">${icon(isAndroid()?'more-v':'more-h','ic-sm')}</button>
+    </div>
+  </div>`;
+}
+function skeletonHTML(n=6){
+  const widths = ['w1','w2','w3','w2','w1','w3','w2'];
+  return Array.from({length:n}, (_, i) => `<div class="skeleton-row" aria-hidden="true"><div class="sk sk-tile"></div><div class="sk-lines"><div class="sk sk-line ${widths[i%widths.length]}"></div><div class="sk sk-line short"></div></div></div>`).join('');
+}
+function offlineBannerHTML(){
+  return `<div class="banner banner-warn" role="status">${icon('wifi-off','ic-sm')}<div class="banner-copy"><strong>Offline — showing cached files</strong><span>Last synced 12 min ago from files.ironworks.dev.</span></div><button class="banner-btn" type="button" data-action="files-retry">Retry</button></div>`;
+}
+function searchResultsHTML(){
+  const q = S.query.trim();
+  const results = searchResults();
+  if (S.viewStates.search === 'searching') {
+    return `<div class="search-status" role="status"><span class="spinner" style="width:14px;height:14px;border:2px solid var(--rust);border-right-color:transparent;border-radius:50%;display:inline-block;animation:spin .8s linear infinite" aria-hidden="true"></span>Searching for “${esc(q)}”…</div>${skeletonHTML(4)}`;
+  }
+  if (!results.length) {
+    return `<div class="state">
+      <div class="state-icon">${icon('search')}</div>
+      <h2>No matches for “${esc(q)}”</h2>
+      <p>Try a shorter name, or check the spelling. Search looks at file and folder names across your server.</p>
+      <div class="state-actions"><button class="btn btn-secondary" type="button" data-action="clear-search">Clear search</button></div>
+    </div>`;
+  }
+  const rows = results.map(e => {
+    const meta = e.isDir ? `Folder · ${e.path}` : `${formatBytes(e.size)} · ${e.path}`;
+    const k = kindOf(e);
+    return `<div class="row" role="button" tabindex="0" data-action="open-entry" data-path="${esc(e.path)}" aria-label="${esc(e.name)}, ${esc(meta)}">
+      ${tileFor(e)}
+      <div class="row-main">
+        <div class="row-name"><span class="nm">${highlight(e.name, q)}</span>${fav(e.path)?`<span class="fav-pip" title="Favourite">${icon('star-fill')}</span>`:''}</div>
+        <div class="row-meta">${highlight(meta, q)}</div>
+      </div>
+      <div class="row-end">
+        ${e.isDir ? `<span class="row-chev">${icon('chevron-right','ic-sm')}</span>` : ''}
+        <button class="icon-btn row-menu" type="button" data-action="entry-menu" data-path="${esc(e.path)}" aria-label="Actions for ${esc(e.name)}">${icon(isAndroid()?'more-v':'more-h','ic-sm')}</button>
+      </div>
+    </div>`;
+  }).join('');
+  const head = `<div class="ledger-head ${isTablet() ? 'tablet-grid-head' : ''}"><span>Results · ${results.length}</span><span><b>for “${esc(q)}”</b></span></div>`;
+  return isTablet() ? head + `<div class="tablet-grid">${rows}</div>` : head + rows;
+}
+function tabletListingHTML(items, limit=false){
+  const dirs = items.filter(e => e.isDir), files = items.filter(e => !e.isDir);
+  const limDirs = limit ? dirs.slice(0, 2) : dirs;
+  const limFiles = limit ? files.slice(0, 3) : files;
+  let html = '<div class="tablet-ledger">';
+  if (limDirs.length) {
+    html += `<section class="tablet-pane"><div class="ledger-head"><span>Folders · ${dirs.length}</span><span><b>Synced 2m</b></span></div>${limDirs.map(rowHTML).join('')}</section>`;
+  }
+  if (limFiles.length) {
+    html += `<section class="tablet-pane ${limDirs.length ? '' : 'single'}"><div class="ledger-head"><span>Files · ${files.length}</span><span><b>Name · Size</b></span></div>${limFiles.map(rowHTML).join('')}</section>`;
+  }
+  html += '</div>';
+  return html;
+}
+function filesBodyHTML(){
+  if (S.query.trim()) return searchResultsHTML();
+  const st = S.viewStates.files;
+  if (st === 'loading') return skeletonHTML(isTablet() ? 8 : 6);
+  if (st === 'error') {
+    return `<div class="state">
+      <div class="state-icon danger">${icon('alert-triangle')}</div>
+      <h2>Couldn't load this folder</h2>
+      <p>files.ironworks.dev didn't respond. Check your connection or server, then try again.</p>
+      <div class="state-actions">
+        <button class="btn btn-primary" type="button" data-action="files-retry">Try again</button>
+      </div>
+    </div>`;
+  }
+  if (st === 'empty') {
+    return `<div class="state">
+      <div class="state-icon">${icon('folder-open')}</div>
+      <h2>This folder is empty</h2>
+      <p>Upload a file here and it will show up in this list. Subfolders appear after they are created on the server.</p>
+      <div class="state-actions"><button class="btn btn-primary" type="button" data-action="upload">${icon('upload','ic-sm')}Upload a file</button></div>
+    </div>`;
+  }
+  const items = listAt(S.path);
+  if (!items.length) return `<div class="state"><div class="state-icon">${icon('folder-open')}</div><h2>This folder is empty</h2><p>Upload a file here and it will show up in this list.</p><div class="state-actions"><button class="btn btn-primary" type="button" data-action="upload">${icon('upload','ic-sm')}Upload a file</button></div></div>`;
+  if (st === 'more') {
+    const dirs = items.filter(e => e.isDir).slice(0, 2);
+    const files = items.filter(e => !e.isDir).slice(0, 3);
+    const shown = dirs.concat(files);
+    const listHtml = isTablet() ? tabletListingHTML(items, true) : ledgerHTML(shown);
+    return listHtml + `<div class="load-more-wrap"><button class="load-more" type="button" data-action="files-load-more">Load more</button></div>`;
+  }
+  const body = isTablet() ? tabletListingHTML(items) : ledgerHTML(items);
+  return (st === 'offline' ? offlineBannerHTML() : '') + body;
+}
+
+function filesScreen(){
+  const showFab = shouldShowFab();
+  const showTicker = shouldShowTicker();
+  const bod = `<div id="ticker-slot">${showTicker ? tickerHTML() : ''}</div><div id="files-body">${filesBodyHTML()}</div>`;
+  const fabHtml = showFab ? `<button class="fab" type="button" data-action="upload">${icon('upload')}Upload</button>` : '';
+  if (isTablet()) {
+    return `<div class="screen">
+      ${statusBar()}
+      ${tabletShell('files', `${filesTop()}<div class="files-head">${breadcrumbsHTML()}${searchBarHTML()}</div><div class="scroll files-scroll" style="padding-bottom:${showFab ? '96px' : '24px'}">${bod}</div>${fabHtml}`)}
+    </div>`;
+  }
+  const pad = isAndroid() ? (showFab ? '92px' : '18px') : '118px';
+  return `<div class="screen">
+    ${statusBar()}
+    ${filesTop()}
+    <div class="files-head">${breadcrumbsHTML()}${searchBarHTML()}</div>
+    <div class="scroll files-scroll" style="padding-bottom:${pad}">${bod}</div>
+    ${fabHtml}
+    ${bottomArea('files')}
+  </div>`;
+}
+
+function refreshFilesChrome(){
+  const app = $('#app');
+  if (!app || S.screen !== 'files') return;
+  const slot = $('#ticker-slot');
+  if (slot) slot.innerHTML = shouldShowTicker() ? tickerHTML() : '';
+  const sc = $('.files-scroll', app);
+  const pad = isTablet() ? (shouldShowFab() ? '96px' : '24px') : isAndroid() ? (shouldShowFab() ? '92px' : '18px') : '118px';
+  if (sc) sc.style.paddingBottom = pad;
+  let fab = $('.fab', app);
+  if (shouldShowFab() && !fab) {
+    const host = $('.tablet-content', app) || app;
+    const area = $('.bottom-area', host);
+    fab = document.createElement('button');
+    fab.className = 'fab'; fab.type = 'button'; fab.dataset.action = 'upload';
+    fab.innerHTML = icon('upload') + 'Upload';
+    if (area) area.parentNode.insertBefore(fab, area); else host.appendChild(fab);
+  } else if (!shouldShowFab() && fab) {
+    fab.remove();
+  }
+  const hasOverlay = Boolean(S.menuOpen || S.modal || S.dialog);
+  app.classList.toggle('has-fab', shouldShowFab() && !hasOverlay);
+}
+function highlightMarkdown(src){
+  return src.split('\n').map(line => {
+    if (/^\s*#{1,6}\s/.test(line)) return `<span class="tok-h">${esc(line)}</span>`;
+    if (/^\s*<!--/.test(line) || /^\s*\[\/\//.test(line)) return `<span class="tok-c">${esc(line)}</span>`;
+    let s = esc(line);
+    if (/^\s*[-*]\s/.test(line) || /^\s*\d+\.\s/.test(line)) s = `<span class="tok-k">${s}</span>`;
+    s = s.replace(/`([^`]+)`/g, '<span class="tok-s">`$1`</span>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<span class="tok-b">**$1**</span>');
+    return s;
+  }).join('\n');
+}
+function highlightToml(src){
+  return src.split('\n').map(line => {
+    if (/^\s*#/.test(line)) return `<span class="tok-c">${esc(line)}</span>`;
+    if (/^\s*\[.*\]\s*$/.test(line)) return `<span class="tok-h">${esc(line)}</span>`;
+    const m = line.match(/^(\s*)([A-Za-z0-9_]+)(\s*=\s*)(.*)$/);
+    if (m) return `${m[1]}<span class="tok-k">${esc(m[2])}</span>${esc(m[3])}<span class="tok-s">${esc(m[4])}</span>`;
+    return esc(line);
+  }).join('\n');
+}
+function highlightCode(src, path){
+  if (path.endsWith('.toml')) return highlightToml(src);
+  if (path.endsWith('.md')) return highlightMarkdown(src);
+  return esc(src);
+}
+
+function editorScreen(){
+  const ed = S.editor;
+  const st = S.viewStates.editor;
+  const path = ed.path;
+  const name = file(path);
+  const lines = ed.content.split('\n');
+  const saving = st === 'saving';
+  const conflict = st === 'conflict';
+  const dirty = st === 'dirty' || saving;
+  const canSave = dirty && !conflict && !saving;
+  const stateLabel = conflict ? 'Conflict' : saving ? 'Saving' : (st === 'dirty' ? 'Unsaved' : 'Saved');
+  const dotCls = conflict ? 'conflict' : (st === 'dirty' || saving) ? 'unsaved' : '';
+  const lineNums = lines.map((_, i) => i + 1).join('\n');
+  return `<div class="screen">
+    ${statusBar()}
+    <header class="detail-bar">
+      <button class="icon-btn" type="button" data-action="editor-back" aria-label="Back to files">${icon('arrow-left')}</button>
+      <div class="detail-title"><div class="dt-name">${esc(name)}</div><div class="dt-path">${esc(path)}</div></div>
+      <button class="save-btn" type="button" data-action="editor-save" ${canSave?'':'disabled'}>${saving?'<span class="spinner" aria-hidden="true"></span>Saving…':'Save'}</button>
+    </header>
+    ${conflict ? `<div class="banner banner-error editor-banner" role="alert">${icon('alert-circle','ic-sm')}<div class="banner-copy"><strong>File changed on the server.</strong><span>Reopen it to load the latest version before saving.</span></div><button class="banner-btn" type="button" data-action="editor-reload">Reload</button></div>` : ''}
+    <div class="editor-shell">
+      <div class="editor-body">
+        <div class="line-numbers" id="line-numbers" aria-hidden="true">${lineNums}</div>
+        <div class="code-wrap">
+          <pre class="code-highlight" id="editor-highlight" aria-hidden="true">${highlightCode(ed.content, path)}</pre>
+          <textarea class="code-input" id="editor-input" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Edit ${esc(name)}">${esc(ed.content)}</textarea>
+        </div>
+      </div>
+      <div class="editor-foot">
+        <span class="ef-state"><span class="dot ${dotCls}" id="editor-dot"></span><span id="editor-state-label">${stateLabel}</span> · <span id="editor-line-count">${lines.length} lines</span></span>
+        <span>UTF-8 · LF</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+function imageScreen(){
+  const p = S.imagePath || '/chicago-dusk.jpg';
+  const e = entryByPath(p) || {name:file(p), path:p, size:203778, mime:'image/jpeg', modified:'Yesterday'};
+  const st = S.viewStates.image;
+  const isFav = fav(p);
+  let stage = '';
+  if (st === 'loading') {
+    stage = `<div class="image-state"><span class="spinner" aria-hidden="true"></span><h2>Loading image</h2><p>Fetching ${esc(e.name)} from files.ironworks.dev…</p></div>`;
+  } else if (st === 'error') {
+    stage = `<div class="image-state"><div class="state-icon danger">${icon('alert-triangle')}</div><h2>Couldn't load this image</h2><p>The download was interrupted. Check your connection and try again.</p><div class="state-actions"><button class="btn btn-primary" type="button" data-action="image-retry">Try again</button></div></div>`;
+  } else {
+    stage = `<img src="assets/sample-photo.jpg" alt="Chicago skyline at dusk, sample photo in the prototype" draggable="false">`;
+  }
+  return `<div class="screen image-screen">
+    ${statusBar()}
+    <header class="image-top">
+      <button class="icon-btn" type="button" data-action="image-back" aria-label="Back to files">${icon('arrow-left')}</button>
+      <div class="image-name">${esc(e.name)}</div>
+      <button class="icon-btn ${isFav?'fav-on':''}" type="button" data-action="image-fav" aria-label="${isFav?'Remove from favourites':'Add to favourites'}" aria-pressed="${isFav}">${icon(isFav?'star-fill':'star')}</button>
+      <button class="icon-btn" type="button" data-action="image-download" aria-label="Download image">${icon('download')}</button>
+    </header>
+    <div class="image-stage">${stage}</div>
+    <div class="image-foot">
+      <div style="min-width:0">
+        <div class="if-name">${esc(e.name)}</div>
+        <div class="if-meta">JPEG · 1600 × 1100 · ${formatBytes(e.size)}</div>
+      </div>
+      <span class="type-tile image" style="background:rgba(241,236,226,.08);color:#F1ECE2;border-color:rgba(241,236,226,.12)">${icon('image','ic-sm')}</span>
+    </div>
+  </div>`;
+}
+
+function fmtTime(sec){
+  const s = Math.max(0, Math.floor(sec));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+function mediaScreen(){
+  const m = S.media;
+  const e = entryByPath(m.path) || {name:file(m.path), path:m.path, size:0, mime:m.kind === 'video' ? 'video/mp4' : 'audio/mpeg'};
+  const isVid = m.kind === 'video';
+  const pct = Math.max(0, Math.min(100, (m.t / m.duration) * 100));
+  let stage = '';
+  if (m.state === 'loading') {
+    stage = `<div class="image-state"><span class="spinner" aria-hidden="true"></span><h2>Preparing playback</h2><p>${isVid ? 'Requesting a signed HLS playlist' : 'Requesting a signed media URL'} for ${esc(e.name)}…</p></div>`;
+  } else if (m.state === 'error') {
+    stage = `<div class="image-state"><div class="state-icon danger">${icon('alert-triangle')}</div><h2>Couldn't start playback</h2><p>The signed media URL could not be fetched. Check your connection or server, then try again.</p><div class="state-actions"><button class="btn btn-primary" type="button" data-action="media-retry">Try again</button></div></div>`;
+  } else if (isVid) {
+    stage = `<div class="media-frame ${isTablet() ? '' : ''}">
+      <img src="assets/sample-photo.jpg" alt="Video poster frame — sample photo in the prototype" draggable="false">
+      <span class="media-veil" aria-hidden="true"></span>
+      <button class="media-bigplay" type="button" data-action="media-toggle" aria-label="${m.playing ? 'Pause video' : 'Play video'}">${icon(m.playing ? 'pause' : 'play')}</button>
+    </div>`;
+  } else {
+    stage = `<div class="audio-plate">
+      <div class="audio-glyph">${icon('music')}</div>
+      <div class="ap-name">${esc(file(m.path).replace(/\.[^.]+$/, ''))}</div>
+      <div class="ap-meta">${isAudio(e) ? 'MP3 · 44.1 kHz · Stereo' : 'Audio'} · ${formatBytes(e.size || 0)}</div>
+    </div>`;
+  }
+  const ready = m.state === 'ready';
+  const controls = ready ? `<div class="media-controls">
+    <div class="media-now"><span class="mn-name">${esc(e.name)}</span><span class="mn-meta">${isVid ? 'HLS · 1080p' : 'Audio · 128 kbps'}</span></div>
+    <div class="media-progress">
+      <span id="media-cur">${fmtTime(m.t)}</span>
+      <div class="media-track" role="slider" aria-label="Playback position" aria-valuemin="0" aria-valuemax="${m.duration}" aria-valuenow="${Math.round(m.t)}" tabindex="0" data-action="media-scrub">
+        <span class="mt-fill" id="media-fill" style="width:${pct}%"></span>
+        <span class="mt-knob" id="media-knob" style="left:${pct}%"></span>
+      </div>
+      <span>${fmtTime(m.duration)}</span>
+    </div>
+    <div class="media-buttons">
+      <button class="media-btn" type="button" data-action="media-seek" data-delta="-10" aria-label="Back 10 seconds">${icon('skip-back')}</button>
+      <button class="media-btn main" type="button" data-action="media-toggle" aria-label="${m.playing ? 'Pause' : 'Play'}">${icon(m.playing ? 'pause' : 'play')}</button>
+      <button class="media-btn" type="button" data-action="media-seek" data-delta="10" aria-label="Forward 10 seconds">${icon('skip-fwd')}</button>
+    </div>
+  </div>` : '';
+  return `<div class="screen media-screen">
+    ${statusBar()}
+    <header class="media-top">
+      <button class="icon-btn" type="button" data-action="media-back" aria-label="Back to files">${icon('arrow-left')}</button>
+      <div class="media-name">${esc(e.name)}</div>
+      <span class="media-kind">${isVid ? 'HLS' : 'Audio'}</span>
+      <button class="icon-btn" type="button" data-action="media-download" aria-label="Download media">${icon('download')}</button>
+    </header>
+    <div class="media-stage ${isTablet() ? 'tablet-media' : ''}">${stage}</div>
+    ${controls}
+  </div>`;
+}
+
+function transferRowHTML(u){
+  const pct = Math.round(u.uploaded / u.total * 100);
+  const isImg = /\.(png|jpe?g|webp|gif)$/i.test(u.filename);
+  const isArchive = /\.(tar\.gz|zip|gz)$/i.test(u.filename);
+  const fakeEntry = {isDir:false, mime:isImg?'image/png':isArchive?'application/gzip':'application/pdf'};
+  const failed = u.state === 'failed';
+  const variant = failed ? 'failed' : 'active';
+  const stateHtml = failed
+    ? `<div class="transfer-state danger">${icon('alert-circle')}Failed · saved at chunk boundary</div>
+      <p class="transfer-error">${esc(u.error)}</p>
+      <div class="transfer-actions">
+        <button class="btn btn-tonal btn-sm" type="button" data-action="upload-retry" data-id="${u.id}">${icon('refresh','ic-xs')}Retry</button>
+        <button class="btn btn-text btn-sm danger" type="button" data-action="upload-remove" data-id="${u.id}">Remove</button>
+      </div>`
+    : `<div class="transfer-state">${icon('upload')}Uploading · resumable in 8 MB chunks</div>`;
+  return `<div class="transfer ${variant}" data-upload-id="${u.id}">
+    ${tileFor(fakeEntry)}
+    <div class="transfer-main">
+      <div class="transfer-top"><span class="transfer-name">${esc(u.filename)}</span><span class="transfer-pct">${pct}%</span></div>
+      <div class="transfer-sub"><span class="dest">${esc(u.destination === '/' ? 'Root' : u.destination)}</span><span class="bytes">${formatBytes(u.uploaded)} of ${formatBytes(u.total)}</span></div>
+      ${pourHTML(pct, variant)}
+      ${stateHtml}
+    </div>
+  </div>`;
+}
+function transfersBodyHTML(){
+  if (S.viewStates.transfers === 'empty' || !S.uploads.length) {
+    return `<div class="state" style="padding-top:52px">
+      <div class="state-icon rust">${icon('upload')}</div>
+      <h2>Queue is clear</h2>
+      <p>Files you upload from Files show up here. Interrupted uploads resume from the last chunk.</p>
+      <div class="state-actions"><button class="btn btn-secondary" type="button" data-action="nav" data-target="files">Browse files</button></div>
+    </div>`;
+  }
+  const up = S.uploads.filter(u => u.state === 'uploading' || u.state === 'queued');
+  const failed = S.uploads.filter(u => u.state === 'failed');
+  let html = `<div class="pour-summary" aria-label="Upload summary">
+    <div class="ps-cell rust"><span class="ps-num">${up.length}</span><span class="ps-label">Uploading</span></div>
+    <div class="ps-cell ${failed.length?'danger':''}"><span class="ps-num">${failed.length}</span><span class="ps-label">Needs attention</span></div>
+  </div>`;
+  if (up.length) {
+    html += `<div class="section-head"><span>Uploading</span><span class="count">${up.length} active</span></div>` + up.map(transferRowHTML).join('');
+  }
+  if (failed.length) {
+    html += `<div class="section-head"><span>Needs attention</span><span class="count">${failed.length} waiting</span></div>` + failed.map(transferRowHTML).join('');
+  }
+  return html;
+}
+function transfersScreen(){
+  const content = `${simpleTop('Transfers')}<div class="scroll transfers-scroll" id="transfers-scroll">${transfersBodyHTML()}</div>`;
+  if (isTablet()) {
+    return `<div class="screen">${statusBar()}${tabletShell('transfers', content)}</div>`;
+  }
+  return `<div class="screen">
+    ${statusBar()}
+    ${content}
+    ${bottomArea('transfers')}
+  </div>`;
+}
+
+function favoriteRowHTML(path){
+  const e = entryByPath(path) || {name:file(path), path, isDir:false, size:0, mime:'text/markdown', modified:''};
+  return `<div class="row" role="button" tabindex="0" data-action="open-entry" data-path="${esc(path)}" aria-label="${esc(e.name)}, favourite">
+    ${tileFor(e)}
+    <div class="row-main">
+      <div class="row-name"><span class="nm">${esc(e.name)}</span></div>
+      <div class="row-meta">${esc(parentPath(path) === '/' ? 'In root' : parentPath(path))}</div>
+    </div>
+    <div class="row-end">
+      <button class="icon-btn" type="button" data-action="fav-remove" data-path="${esc(path)}" aria-label="Remove ${esc(e.name)} from favourites" style="color:var(--rust)">${icon('star-fill','ic-sm')}</button>
+    </div>
+  </div>`;
+}
+function emptyInline(iconName, cls, title, body, btnLabel, btnAction){
+  return `<div class="empty-inline">
+    <div class="state-icon ${cls}">${icon(iconName)}</div>
+    <h3>${title}</h3><p>${body}</p>
+    ${btnLabel ? `<button class="btn btn-secondary btn-sm" type="button" data-action="${btnAction}">${btnLabel}</button>` : ''}
+  </div>`;
+}
+function libraryBodyHTML(){
+  const v = S.viewStates.library;
+  const tab = currentLibraryTab();
+  if (tab === 'favourites') {
+    if (v === 'favourites-empty' || !S.favorites.length) {
+      return `<div class="library-empty">${emptyInline('star','rust','Nothing pinned yet','Star a file or folder from its actions sheet and it will wait here.','Browse files','nav-files')}</div>`;
+    }
+    return `<div class="ledger-head"><span>Pinned · ${S.favorites.length}</span><span><b>Tap to open</b></span></div>` + S.favorites.map(favoriteRowHTML).join('');
+  }
+  if (tab === 'recent') {
+    if (v === 'recent-empty') {
+      return `<div class="library-empty">${emptyInline('clock','','No recent activity','Files you open or edit appear here so you can get back to them quickly.','Browse files','nav-files')}</div>`;
+    }
+    const recent = RECENT.filter(r => !r.gone);
+    return `<div class="ledger-head"><span>Recent · ${recent.length}</span><span><b>Newest first</b></span></div>` + recent.map(r => {
+      const e = entryByPath(r.path) || {name:file(r.path), path:r.path, isDir:false, size:0, mime:'text/markdown'};
+      const starred = fav(r.path);
+      return `<div class="row" role="button" tabindex="0" data-action="open-entry" data-path="${esc(r.path)}" aria-label="${esc(e.name)}, recent ${esc(r.kind.toLowerCase())}">
+        ${tileFor(e)}
+        <div class="row-main"><div class="row-name"><span class="nm">${esc(e.name)}</span></div><div class="row-meta">${esc(r.kind)} · ${esc(r.ts)}</div></div>
+        <div class="row-end"><button class="icon-btn" type="button" data-action="fav-toggle" data-path="${esc(r.path)}" aria-label="${starred?'Remove from':'Add to'} favourites" aria-pressed="${starred}" style="${starred?'color:var(--rust)':'color:var(--text-3)'}">${icon(starred?'star-fill':'star','ic-sm')}</button></div>
+      </div>`;
+    }).join('');
+  }
+  if (tab === 'trash') {
+    if (v === 'trash-empty' || !S.trash.length) {
+      return `<div class="library-empty">${emptyInline('trash','','Trash is empty','Files deleted from the web UI wait here until you restore them or remove them for good.','Browse files','nav-files')}</div>`;
+    }
+    return `<div class="ledger-head"><span>In trash · ${S.trash.length}</span><span><b>Restore or delete</b></span></div>` + S.trash.map(t => {
+      const e = {isDir:t.isDir, mime:'file', name:file(t.path)};
+      return `<div class="row" style="cursor:default" aria-label="${esc(t.path)}, in trash">
+        ${tileFor({isDir:t.isDir, mime:t.isDir?'':t.path.split('.').pop()==='md'?'text/markdown':'file'})}
+        <div class="row-main"><div class="row-name"><span class="nm">${esc(file(t.path))}</span></div><div class="row-meta">${esc(t.path)}</div><div class="row-meta">${t.isDir?'Folder':formatBytes(t.size||0)} · Deleted ${esc(t.trashedAt)}</div></div>
+        <div class="row-end">
+          <button class="icon-btn" type="button" data-action="trash-restore" data-id="${t.id}" aria-label="Restore ${esc(file(t.path))}">${icon('restore','ic-sm')}</button>
+          <button class="icon-btn danger" type="button" data-action="trash-purge" data-id="${t.id}" aria-label="Delete ${esc(file(t.path))} forever">${icon('trash','ic-sm')}</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  // versions
+  const loaded = S.versions !== null;
+  const path = S.versionPath;
+  const rows = loaded && S.versions && S.versions.length ? `
+    <div class="ledger-head"><span>History · ${S.versions.length}</span><span><b>${esc(path)}</b></span></div>
+    ${S.versions.map(vr => `<div class="version-row ${vr.current?'current':''}">
+      <span class="version-num">v${vr.version}</span>
+      <div class="version-main"><div class="row-name"><span class="nm">${formatBytes(vr.size)}</span>${vr.current?'<span class="current-tag">CURRENT</span>':''}</div><div class="version-meta">${esc(vr.time)}</div></div>
+      ${vr.current ? '' : `<button class="restore-btn" type="button" data-action="version-restore" data-id="${vr.version}">Restore</button>`}
+    </div>`).join('')}` : '';
+  let empty = '';
+  if (loaded && (!S.versions || !S.versions.length)) {
+    empty = `<div class="empty-inline">
+      <div class="state-icon">${icon('history')}</div>
+      <h3>No earlier versions</h3>
+      <p>Only the current copy of ${esc(path || 'this file')} is on record. Restore points appear here after edits from any device.</p>
+      <button class="btn btn-secondary btn-sm" type="button" data-action="versions-clear">Choose another file</button>
+    </div>`;
+  } else if (!loaded) {
+    empty = `<div class="empty-inline">
+      <div class="state-icon rust">${icon('history')}</div>
+      <h3>See what changed</h3>
+      <p>Pick a file from Files or enter its path above to load earlier versions. The current file is never replaced without a restore step.</p>
+      <button class="btn btn-secondary btn-sm" type="button" data-action="nav-files">Pick from Files</button>
+    </div>`;
+  }
+  return `<div class="lookup-row">
+      <div class="lookup-field">${icon('file-text')}<input id="versions-path" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="/README.md" value="${esc(path)}" aria-label="File path"></div>
+      <button class="lookup-load" type="button" data-action="versions-load" ${path.trim()?'':'disabled'}>Load</button>
+    </div>${rows || empty}`;
+}
+function libraryScreen(){
+  const tab = currentLibraryTab();
+  const tabs = [['favourites','Favourites'],['recent','Recent'],['trash','Trash'],['versions','Versions']];
+  const seg = isAndroid()
+    ? `<div class="tabs tabs-android" role="tablist" aria-label="Library sections">${tabs.map(([id,label]) => `<button class="tab-a ${tab===id?'active':''}" type="button" role="tab" aria-selected="${tab===id}" data-action="lib-tab" data-tab="${id}">${label}</button>`).join('')}</div>`
+    : `<div class="tabs" style="padding:0"><div class="tabs-ios" role="tablist" aria-label="Library sections">${tabs.map(([id,label]) => `<button class="tab-a ${tab===id?'active':''}" type="button" role="tab" aria-selected="${tab===id}" data-action="lib-tab" data-tab="${id}">${label}</button>`).join('')}</div></div>`;
+  const stats = `<div class="stats-strip" aria-label="Server storage overview">
+    <div class="stat-cell"><span class="stat-k">Files</span><span class="stat-v">128 · 4.6 GB</span></div>
+    <div class="stat-cell"><span class="stat-k">Trash</span><span class="stat-v">${S.trash.length} ${S.trash.length===1?'item':'items'} · 164 MB</span></div>
+    <div class="stat-cell"><span class="stat-k">Versions</span><span class="stat-v">34 · 612 MB</span></div>
+  </div>`;
+  const content = `${simpleTop('Library')}${seg}${stats}<div class="scroll library-body" id="library-body">${libraryBodyHTML()}</div>`;
+  if (isTablet()) {
+    return `<div class="screen">${statusBar()}${tabletShell('library', content)}</div>`;
+  }
+  return `<div class="screen">
+    ${statusBar()}
+    ${content}
+    ${bottomArea('library')}
+  </div>`;
+}
+
+/* ───────────────────────── Overlays ───────────────────────── */
+function sheetWrap(inner, extraClass='', panelClass=''){
+  return `<div class="overlay ${extraClass}"><div class="scrim" data-action="close-modal"></div><div class="sheet-panel ${panelClass}" role="dialog" aria-modal="true">${inner}</div></div>`;
+}
+function actionSheetHTML(entry){
+  const isFav = fav(entry.path);
+  const meta = entry.isDir ? `Folder · ${entry.modified || 'Modified recently'}` : `${formatBytes(entry.size || 0)} · ${typeLabel(entry)} · ${entry.modified || 'Modified recently'}`;
+  let actions = '';
+  if (entry.isDir) {
+    actions += `<button class="sheet-action primary" type="button" data-action="sheet-open" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('folder-open')}</span><span class="sa-txt">Open folder</span>${icon('chevron-right','ic-sm row-chev')}</button>`;
+  } else if (isText(entry)) {
+    actions += `<button class="sheet-action primary" type="button" data-action="sheet-open" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('file-text')}</span><span class="sa-txt">Open in editor<span class="sa-sub">Edit text and save with conflict check</span></span>${icon('chevron-right','ic-sm row-chev')}</button>`;
+  } else if (isImage(entry)) {
+    actions += `<button class="sheet-action primary" type="button" data-action="sheet-open" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('image')}</span><span class="sa-txt">Preview image<span class="sa-sub">Open full-screen viewer</span></span>${icon('chevron-right','ic-sm row-chev')}</button>`;
+  } else if (isVideo(entry)) {
+    actions += `<button class="sheet-action primary" type="button" data-action="sheet-open" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('video')}</span><span class="sa-txt">Play video<span class="sa-sub">Signed HLS stream in the native player</span></span>${icon('chevron-right','ic-sm row-chev')}</button>`;
+  } else if (isAudio(entry)) {
+    actions += `<button class="sheet-action primary" type="button" data-action="sheet-open" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('music')}</span><span class="sa-txt">Play audio<span class="sa-sub">Signed media URL in the native player</span></span>${icon('chevron-right','ic-sm row-chev')}</button>`;
+  }
+  if (entry.isDir) {
+    actions += `<button class="sheet-action" type="button" data-action="sheet-download-zip" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('zip')}</span><span class="sa-txt">Download ZIP<span class="sa-sub">Stream this folder as a ZIP archive</span></span></button>`;
+  } else {
+    actions += `<button class="sheet-action" type="button" data-action="sheet-download" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('download')}</span><span class="sa-txt">Download<span class="sa-sub">Save a copy to this device</span></span></button>`;
+    if (isExtractable(entry)) {
+      actions += `<button class="sheet-action" type="button" data-action="sheet-extract" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('archive')}</span><span class="sa-txt">Extract here<span class="sa-sub">Unpack next to this archive on the server</span></span></button>`;
+    }
+  }
+  actions += `<button class="sheet-action" type="button" data-action="sheet-rename" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('pencil')}</span><span class="sa-txt">Rename<span class="sa-sub">${entry.isDir ? 'Rename this folder and its contents' : 'Change this file name'}</span></span></button>`;
+  actions += `<button class="sheet-action" type="button" data-action="sheet-fav" data-path="${esc(entry.path)}"><span class="sa-ic">${icon(isFav?'star-fill':'star')}</span><span class="sa-txt">${isFav?'Remove from favourites':'Add to favourites'}<span class="sa-sub">${isFav?'Remove from Library → Favourites':'Pin to Library → Favourites'}</span></span></button>`;
+  if (!entry.isDir) {
+    actions += `<button class="sheet-action" type="button" data-action="sheet-versions" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('history')}</span><span class="sa-txt">Version history<span class="sa-sub">View and restore earlier copies</span></span></button>`;
+  }
+  actions += `<div class="sheet-sep" role="separator"></div>`;
+  actions += `<button class="sheet-action danger" type="button" data-action="sheet-delete" data-path="${esc(entry.path)}"><span class="sa-ic">${icon('trash')}</span><span class="sa-txt">Move to Trash<span class="sa-sub">Restorable from Library → Trash</span></span></button>`;
+  return sheetWrap(`
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-id">${tileFor(entry)}<div class="si-main"><div class="si-name">${esc(entry.name)}</div><div class="si-path">${esc(entry.path)}</div><div class="si-meta">${esc(meta)}</div></div></div>
+    <div class="sheet-actions">${actions}</div>
+    ${!isAndroid() ? `<div class="sheet-cancel"><button type="button" data-action="close-modal">Cancel</button></div>` : ''}
+  `);
+}
+function helpSheetHTML(){
+  return sheetWrap(`
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-copy">
+      <h2>Create an API token</h2>
+      <p>Tokens are created on the server, not in the mobile app. It takes about a minute.</p>
+      <ol class="steps">
+        <li><span class="step-n">1</span><div><strong>Open the RustyFile web UI</strong><span class="step-txt">Sign in to the same server address you entered here.</span></div></li>
+        <li><span class="step-n">2</span><div><strong>Go to Settings → API Tokens</strong><span class="step-txt">Create a new token and copy the value that starts with rf_.</span></div></li>
+        <li><span class="step-n">3</span><div><strong>Paste it here and connect</strong><span class="step-txt">The app checks the token once, then stores it securely on this device.</span></div></li>
+      </ol>
+    </div>
+    <div class="sheet-foot"><button class="btn btn-primary" type="button" data-action="close-modal">Got it</button></div>
+  `);
+}
+function overflowSheetHTML(){
+  return sheetWrap(`
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-actions">
+      <button class="sheet-action" type="button" data-action="new-folder"><span class="sa-ic">${icon('folder-plus')}</span><span class="sa-txt">New folder</span></button>
+      <button class="sheet-action" type="button" data-action="refresh"><span class="sa-ic">${icon('refresh')}</span><span class="sa-txt">Refresh folder</span></button>
+      <button class="sheet-action danger" type="button" data-action="ask-disconnect"><span class="sa-ic">${icon('unlink')}</span><span class="sa-txt">Disconnect server</span></button>
+    </div>
+    <div class="sheet-cancel"><button type="button" data-action="close-modal">Cancel</button></div>
+  `, '', 'sheet-menu');
+}
+function popupHTML(){
+  return `<div class="popup-scrim" data-action="close-menu"></div>
+  <div class="popup" role="menu" aria-label="Files options">
+    <button type="button" role="menuitem" data-action="refresh">${icon('refresh','ic-sm')}Refresh folder</button>
+    <hr>
+    <button type="button" role="menuitem" class="danger" data-action="ask-disconnect">${icon('unlink','ic-sm')}Disconnect server</button>
+  </div>`;
+}
+function dialogHTML(){
+  const d = S.dialog;
+  if (!d) return '';
+  let title='', body='', confirmLabel='Confirm', confirmAction='dialog-confirm', danger=false, form=null;
+  const entry = d.path ? entryByPath(d.path) : null;
+  if (d.type === 'disconnect') {
+    title='Disconnect server?'; body='The stored token will be removed from this device. Your files on the server are not changed.';
+    confirmLabel='Disconnect'; confirmAction='confirm-disconnect'; danger=true;
+  } else if (d.type === 'discard') {
+    title='Discard changes?'; body='Your edits to this file have not been saved. Leaving now will lose them.';
+    confirmLabel='Discard'; confirmAction='confirm-discard'; danger=true;
+  } else if (d.type === 'purge') {
+    title='Delete forever?'; body='This item will be removed permanently. You cannot undo this.';
+    confirmLabel='Delete forever'; confirmAction='confirm-purge'; danger=true;
+  } else if (d.type === 'restore-version') {
+    title='Restore this version?'; body='The file will be replaced by the selected version. The current copy stays in history.';
+    confirmLabel='Restore'; confirmAction='confirm-restore-version';
+  } else if (d.type === 'new-folder') {
+    title='New folder'; body=`Creates a folder inside ${S.path === '/' ? 'Root' : S.path}.`;
+    confirmLabel='Create folder'; form={value:d.value || '', placeholder:'Folder name', label:'Folder name'};
+  } else if (d.type === 'rename') {
+    title='Rename'; body=`Currently at ${d.path}.`;
+    confirmLabel='Rename'; form={value:d.value || '', placeholder:'New name', label:'New name'};
+  } else if (d.type === 'delete-entry') {
+    title='Move to trash?'; body=`${d.path} can be restored from Library → Trash.`;
+    confirmLabel='Move to trash'; danger=true;
+  }
+  const blank = form && !String(form.value || '').trim();
+  const confirmBtn = `<button type="button" id="dialog-confirm-btn" class="${danger?'danger':''}" data-action="${confirmAction}" ${blank?'disabled':''}>${confirmLabel}</button>`;
+  const cancelBtn = `<button type="button" class="cancel" data-action="close-dialog">Cancel</button>`;
+  return `<div class="dialog-scrim">
+    <button class="dialog-backdrop" type="button" data-action="close-dialog" aria-label="Close dialog"></button>
+    <div class="dialog ${form ? 'dialog-form' : ''}" role="alertdialog" aria-modal="true" aria-label="${esc(title)}">
+      <h2>${title}</h2><p>${esc(body)}</p>
+      ${form ? `<input class="dialog-input" id="dialog-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(form.placeholder)}" aria-label="${esc(form.label)}" value="${esc(form.value)}"><div class="dialog-error" id="dialog-error" role="alert">${esc(d.error || '')}</div>` : ''}
+      <div class="dialog-actions">${isAndroid() ? cancelBtn + confirmBtn : confirmBtn + cancelBtn}</div>
+    </div>
+  </div>`;
+}
+function snackbarHTML(){
+  const sn = S.snackbar;
+  if (!sn) return '';
+  return `<div class="snackbar" role="status">${icon('check-circle','ic-sm')}<span class="snack-msg">${esc(sn.message)}</span>${sn.actionLabel ? `<button type="button" data-action="${esc(sn.action)}">${esc(sn.actionLabel)}</button>` : ''}</div>`;
+}
+
+/* ───────────────────────── Render ───────────────────────── */
+function mainScreenHTML(){
+  if (S.screen === 'connect') return connectScreen();
+  if (S.screen === 'files') return filesScreen();
+  if (S.screen === 'editor') return editorScreen();
+  if (S.screen === 'image') return imageScreen();
+  if (S.screen === 'media') return mediaScreen();
+  if (S.screen === 'transfers') return transfersScreen();
+  if (S.screen === 'library') return libraryScreen();
+  return filesScreen();
+}
+function renderApp(){
+  const app = $('#app');
+  const device = $('#device');
+  const key = metaKey();
+  const hasNav = !isTablet() && ['files','library','transfers'].includes(S.screen) && !(S.screen === 'files' && S.modal && S.modal.type === 'actions');
+  const hasOverlay = Boolean(S.menuOpen || S.modal || S.dialog);
+  const hasFab = shouldShowFab() && !hasOverlay;
+  app.dataset.platform = S.platform;
+  app.dataset.theme = S.theme;
+  app.dataset.device = S.device;
+  app.dataset.glass = S.glass;
+  app.className = 'app' + (['image','media'].includes(S.screen) ? ' is-immersive' : '') + (hasNav ? ' has-nav' : '') + (hasFab ? ' has-fab' : '') + (hasOverlay ? ' has-overlay' : '');
+  device.dataset.platform = S.platform;
+  device.dataset.device = S.device;
+  let extra = '';
+  if (S.menuOpen) extra += popupHTML();
+  if (S.modal) {
+    if (S.modal.type === 'actions') {
+      const e = entryByPath(S.modal.entryPath);
+      if (e) extra += actionSheetHTML(e);
+    } else if (S.modal.type === 'help') extra += helpSheetHTML();
+    else if (S.modal.type === 'overflow') extra += overflowSheetHTML();
+  }
+  extra += dialogHTML();
+  extra += snackbarHTML();
+  app.innerHTML = mainScreenHTML() + extra;
+  // scrub transient input listeners that need post-render positioning
+  $$('.files-scroll').forEach(el => el.scrollTop = 0);
+  if (S.screen === 'editor') {
+    const ta = $('#editor-input'), hl = $('#editor-highlight'), ln = $('#line-numbers');
+    if (ta && hl && ln) {
+      const sync = () => { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; ln.scrollTop = ta.scrollTop; };
+      ta.addEventListener('scroll', sync);
+      sync();
+    }
+  }
+}
+function renderNotes(){
+  const key = metaKey();
+  const m = META[key];
+  const chip = currentChipValue();
+  const chips = m.states.map(([val,label]) => `<button class="chip" type="button" data-chip="${val}" aria-pressed="${chip===val}">${label}</button>`).join('');
+  $('#notes').innerHTML = `
+    <h2>${m.title}</h2>
+    <p class="notes-purpose">${m.purpose}</p>
+    <section><h3>Foundry moves</h3><ul>${m.moves.map(x => `<li>${x}</li>`).join('')}</ul></section>
+    <section><h3>Adaptive notes</h3><p>${m.adaptive}</p></section>
+    <section><h3>Tablet &amp; iPad</h3><p>${m.tablet || 'Uses the expanded shell: navigation rail on Android, floating Liquid Glass sidebar on iPad; content is restructured, not stretched.'}</p></section>
+    <section><h3>Preview state</h3><div class="chips">${chips}</div></section>
+    <div class="approval"><div class="approval-title">Approval gate</div><p>Review every screen on phone and tablet, on Android and iOS, in Light and Dark, and in both iOS glass tones. When the direction and interactions are approved in chat, I’ll port these tokens and components to Compose and SwiftUI without changing the agreed scope.</p></div>`;
+  $('#stageTitle').textContent = m.title;
+  $('#stageMeta').textContent = `${isAndroid() ? 'Android' : 'iOS'} · ${isTablet() ? 'Tablet' : 'Phone'} · ${S.theme === 'light' ? 'Light' : 'Dark'}`;
+}
+function syncControls(){
+  $$('[data-set-platform]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setPlatform === S.platform)));
+  $$('[data-set-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setTheme === S.theme)));
+  $$('[data-set-device]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setDevice === S.device)));
+  $$('[data-set-glass]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setGlass === S.glass)));
+  const gc = $('#glassControl'); if (gc) gc.hidden = S.platform !== 'ios';
+  const key = metaKey();
+  $$('.scr-btn').forEach(b => b.classList.toggle('active', b.dataset.screen === key));
+}
+function fitDevice(){
+  const inner = $('.stage-inner');
+  if (!inner) return;
+  const avail = inner.clientWidth;
+  const tab = S.device === 'tablet';
+  const W = tab ? 1194 : 414, H = tab ? 834 : 868;
+  const scale = Math.max(.2, Math.min(1, avail / W));
+  const fit = $('#deviceFit');
+  fit.style.width = Math.round(W * scale) + 'px';
+  fit.style.height = Math.round(H * scale) + 'px';
+  fit.style.setProperty('--scale', scale.toFixed(4));
+}
+function render(){
+  renderApp();
+  renderNotes();
+  syncControls();
+  fitDevice();
+}
+
+/* ───────────────────────── Snackbar / timers ───────────────────────── */
+function showSnackbar(message, actionLabel='', action=''){
+  S.snackbar = {message, actionLabel, action};
+  clearTimeout(snackTimer);
+  const holder = $('#app');
+  const old = $('.snackbar', holder);
+  if (old) old.outerHTML = snackbarHTML(); else holder.insertAdjacentHTML('beforeend', snackbarHTML());
+  snackTimer = setTimeout(() => {
+    S.snackbar = null;
+    const el = $('.snackbar', $('#app'));
+    if (el) el.remove();
+  }, 3600);
+}
+
+/* ───────────────────────── Navigation / actions ───────────────────────── */
+function goScreen(key){
+  clearTimeout(connectTimer); clearTimeout(saveTimer);
+  S.modal = null; S.dialog = null; S.menuOpen = false;
+  if (key === 'connect') {
+    S.screen = 'connect'; S.viewStates.connect = 'idle';
+  } else if (key === 'files') {
+    S.screen = 'files'; S.path = '/'; S.query = ''; S.viewStates.files = 'default'; S.viewStates.search = 'results';
+  } else if (key === 'search') {
+    S.screen = 'files'; S.path = '/'; S.query = 'readme'; S.viewStates.files = 'default'; S.viewStates.search = 'results';
+  } else if (key === 'actions') {
+    S.screen = 'files'; S.path = '/'; S.query = ''; S.viewStates.files = 'default'; S.modal = {type:'actions', entryPath:'/README.md'};
+  } else if (key === 'editor') {
+    openEditor('/README.md', false);
+  } else if (key === 'image') {
+    S.screen = 'image'; S.imagePath = '/chicago-dusk.jpg'; S.viewStates.image = 'default';
+  } else if (key === 'media') {
+    stopMedia();
+    S.media = {path:'/chicago-timelapse.mp4', kind:'video', state:'ready', playing:false, t:7, duration:24, timer:null};
+    S.screen = 'media';
+  } else if (key === 'transfers') {
+    S.screen = 'transfers';
+  } else if (key === 'library') {
+    S.screen = 'library';
+  }
+  if (S.screen !== 'media') stopMedia();
+  render();
+  if (key === 'search') {
+    const inp = $('#search-input');
+    if (inp) { inp.focus({preventScroll:true}); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  }
+  if (key === 'editor') focusEditorEnd();
+}
+function openEditor(path, doRender=true){
+  const content = TEXT[path] || `# ${file(path)}\n\nThis is a sample text file from the RustyFile server.`;
+  S.editor = {path, content, base:content};
+  S.viewStates.editor = 'saved';
+  S.screen = 'editor'; S.modal = null; S.dialog = null; S.menuOpen = false; S.query = '';
+  if (doRender) { render(); focusEditorEnd(); }
+}
+function focusEditorEnd(){
+  const ta = $('#editor-input');
+  if (!ta) return;
+  ta.focus({preventScroll:true});
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  ta.scrollTop = ta.scrollHeight;
+  ta.dispatchEvent(new Event('scroll'));
+}
+function openEntryByPath(path){
+  const e = entryByPath(path);
+  if (!e) { showSnackbar(`Couldn't find ${path} in this mock.`); return; }
+  openEntry(e);
+}
+function openMedia(e){
+  stopMedia();
+  const video = isVideo(e);
+  S.media = {path:e.path, kind:video?'video':'audio', state:'ready', playing:false, t:video?7:42, duration:video?24:192, timer:null};
+  S.screen = 'media'; S.modal = null; S.dialog = null; S.menuOpen = false; S.query = '';
+  render();
+}
+function openEntry(e){
+  S.modal = null; S.menuOpen = false;
+  if (e.isDir) {
+    S.screen = 'files'; S.path = e.path; S.query = ''; S.viewStates.files = 'default'; S.viewStates.search = 'results';
+    render();
+    const sc = $('.files-scroll'); if (sc) sc.scrollTop = 0;
+  } else if (isImage(e)) {
+    S.screen = 'image'; S.imagePath = e.path; S.viewStates.image = 'default'; S.query = '';
+    render();
+  } else if (isMedia(e)) {
+    openMedia(e);
+  } else if (isText(e)) {
+    openEditor(e.path);
+  } else {
+    S.query = '';
+    render();
+    showSnackbar(e.isDir ? `Downloading ${e.name}.zip…` : `Downloading ${e.name}…`);
+    setTimeout(() => { if (S.screen === 'files') showSnackbar(e.isDir ? `Saved ${e.name}.zip to Downloads` : `Saved ${e.name} to Downloads`); }, 1200);
+  }
+}
+function setChip(value){
+  const key = metaKey();
+  if (key === 'search') {
+    if (value === 'empty') { S.query = 'zzz'; S.viewStates.search = 'results'; }
+    else { S.query = 'readme'; S.viewStates.search = value; }
+  } else if (key === 'actions') {
+    S.modal = {type:'actions', entryPath: value === 'folder' ? '/projects' : value === 'archive' ? '/site-backup.tar.gz' : '/README.md'};
+  } else if (key === 'media') {
+    stopMedia();
+    if (value === 'audio') S.media = {path:'/foundry-ambience.mp3', kind:'audio', state:'ready', playing:false, t:42, duration:192, timer:null};
+    else if (value === 'video') S.media = {path:'/chicago-timelapse.mp4', kind:'video', state:'ready', playing:false, t:7, duration:24, timer:null};
+    else if (value === 'loading') S.media = {path:'/chicago-timelapse.mp4', kind:'video', state:'loading', playing:false, t:0, duration:24, timer:null};
+    else if (value === 'error') S.media = {path:'/chicago-timelapse.mp4', kind:'video', state:'error', playing:false, t:0, duration:24, timer:null};
+  } else if (key === 'editor') {
+    if (value === 'saved') { S.editor.content = S.editor.base; S.viewStates.editor = 'saved'; }
+    else if (value === 'dirty') { S.editor.content = README_DIRTY; S.viewStates.editor = 'dirty'; }
+    else if (value === 'saving') { S.editor.content = README_DIRTY; S.viewStates.editor = 'saving'; }
+    else if (value === 'conflict') { S.editor.content = README_DIRTY; S.viewStates.editor = 'conflict'; }
+  } else if (key === 'library') {
+    S.viewStates.library = value;
+    if (value === 'versions') {
+      S.versionPath = '/README.md'; S.versions = versionsFor('/README.md'); S.versionsLoadedFor = '/README.md';
+    } else if (value === 'versions-empty') {
+      S.versionPath = ''; S.versions = null; S.versionsLoadedFor = '';
+    }
+  } else if (key === 'files') {
+    S.viewStates.files = value; S.query = ''; S.viewStates.search = 'results';
+    if (value === 'empty') S.path = '/invoices';
+    else if (value === 'more') S.path = '/';
+    else if (S.path === '/invoices') S.path = '/';
+  } else {
+    S.viewStates[key] = value;
+  }
+  render();
+}
+function parentOf(p){ const parts = String(p || '').split('/').filter(Boolean); parts.pop(); return parts.length ? '/' + parts.join('/') : '/'; }
+function normalizeFolderView(){ if (['empty','more'].includes(S.viewStates.files)) S.viewStates.files = 'default'; }
+function addFolder(name){
+  const parent = S.path || '/';
+  const dir = (parent === '/' ? '' : parent) + '/' + name;
+  if (!TREE[parent]) TREE[parent] = [];
+  TREE[parent].unshift({name, path:dir, isDir:true, modified:'Just now'});
+  TREE[dir] = [];
+  S.query = ''; S.viewStates.files = 'default'; S.viewStates.search = 'results';
+}
+function repathPrefix(oldP, newP){
+  const keys = Object.keys(TREE).filter(k => k === oldP || k.startsWith(oldP + '/'));
+  keys.forEach(k => { const nk = newP + k.slice(oldP.length); const arr = TREE[k]; delete TREE[k]; TREE[nk] = arr; });
+  Object.values(TREE).forEach(list => {
+    list.forEach(e => {
+      if (e.path === oldP || e.path.startsWith(oldP + '/')) {
+        e.path = newP + e.path.slice(oldP.length);
+        if (e.path === newP) e.name = file(newP);
+      }
+    });
+  });
+  S.favorites = S.favorites.map(p => (p === oldP || p.startsWith(oldP + '/')) ? newP + p.slice(oldP.length) : p);
+  RECENT.forEach(r => { if (r.path === oldP || r.path.startsWith(oldP + '/')) r.path = newP + r.path.slice(oldP.length); });
+  [S.versionPath, S.path, S.imagePath, S.media && S.media.path].forEach((v, i) => {
+    if (typeof v === 'string' && (v === oldP || v.startsWith(oldP + '/'))) {
+      const nv = newP + v.slice(oldP.length);
+      if (i === 0) S.versionPath = nv; else if (i === 1) S.path = nv; else if (i === 2) S.imagePath = nv; else if (S.media) S.media.path = nv;
+    }
+  });
+  if (S.editor && (S.editor.path === oldP || S.editor.path.startsWith(oldP + '/'))) S.editor.path = newP + S.editor.path.slice(oldP.length);
+}
+function removeEntry(path){
+  const parent = parentOf(path);
+  if (TREE[parent]) TREE[parent] = TREE[parent].filter(e => e.path !== path);
+  Object.keys(TREE).filter(k => k === path || k.startsWith(path + '/')).forEach(k => delete TREE[k]);
+  S.favorites = S.favorites.filter(f => f !== path && !f.startsWith(path + '/'));
+  RECENT.forEach(r => { if (r.path === path || r.path.startsWith(path + '/')) r.gone = true; });
+}
+function moveEntryToTrash(entry){
+  removeEntry(entry.path);
+  S.trash.unshift({id:'t' + Date.now(), path:entry.path, isDir:!!entry.isDir, size:entry.isDir ? null : (entry.size || 0), trashedAt:'Just now'});
+  normalizeFolderView();
+}
+function confirmDialog(){
+  const d = S.dialog; if (!d) return;
+  if (d.type === 'new-folder') {
+    const name = String(d.value || '').trim();
+    if (!name) { d.error = 'Enter a folder name.'; render(); return; }
+    if (name.includes('/')) { d.error = 'Folder names cannot contain /.'; render(); return; }
+    if (listAt(S.path).some(e => e.name.toLowerCase() === name.toLowerCase())) { d.error = 'A file or folder with that name already exists here.'; render(); return; }
+    addFolder(name); S.dialog = null; render();
+  } else if (d.type === 'rename') {
+    const entry = entryByPath(d.path); if (!entry) { S.dialog = null; render(); return; }
+    const name = String(d.value || '').trim();
+    if (!name) { d.error = 'Enter a new name.'; render(); return; }
+    if (name.includes('/')) { d.error = 'Names cannot contain /.'; render(); return; }
+    const parent = parentOf(entry.path);
+    if (listAt(parent).some(e => e.name.toLowerCase() === name.toLowerCase() && e.path !== entry.path)) { d.error = 'A file or folder with that name already exists here.'; render(); return; }
+    const newPath = (parent === '/' ? '' : parent) + '/' + name;
+    if (newPath === entry.path) { S.dialog = null; render(); return; }
+    repathPrefix(entry.path, newPath);
+    const ne = entryByPath(newPath); if (ne) ne.name = name;
+    S.dialog = null; render();
+  } else if (d.type === 'delete-entry') {
+    const entry = entryByPath(d.path);
+    if (entry) moveEntryToTrash(entry);
+    S.dialog = null; render();
+  }
+}
+function extractArchiveFlow(entry){
+  S.modal = null; render();
+  setTimeout(() => {
+    const parent = parentOf(entry.path);
+    const base = entry.name.replace(/\.(tar\.gz|tgz|zip)$/i, '') || 'extracted';
+    let folder = base, n = 2;
+    while (listAt(parent).some(e => e.name.toLowerCase() === folder.toLowerCase())) folder = base + '-' + n++;
+    const dir = (parent === '/' ? '' : parent) + '/' + folder;
+    if (!TREE[parent]) TREE[parent] = [];
+    TREE[parent].unshift({name:folder, path:dir, isDir:true, modified:'Just now'});
+    TREE[dir] = [];
+    normalizeFolderView();
+    if (S.screen === 'files' && !S.modal && !S.dialog) render();
+  }, 950);
+}
+function stopMedia(){
+  if (S.media && S.media.timer) { clearInterval(S.media.timer); S.media.timer = null; }
+  if (S.media) S.media.playing = false;
+}
+function mediaTick(){
+  const m = S.media; if (!m || !m.playing || S.screen !== 'media') return;
+  m.t = Math.min(m.duration, m.t + 0.5);
+  if (m.t >= m.duration) { stopMedia(); render(); return; }
+  updateMediaDOM();
+}
+function updateMediaDOM(){
+  const m = S.media; if (!m) return;
+  const pct = Math.max(0, Math.min(100, (m.t / m.duration) * 100));
+  const cur = $('#media-cur'), fill = $('#media-fill'), knob = $('#media-knob'), track = $('.media-track', $('#app'));
+  if (cur) cur.textContent = fmtTime(m.t);
+  if (fill) fill.style.width = pct + '%';
+  if (knob) knob.style.left = pct + '%';
+  if (track) track.setAttribute('aria-valuenow', String(Math.round(m.t)));
+}
+function toggleMedia(){
+  const m = S.media; if (!m || m.state !== 'ready') return;
+  if (m.playing) { stopMedia(); render(); return; }
+  m.playing = true;
+  if (m.t >= m.duration) m.t = 0;
+  if (m.timer) clearInterval(m.timer);
+  m.timer = setInterval(mediaTick, 500);
+  render();
+}
+function seekMedia(delta){
+  const m = S.media; if (!m || m.state !== 'ready') return;
+  m.t = Math.max(0, Math.min(m.duration, m.t + delta));
+  updateMediaDOM();
+  if (m.t >= m.duration && m.playing) { stopMedia(); render(); }
+}
+
+function uploadToCurrentFolder(){
+  const names = ['brand-board.png','shot-04.png','pour-study.png','field-notes.pdf'];
+  const used = new Set(S.uploads.map(u => u.filename));
+  const filename = names.find(n => !used.has(n)) || `upload-${S.uploads.length + 1}.png`;
+  const total = filename.endsWith('.pdf') ? 1468006 : 2411724;
+  S.modal = null;
+  S.uploads.unshift({id:'u' + Date.now(), filename, total, uploaded: Math.round(total * .06), state:'uploading', destination: S.path || '/', error:''});
+  // refresh ticker and badges in place; Files screen stays focused and scrollable
+  const slot = $('#ticker-slot');
+  if (slot) slot.innerHTML = shouldShowTicker() ? tickerHTML() : '';
+  updateNavBadges();
+  startUploadTicker();
+  showSnackbar(`Uploading ${filename} to ${S.path === '/' ? 'Root' : S.path}`);
+}
+function startUploadTicker(){
+  if (uploadTimer) return;
+  uploadTimer = setInterval(tickUploads, 600);
+}
+function updateNavBadges(){
+  const badge = transferBadgeCount();
+  $$('.nav-item', $('#app')).forEach(btn => {
+    const ind = $('.nav-ind', btn);
+    if (!ind) return;
+    let b = $('.nav-badge', ind);
+    if (btn.dataset.target === 'transfers' && badge) {
+      if (!b) { b = document.createElement('span'); b.className = 'nav-badge'; ind.appendChild(b); }
+      b.textContent = String(badge);
+      b.setAttribute('aria-label', `${badge} active or failed uploads`);
+    } else if (b) b.remove();
+  });
+}
+function tickUploads(){
+  let changed = false; const finished = [];
+  S.uploads.forEach(u => {
+    if (u.state !== 'uploading') return;
+    changed = true;
+    // The demo upload (u1) advances slowly so the Pour Line stays reviewable; user-started and retried uploads advance at a visible pace.
+    const rate = u.id === 'u1' ? 0.0007 : 0.035;
+    u.uploaded = Math.min(u.total, u.uploaded + Math.max(1, Math.round(u.total * rate)));
+    if (u.uploaded >= u.total) finished.push({id:u.id, name:u.filename});
+  });
+  if (!changed) return;
+  // Completed uploads leave the queue immediately, matching UploadManager.pruneCompleted().
+  if (finished.length) {
+    const doneIds = new Set(finished.map(f => f.id));
+    S.uploads = S.uploads.filter(u => !doneIds.has(u.id));
+  }
+  Iq: {
+    if (S.screen === 'transfers' && !S.modal && !S.dialog) {
+      const sc = $('#transfers-scroll'); const top = sc ? sc.scrollTop : 0;
+      render();
+      const nsc = $('#transfers-scroll'); if (nsc) nsc.scrollTop = top;
+      break Iq;
+    }
+    const slot = $('#ticker-slot');
+    if (slot) slot.innerHTML = shouldShowTicker() ? tickerHTML() : '';
+    updateNavBadges();
+  }
+  if (finished.length) showSnackbar(`Upload complete · ${finished[0].name}`);
+}
+function updateConnectButton(){
+  const btn = $('[data-action="connect-submit"]', $('#app'));
+  if (!btn) return;
+  const ok = S.connect.serverUrl.trim() && S.connect.token.trim();
+  btn.disabled = !ok;
+}
+function submitConnect(){
+  if (S.viewStates.connect === 'connecting') return;
+  if (!S.connect.serverUrl.trim() || !S.connect.token.trim()) return;
+  S.viewStates.connect = 'connecting';
+  render();
+  clearTimeout(connectTimer);
+  connectTimer = setTimeout(() => {
+    if (S.screen !== 'connect' || S.viewStates.connect !== 'connecting') return;
+    S.viewStates.connect = 'idle';
+    S.screen = 'files'; S.path = '/'; S.query = ''; S.viewStates.files = 'default';
+    render();
+    showSnackbar('Connected to files.ironworks.dev');
+  }, 950);
+}
+function readEditorInput(){
+  const ta = $('#editor-input');
+  if (!ta) return;
+  S.editor.content = ta.value;
+  if (S.viewStates.editor !== 'saving') S.viewStates.editor = 'dirty';
+  const hl = $('#editor-highlight'), ln = $('#line-numbers');
+  if (hl) hl.innerHTML = highlightCode(ta.value, S.editor.path);
+  if (ln) ln.textContent = ta.value.split('\n').map((_, i) => i + 1).join('\n');
+  const count = ta.value.split('\n').length;
+  const lc = $('#editor-line-count'); if (lc) lc.textContent = `${count} lines`;
+  const save = $('[data-action="editor-save"]', $('#app'));
+  if (save) save.disabled = S.viewStates.editor === 'conflict';
+  const lbl = $('#editor-state-label'); if (lbl) lbl.textContent = 'Unsaved';
+  const dot = $('#editor-dot'); if (dot) dot.className = 'dot unsaved';
+  const activeChip = $('.chip[data-chip="dirty"]'); if (activeChip) { $$('.chip').forEach(c => c.setAttribute('aria-pressed','false')); activeChip.setAttribute('aria-pressed','true'); }
+  const sync = () => { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; ln.scrollTop = ta.scrollTop; };
+  sync();
+}
+
+/* ───────────────────────── Event handling ───────────────────────── */
+function handleAction(action, el, ev){
+  const path = el.dataset.path;
+  switch(action){
+    case 'set-platform': break;
+    case 'toggle-token': S.connect.showToken = !S.connect.showToken; render(); break;
+    case 'open-help': S.modal = {type:'help'}; render(); break;
+    case 'close-modal': S.modal = null; render(); break;
+    case 'close-menu': S.menuOpen = false; render(); break;
+    case 'close-dialog': S.dialog = null; render(); break;
+    case 'dialog-confirm': confirmDialog(); break;
+    case 'new-folder': S.menuOpen = false; S.modal = null; S.dialog = {type:'new-folder', value:'', error:''}; render(); { const di = $('#dialog-input'); if (di) di.focus({preventScroll:true}); } break;
+    case 'connect-submit': submitConnect(); break;
+    case 'crumb': S.path = path; S.query = ''; S.viewStates.files = 'default'; S.viewStates.search = 'results'; S.modal = null; render(); { const sc = $('.files-scroll'); if (sc) sc.scrollTop = 0; } break;
+    case 'files-load-more': S.viewStates.files = 'default'; render(); break;
+    case 'open-entry': openEntryByPath(path); break;
+    case 'entry-menu': S.modal = {type:'actions', entryPath: path}; S.menuOpen = false; render(); break;
+    case 'clear-search': {
+      S.query = ''; S.viewStates.search = 'results';
+      const inp = $('#search-input'); if (inp) { inp.value = ''; inp.focus({preventScroll:true}); }
+      const cb = $('.clear-btn'); if (cb) cb.hidden = true;
+      const body = $('#files-body'); if (body) body.innerHTML = filesBodyHTML();
+      refreshFilesChrome(); renderNotes(); syncControls();
+      break;
+    }
+    case 'nav': {
+      const target = el.dataset.target;
+      clearTimeout(saveTimer); S.modal = null; S.dialog = null; S.menuOpen = false;
+      if (target === 'files') { S.screen = 'files'; }
+      else if (target === 'library') { S.screen = 'library'; if (!S.viewStates.library) S.viewStates.library = 'favourites'; }
+      else if (target === 'transfers') { S.screen = 'transfers'; }
+      render();
+      break;
+    }
+    case 'nav-files': S.screen = 'files'; S.query = ''; S.modal = null; render(); break;
+    case 'upload': uploadToCurrentFolder(); break;
+    case 'open-menu':
+      if (isAndroid()) { S.menuOpen = true; render(); }
+      else { S.modal = {type:'overflow'}; render(); }
+      break;
+    case 'refresh':
+      S.menuOpen = false; S.modal = null;
+      if (S.screen === 'files' && !S.query.trim()) {
+        S.viewStates.files = 'loading'; render();
+        setTimeout(() => { if (S.screen === 'files' && S.viewStates.files === 'loading') { S.viewStates.files = 'default'; render(); } }, 650);
+      } else { render(); }
+      break;
+    case 'ask-disconnect':
+      S.menuOpen = false; S.modal = null; S.dialog = {type:'disconnect'}; render(); break;
+    case 'confirm-disconnect':
+      stopMedia();
+      S.dialog = null; S.screen = 'connect'; S.path = '/'; S.query = ''; S.viewStates = {connect:'idle',files:'default',search:'results',actions:'file',editor:'saved',image:'default',media:'video',transfers:'active',library:'favourites'};
+      S.versionPath = ''; S.versions = null; S.versionsLoadedFor = '';
+      render();
+      break;
+    case 'files-retry':
+      S.viewStates.files = 'default'; render(); break;
+    case 'sheet-open': S.modal = null; openEntryByPath(path); break;
+    case 'sheet-download': {
+      const e = entryByPath(path); S.modal = null; render();
+      if (e) { showSnackbar(`Downloading ${e.name}…`); setTimeout(() => { if (S.screen === 'files') showSnackbar(`Saved ${e.name} to Downloads`); }, 1200); }
+      break;
+    }
+    case 'sheet-download-zip': {
+      const e = entryByPath(path); S.modal = null; render();
+      if (e) { showSnackbar(`Downloading ${e.name}.zip…`); setTimeout(() => { if (S.screen === 'files') showSnackbar(`Saved ${e.name}.zip to Downloads`); }, 1200); }
+      break;
+    }
+    case 'sheet-extract': {
+      const e = entryByPath(path);
+      if (e) extractArchiveFlow(e); else { S.modal = null; render(); }
+      break;
+    }
+    case 'sheet-rename': {
+      const e = entryByPath(path);
+      S.modal = null;
+      if (e) S.dialog = {type:'rename', path, value:e.name, error:''}; else S.dialog = null;
+      render();
+      const di = $('#dialog-input'); if (di) { di.focus({preventScroll:true}); const dot = e ? e.name.lastIndexOf('.') : -1; di.setSelectionRange(0, dot > 0 ? dot : di.value.length); }
+      break;
+    }
+    case 'sheet-delete': {
+      S.modal = null; S.dialog = {type:'delete-entry', path}; render(); break;
+    }
+    case 'sheet-fav': toggleFav(path); S.modal = null; render(); break;
+    case 'sheet-versions': {
+      const e = entryByPath(path);
+      S.modal = null; S.versionPath = path; S.versions = versionsFor(path); S.versionsLoadedFor = path; S.viewStates.library = 'versions'; S.screen = 'library';
+      render();
+      break;
+    }
+    case 'fav-remove': {
+      const name = file(path); toggleFav(path); render(); showSnackbar(`Removed ${name} from favourites`); break;
+    }
+    case 'fav-toggle': toggleFav(path); render(); break;
+    case 'lib-tab': {
+      const tab = el.dataset.tab;
+      if (tab === 'favourites') S.viewStates.library = 'favourites';
+      else if (tab === 'recent') S.viewStates.library = 'recent';
+      else if (tab === 'trash') S.viewStates.library = 'trash';
+      else if (tab === 'versions') {
+        if (S.versions !== null && S.versionPath) S.viewStates.library = 'versions';
+        else { S.viewStates.library = 'versions-empty'; S.versionPath = ''; S.versions = null; S.versionsLoadedFor = ''; }
+      }
+      render();
+      break;
+    }
+    case 'versions-load': {
+      const inp = $('#versions-path'); const p = (inp ? inp.value : S.versionPath).trim();
+      S.versionPath = p; S.versionsLoadedFor = p;
+      S.versions = p ? (/readme/i.test(p) || p === '/projects/rustyfile/README.md' || p === '/projects/rustyfile/architecture.md' ? versionsFor(p) : []) : null;
+      S.viewStates.library = 'versions'; render();
+      break;
+    }
+    case 'versions-clear': S.versionPath = ''; S.versions = null; S.versionsLoadedFor = ''; S.viewStates.library = 'versions-empty'; render(); break;
+    case 'version-restore':
+      S.dialog = {type:'restore-version', version: Number(el.dataset.id)}; render(); break;
+    case 'confirm-restore-version': {
+      const v = S.dialog.version; S.dialog = null; render(); showSnackbar(`Restored ${file(S.versionPath || '/README.md')} to v${v}. A new version was saved.`); break;
+    }
+    case 'trash-restore': {
+      const t = S.trash.find(x => x.id === el.dataset.id); if (!t) break;
+      S.trash = S.trash.filter(x => x.id !== t.id);
+      if (!entryByPath(t.path)) {
+        const parent = parentOf(t.path), name = file(t.path);
+        if (!TREE[parent]) TREE[parent] = [];
+        if (t.isDir) { TREE[t.path] = TREE[t.path] || []; TREE[parent].unshift({name, path:t.path, isDir:true, modified:'Just now'}); }
+        else {
+          const lower = name.toLowerCase();
+          const mime = lower.endsWith('.md') ? 'text/markdown' : lower.endsWith('.toml') ? 'application/toml' : lower.endsWith('.zip') || lower.endsWith('.gz') ? 'application/gzip' : lower.endsWith('.jpg') || lower.endsWith('.png') ? 'image/jpeg' : 'application/octet-stream';
+          TREE[parent].unshift({name, path:t.path, isDir:false, size:t.size || 0, mime, modified:'Just now'});
+        }
+        RECENT.forEach(r => { if (r.path === t.path) delete r.gone; });
+      }
+      render(); showSnackbar(`Restored ${file(t.path)} to ${parentPath(t.path) === '/' ? 'Root' : parentPath(t.path)}`); break;
+    }
+    case 'trash-purge': S.dialog = {type:'purge', id: el.dataset.id}; render(); break;
+    case 'confirm-purge': {
+      const t = S.trash.find(x => x.id === S.dialog.id); S.dialog = null;
+      if (t) { S.trash = S.trash.filter(x => x.id !== t.id); render(); showSnackbar(`Deleted ${file(t.path)} forever`); } else render();
+      break;
+    }
+    case 'editor-back':
+      if (S.viewStates.editor === 'dirty' || S.viewStates.editor === 'saving') { S.dialog = {type:'discard'}; render(); }
+      else { clearTimeout(saveTimer); S.screen = 'files'; S.viewStates.editor = 'saved'; render(); }
+      break;
+    case 'confirm-discard':
+      S.dialog = null; clearTimeout(saveTimer); S.screen = 'files'; S.viewStates.editor = 'saved'; render(); showSnackbar('Changes discarded'); break;
+    case 'editor-save': {
+      if (S.viewStates.editor !== 'dirty') break;
+      S.viewStates.editor = 'saving'; render();
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        if (S.screen !== 'editor' || S.viewStates.editor !== 'saving') return;
+        S.viewStates.editor = 'saved'; render(); showSnackbar(`Saved ${file(S.editor.path)}`);
+      }, 850);
+      break;
+    }
+    case 'editor-reload':
+      S.editor.content = S.editor.base; S.viewStates.editor = 'saved'; render(); showSnackbar(`Reloaded latest ${file(S.editor.path)} from server`); break;
+    case 'image-back': S.screen = 'files'; S.viewStates.image = 'default'; render(); break;
+    case 'image-retry': S.viewStates.image = 'default'; render(); break;
+    case 'image-fav': toggleFav(S.imagePath); render(); break;
+    case 'image-download': showSnackbar(`Saved ${file(S.imagePath)} to Downloads`); break;
+    case 'media-back': stopMedia(); S.screen = 'files'; render(); break;
+    case 'media-toggle': toggleMedia(); break;
+    case 'media-seek': seekMedia(Number(el.dataset.delta || 0)); break;
+    case 'media-retry': stopMedia(); S.media.state = 'ready'; render(); break;
+    case 'media-download': showSnackbar(`Saved ${file(S.media.path)} to Downloads`); break;
+    case 'media-scrub': {
+      if (!S.media || S.media.state !== 'ready') break;
+      const rect = el.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+      S.media.t = ratio * S.media.duration; updateMediaDOM(); break;
+    }
+    case 'upload-retry': {
+      const u = S.uploads.find(x => x.id === el.dataset.id); if (!u) break;
+      u.state = 'uploading'; u.error = ''; u.uploaded = Math.max(u.uploaded, Math.round(u.total * .25)); render(); startUploadTicker(); showSnackbar(`Resuming ${u.filename} from the last chunk`); break;
+    }
+    case 'upload-remove': {
+      const u = S.uploads.find(x => x.id === el.dataset.id); if (!u) break;
+      S.uploads = S.uploads.filter(x => x.id !== u.id); render(); showSnackbar(`Removed ${u.filename} from the queue`); break;
+    }
+  }
+}
+
+/* DOM listeners */
+document.addEventListener('click', (ev) => {
+  const platformBtn = ev.target.closest('[data-set-platform]');
+  if (platformBtn) { S.platform = platformBtn.dataset.setPlatform; render(); return; }
+  const themeBtn = ev.target.closest('[data-set-theme]');
+  if (themeBtn) { S.theme = themeBtn.dataset.setTheme; render(); return; }
+  const deviceBtn = ev.target.closest('[data-set-device]');
+  if (deviceBtn) { S.device = deviceBtn.dataset.setDevice; S.menuOpen = false; render(); return; }
+  const glassBtn = ev.target.closest('[data-set-glass]');
+  if (glassBtn) { S.glass = glassBtn.dataset.setGlass; render(); return; }
+  const screenBtn = ev.target.closest('[data-screen]');
+  if (screenBtn) { goScreen(screenBtn.dataset.screen); return; }
+  const chip = ev.target.closest('[data-chip]');
+  if (chip) { setChip(chip.dataset.chip); return; }
+  const actionEl = ev.target.closest('[data-action]');
+  if (actionEl && actionEl.closest('#app')) {
+    // The inner clear button inside search field is fine; row menu buttons stop the row action by being closest.
+    handleAction(actionEl.dataset.action, actionEl, ev);
+  }
+});
+
+document.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (!t.closest('#app')) return;
+  if (t.id === 'search-input') {
+    S.query = t.value; S.viewStates.search = 'results';
+    const cb = $('.clear-btn', $('#app')); if (cb) cb.hidden = !S.query;
+    const body = $('#files-body'); if (body) body.innerHTML = filesBodyHTML();
+    refreshFilesChrome(); renderNotes(); syncControls();
+  } else if (t.id === 'server-url') {
+    S.connect.serverUrl = t.value; updateConnectButton();
+  } else if (t.id === 'api-token') {
+    S.connect.token = t.value; updateConnectButton();
+  } else if (t.id === 'editor-input') {
+    readEditorInput();
+  } else if (t.id === 'versions-path') {
+    S.versionPath = t.value;
+    const btn = $('.lookup-load', $('#app')); if (btn) btn.disabled = !t.value.trim();
+  } else if (t.id === 'dialog-input') {
+    if (S.dialog) {
+      S.dialog.value = t.value; S.dialog.error = '';
+      const err = $('#dialog-error'); if (err) err.textContent = '';
+      const btn = $('#dialog-confirm-btn'); if (btn) btn.disabled = !t.value.trim();
+    }
+  }
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    if (S.dialog) { S.dialog = null; render(); }
+    else if (S.modal) { S.modal = null; render(); }
+    else if (S.menuOpen) { S.menuOpen = false; render(); }
+    return;
+  }
+  const t = ev.target;
+  if (t && t.closest && t.closest('#app')) {
+    if (ev.key === 'Enter' && (t.id === 'server-url' || t.id === 'api-token')) { ev.preventDefault(); submitConnect(); return; }
+    if (ev.key === 'Enter' && t.id === 'dialog-input') { ev.preventDefault(); confirmDialog(); return; }
+    if (ev.key === 'Enter' && t.id === 'versions-path') { ev.preventDefault(); handleAction('versions-load', t, ev); return; }
+    if (t.classList && t.classList.contains('media-track') && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+      ev.preventDefault(); seekMedia(ev.key === 'ArrowRight' ? 5 : -5); return;
+    }
+    if (ev.key === 'Tab' && t.id === 'editor-input') {
+      ev.preventDefault();
+      const start = t.selectionStart, end = t.selectionEnd;
+      t.value = t.value.slice(0, start) + '  ' + t.value.slice(end);
+      t.selectionStart = t.selectionEnd = start + 2;
+      readEditorInput();
+      return;
+    }
+    if (t.classList && t.classList.contains('row') && (ev.key === 'Enter' || ev.key === ' ')) {
+      ev.preventDefault();
+      const action = t.dataset.action;
+      handleAction(action, t, ev);
+    }
+  }
+});
+
+window.addEventListener('resize', fitDevice);
+
+/* ───────────────────────── Boot ───────────────────────── */
+S = freshState();
+render();
+startUploadTicker();
+</script>
+</body>
+</html>

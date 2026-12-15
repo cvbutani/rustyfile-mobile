@@ -53,3 +53,7 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Local design-review artifacts (not committed)
+.impeccable/
+design/shots/
