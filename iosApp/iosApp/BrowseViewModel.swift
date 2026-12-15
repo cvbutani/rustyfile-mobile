@@ -49,31 +49,72 @@ final class KeychainTokenStore: TokenStore {
     }
 }
 
+/// Top-level destinations in the tab bar / iPad sidebar.
+enum AppTab: Hashable {
+    case files
+    case library
+    case transfers
+}
+
+/// Sections of the Library screen.
+enum LibrarySection: Int, Hashable, CaseIterable {
+    case favourites
+    case recent
+    case trash
+    case versions
+}
+
 /// SwiftUI state for the text editor screen.
 struct EditorScreenState: Identifiable {
     let id: String
     let path: String
     var content: String
+    /// Last content confirmed by the server; `content != savedContent` means unsaved edits.
+    var savedContent: String
     var etag: String?
     var loading: Bool
     var saving: Bool
+    /// Set when a save fails with HTTP 412 (the file changed elsewhere).
+    var conflict: Bool
+    /// True once the file has been read successfully; Save stays disabled until then.
+    var loaded: Bool
     var error: String?
 
     init(
         path: String,
         content: String = "",
+        savedContent: String? = nil,
         etag: String? = nil,
         loading: Bool = true,
         saving: Bool = false,
+        conflict: Bool = false,
+        loaded: Bool = false,
         error: String? = nil
     ) {
         self.id = path
         self.path = path
         self.content = content
+        self.savedContent = savedContent ?? content
         self.etag = etag
         self.loading = loading
         self.saving = saving
+        self.conflict = conflict
+        self.loaded = loaded
         self.error = error
+    }
+
+    /// Unsaved edits exist.
+    var isDirty: Bool {
+        loaded && content != savedContent
+    }
+
+    /// Save is allowed only when loaded, dirty, idle and not in conflict.
+    var canSave: Bool {
+        loaded && isDirty && !saving && !conflict
+    }
+
+    var filename: String {
+        foundryBasename(path)
     }
 }
 
@@ -84,18 +125,31 @@ struct ImagePreviewScreenState: Identifiable {
     var data: Data?
     var loading: Bool
     var error: String?
+    var sizeBytes: Int64?
+    var mimeType: String?
+    var modified: String?
 
     init(
         path: String,
         data: Data? = nil,
         loading: Bool = true,
-        error: String? = nil
+        error: String? = nil,
+        sizeBytes: Int64? = nil,
+        mimeType: String? = nil,
+        modified: String? = nil
     ) {
         self.id = path
         self.path = path
         self.data = data
         self.loading = loading
         self.error = error
+        self.sizeBytes = sizeBytes
+        self.mimeType = mimeType
+        self.modified = modified
+    }
+
+    var filename: String {
+        foundryBasename(path)
     }
 }
 
@@ -121,6 +175,10 @@ struct MediaScreenState: Identifiable {
         self.url = url
         self.loading = loading
         self.error = error
+    }
+
+    var filename: String {
+        foundryBasename(path)
     }
 }
 
@@ -260,8 +318,8 @@ final class UploadScheduler {
 /// A destructive/confirming action presented from the Library screen.
 enum LibraryPromptAction {
     case restoreTrashRenamed(trashId: Int64)
-    case purgeTrash(trashId: Int64)
-    case restoreVersion(versionId: Int64)
+    case purgeTrash(trashId: Int64, name: String)
+    case restoreVersion(versionId: Int64, version: Int64)
 }
 
 /// Identifiable wrapper for SwiftUI's `alert(item:)`.
@@ -306,6 +364,9 @@ final class AppViewModel: ObservableObject {
 
     private var pendingTrashRestore: PendingTrashRestore?
 
+    /// Library item waiting for its parent listing to load before it is opened.
+    private var pendingLibraryOpen: String?
+
     @Published private(set) var session: Session?
     @Published private(set) var loginState: LoginUiState
     @Published private(set) var browseState: BrowseUiState
@@ -316,7 +377,13 @@ final class AppViewModel: ObservableObject {
     @Published var mediaPlayer: MediaScreenState?
     @Published private(set) var activePlayer: AVPlayer?
     @Published private(set) var notice: String?
-    @Published var showingLibrary = false
+
+    // UI-only navigation state
+    @Published var selectedTab: AppTab = .files
+    @Published var librarySection: LibrarySection = .favourites
+    /// Text currently in the Library → Versions lookup field.
+    @Published var versionsLookupPath: String = ""
+
     @Published var showingUploadImporter = false
     @Published var libraryPrompt: LibraryPrompt?
     @Published var namePrompt: BrowseNamePrompt?
@@ -355,10 +422,12 @@ final class AppViewModel: ObservableObject {
         var wasConnected = self.session != nil
         for await session in container.authRepository.session {
             self.session = session
-            if session != nil {
+            if let session {
                 // The shared browse holder refreshes on creation, which happens before login.
                 // Refresh again when a session becomes available so login/restore lands on a listing.
                 if !wasConnected {
+                    notice = "Connected to \(displayHost(session.serverUrl))"
+                    selectedTab = .files
                     refresh()
                 }
                 wasConnected = true
@@ -367,12 +436,59 @@ final class AppViewModel: ObservableObject {
                 editor = nil
                 imagePreview = nil
                 closeMediaPlayer()
-                showingLibrary = false
+                selectedTab = .files
+                librarySection = .favourites
+                versionsLookupPath = ""
                 libraryPrompt = nil
                 pendingTrashRestore = nil
+                pendingLibraryOpen = nil
                 namePrompt = nil
                 namePromptText = ""
                 deletePrompt = nil
+            }
+        }
+    }
+
+    private func displayHost(_ urlString: String) -> String {
+        if let host = URL(string: urlString)?.host, !host.isEmpty {
+            return host
+        }
+        return urlString
+    }
+
+    // MARK: - Upload grouping (UI-only helpers)
+
+    /// Uploads currently uploading or queued (shown in the Uploading section and ticker).
+    var uploadingUploads: [UploadTask] {
+        uploads.filter { foundryUploadPhase($0.state) == .uploading }
+    }
+
+    /// Failed uploads (Needs attention).
+    var failedUploads: [UploadTask] {
+        uploads.filter { foundryUploadPhase($0.state) == .failed }
+    }
+
+    /// Completed uploads (Finished).
+    var completedUploads: [UploadTask] {
+        uploads.filter { foundryUploadPhase($0.state) == .completed }
+    }
+
+    /// Any task in a state the current UploadManager does not normally produce (e.g. PAUSED/CANCELED).
+    var otherUploads: [UploadTask] {
+        uploads.filter { task in
+            switch foundryUploadPhase(task.state) {
+            case .uploading, .failed, .completed: return false
+            case .other: return true
+            }
+        }
+    }
+
+    /// Tab bar / sidebar badge: uploading + failed, hidden when zero.
+    var transferBadgeCount: Int {
+        uploads.reduce(0) { partial, task in
+            switch foundryUploadPhase(task.state) {
+            case .uploading, .failed: return partial + 1
+            case .completed, .other: return partial
             }
         }
     }
@@ -386,6 +502,7 @@ final class AppViewModel: ObservableObject {
     func observeBrowseState() async {
         for await state in container.browseStateHolder.state {
             self.browseState = state
+            handlePendingLibraryOpen(state)
         }
     }
 
@@ -436,7 +553,7 @@ final class AppViewModel: ObservableObject {
             kind: .newFolder,
             title: "New folder",
             fieldLabel: "Folder name",
-            confirmTitle: "Create"
+            confirmTitle: "Create folder"
         )
     }
 
@@ -455,10 +572,54 @@ final class AppViewModel: ObservableObject {
         namePromptText = ""
     }
 
-    func confirmNamePrompt() {
-        guard let prompt = namePrompt else { return }
+    /// Inline validation for the New folder / Rename alert (blank, `/`, duplicates, unchanged).
+    /// `nil` means the value can be confirmed.
+    var namePromptValidationError: String? {
+        guard let prompt = namePrompt else { return nil }
         let trimmed = namePromptText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        switch prompt.kind {
+        case .newFolder:
+            if trimmed.isEmpty { return "Enter a folder name." }
+            if trimmed.contains("/") { return "Folder names cannot contain /." }
+            if browseState.items.contains(where: { $0.name.lowercased() == trimmed.lowercased() }) {
+                return "A file or folder with that name already exists here."
+            }
+            return nil
+        case .rename(let path):
+            if trimmed.isEmpty { return "Enter a new name." }
+            if trimmed.contains("/") { return "Names cannot contain /." }
+            let clash = browseState.items.first(where: { $0.name.lowercased() == trimmed.lowercased() })
+            if let clash, clash.path != path {
+                return "A file or folder with that name already exists here."
+            }
+            let currentName = path.split(separator: "/").last.map(String.init) ?? path
+            if trimmed == currentName { return "Enter a different name." }
+            return nil
+        }
+    }
+
+    var isNamePromptValid: Bool {
+        namePrompt != nil && namePromptValidationError == nil
+    }
+
+    /// Alert message: the inline validation error when present, otherwise context copy.
+    var namePromptMessage: String {
+        guard let prompt = namePrompt else { return "" }
+        if let error = namePromptValidationError {
+            return error
+        }
+        switch prompt.kind {
+        case .newFolder:
+            let location = browseState.path.isEmpty ? "Root" : "/\(browseState.path)"
+            return "Creates a folder inside \(location)."
+        case .rename(let path):
+            return "Currently at \(path)."
+        }
+    }
+
+    func confirmNamePrompt() {
+        guard isNamePromptValid, let prompt = namePrompt else { return }
+        let trimmed = namePromptText.trimmingCharacters(in: .whitespacesAndNewlines)
         namePrompt = nil
         namePromptText = ""
         switch prompt.kind {
@@ -540,13 +701,16 @@ final class AppViewModel: ObservableObject {
         imagePreview = nil
         closeMediaPlayer()
         notice = nil
-        showingLibrary = false
         showingUploadImporter = false
         libraryPrompt = nil
         pendingTrashRestore = nil
         namePrompt = nil
         namePromptText = ""
         deletePrompt = nil
+        selectedTab = .files
+        librarySection = .favourites
+        versionsLookupPath = ""
+        pendingLibraryOpen = nil
         container.browseStateHolder.clearSearch()
         let repository = container.authRepository
         Task { try? await repository.clear() }
@@ -645,29 +809,71 @@ final class AppViewModel: ObservableObject {
 
     // MARK: - Library
 
-    func openLibrary() {
-        pendingTrashRestore = nil
-        libraryPrompt = nil
-        showingLibrary = true
-    }
-
     func refreshLibrary() {
         container.libraryStateHolder.refresh()
     }
 
-    func toggleFavorite(path: String) {
+    func toggleFavorite(path: String, announce: Bool = false) {
+        let wasFavourite = libraryState.favorites.contains(path)
         container.libraryStateHolder.toggleFavorite(path: path)
+        FoundryHaptics.light()
+        if announce {
+            let name = foundryBasename(path)
+            notice = wasFavourite ? "Removed \(name) from favourites" : "Added \(name) to favourites"
+        }
     }
 
     func loadVersions(path: String) {
         container.libraryStateHolder.loadVersions(path: path)
     }
 
-    /// Navigates the browser to a favorite/recent path and pops back from the Library.
+    /// "Version history" from the file actions sheet: switches to Library → Versions
+    /// with the path filled in and loaded.
+    func openVersionHistory(path: String) {
+        pendingTrashRestore = nil
+        libraryPrompt = nil
+        versionsLookupPath = path
+        librarySection = .versions
+        selectedTab = .library
+        container.libraryStateHolder.loadVersions(path: path)
+    }
+
+    /// Loads versions for the path currently typed in the Versions lookup field.
+    func loadVersionsFromLookup() {
+        let trimmed = versionsLookupPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        container.libraryStateHolder.loadVersions(path: trimmed)
+    }
+
+    /// Opens a favourite/recent path from Library: the current listing is checked first, then
+    /// the parent directory is loaded and the item is opened using its real type
+    /// (folder navigates in; text/image/video/audio open their viewer; other files download).
     func openFromLibrary(path: String) {
         container.browseStateHolder.clearSearch()
-        container.browseStateHolder.open(path: path)
-        showingLibrary = false
+        let normalizedTarget = foundryNormalizedPath(path)
+        if let entry = browseState.items.first(where: { foundryNormalizedPath($0.path) == normalizedTarget }) {
+            pendingLibraryOpen = nil
+            performPrimaryAction(on: FileActionTarget(entry: entry))
+            selectedTab = .files
+            return
+        }
+        pendingLibraryOpen = path
+        selectedTab = .files
+        container.browseStateHolder.open(path: foundryNormalizedPath(foundryParentPath(path)))
+    }
+
+    private func handlePendingLibraryOpen(_ state: BrowseUiState) {
+        guard let target = pendingLibraryOpen, !state.loading else { return }
+        let parent = foundryNormalizedPath(foundryParentPath(target))
+        guard foundryNormalizedPath(state.path) == parent else { return }
+        pendingLibraryOpen = nil
+        if state.error != nil { return }
+        let normalizedTarget = foundryNormalizedPath(target)
+        if let entry = state.items.first(where: { foundryNormalizedPath($0.path) == normalizedTarget }) {
+            performPrimaryAction(on: FileActionTarget(entry: entry))
+        } else {
+            notice = "Couldn't find \(target)"
+        }
     }
 
     /// Starts a trash restore without renaming. If the shared state holder publishes a
@@ -685,21 +891,21 @@ final class AppViewModel: ObservableObject {
 
     func requestPurgeTrash(id: Int64, originalPath: String) {
         libraryPrompt = LibraryPrompt(
-            title: "Delete permanently?",
+            title: "Delete forever?",
             message: "“\(originalPath)” will be permanently deleted. This cannot be undone.",
-            confirmTitle: "Delete",
+            confirmTitle: "Delete forever",
             confirmIsDestructive: true,
-            action: .purgeTrash(trashId: id)
+            action: .purgeTrash(trashId: id, name: foundryBasename(originalPath))
         )
     }
 
     func requestRestoreVersion(id: Int64, version: Int64, path: String) {
         libraryPrompt = LibraryPrompt(
-            title: "Restore version v\(version)?",
-            message: "Restore “\(path)” to version v\(version)? The current content is kept in version history.",
+            title: "Restore this version?",
+            message: "“\(path)” will be replaced by version v\(version). The current copy stays in history.",
             confirmTitle: "Restore",
             confirmIsDestructive: false,
-            action: .restoreVersion(versionId: id)
+            action: .restoreVersion(versionId: id, version: version)
         )
     }
 
@@ -713,10 +919,12 @@ final class AppViewModel: ObservableObject {
                 pendingTrashRestore = pending
             }
             container.libraryStateHolder.restoreTrash(id: trashId, rename: true)
-        case .purgeTrash(let trashId):
+        case .purgeTrash(let trashId, let name):
             container.libraryStateHolder.purgeTrash(id: trashId)
-        case .restoreVersion(let versionId):
+            notice = "Deleted \(name) forever"
+        case .restoreVersion(let versionId, let version):
             container.libraryStateHolder.restoreVersion(id: versionId)
+            notice = "Restored version v\(version)"
         }
     }
 
@@ -738,6 +946,7 @@ final class AppViewModel: ObservableObject {
         if !stillInTrash {
             // Restored successfully (the trash list refreshed without this entry).
             pendingTrashRestore = nil
+            notice = "Restored \(foundryBasename(pending.originalPath))"
             if state.error != nil {
                 // Clear the stale error left by the earlier conflict response.
                 container.libraryStateHolder.refresh()
@@ -761,49 +970,36 @@ final class AppViewModel: ObservableObject {
     // MARK: - Entry taps and viewers
 
     func onEntryTap(_ entry: FileEntryDto) {
-        handleTap(path: entry.path, isDir: entry.isDir, mimeType: entry.mimeType)
+        performPrimaryAction(on: FileActionTarget(entry: entry))
     }
 
     func onSearchHitTap(_ hit: SearchHitDto) {
-        handleTap(path: hit.path, isDir: hit.isDir, mimeType: hit.mimeType)
+        performPrimaryAction(on: FileActionTarget(hit: hit))
     }
 
-    private func handleTap(path: String, isDir: Bool, mimeType: String?) {
-        if isDir {
-            open(path: path)
-        } else if isText(mimeType: mimeType) {
-            openEditor(path: path)
-        } else if isImage(mimeType: mimeType) {
-            openImage(path: path)
-        } else if isVideo(mimeType: mimeType) {
-            openMedia(path: path, isVideo: true)
-        } else if isAudio(mimeType: mimeType) {
-            openMedia(path: path, isVideo: false)
-        } else {
-            download(path: path)
+    /// The capability-driven primary action, shared by row taps and the first row of the
+    /// file actions sheet: folders open, text edits, images preview, video/audio play and
+    /// everything else (binaries, archives) downloads.
+    func performPrimaryAction(on target: FileActionTarget) {
+        if target.isDir {
+            open(path: target.path)
+            return
+        }
+        switch target.kind {
+        case .text:
+            openEditor(path: target.path)
+        case .image:
+            openImage(path: target.path)
+        case .video:
+            openMedia(path: target.path, isVideo: true)
+        case .audio:
+            openMedia(path: target.path, isVideo: false)
+        case .folder, .archive, .file:
+            download(path: target.path)
         }
     }
 
-    /// Mirrors the shared `FileKinds` heuristic without needing to construct a `FileEntryDto`
-    /// from a search hit (whose Kotlin `extension` property is awkward in Swift).
-    private func isImage(mimeType: String?) -> Bool {
-        return mimeType?.hasPrefix("image/") == true
-    }
-
-    private func isVideo(mimeType: String?) -> Bool {
-        return mimeType?.hasPrefix("video/") == true
-    }
-
-    private func isAudio(mimeType: String?) -> Bool {
-        return mimeType?.hasPrefix("audio/") == true
-    }
-
-    private func isText(mimeType: String?) -> Bool {
-        guard let mime = mimeType else { return false }
-        if mime.hasPrefix("text/") { return true }
-        let textMimeParts = ["json", "xml", "javascript", "yaml", "toml"]
-        return textMimeParts.contains { mime.contains($0) }
-    }
+    // MARK: - Editor
 
     func closeEditor() {
         editor = nil
@@ -815,8 +1011,20 @@ final class AppViewModel: ObservableObject {
         editor = current
     }
 
+    /// Reloads the file from the server (used by the 412 conflict banner's Reload action).
+    func reloadEditor() {
+        guard let path = editor?.path else { return }
+        openEditor(path: path, reloading: true)
+    }
+
+    func dismissEditorError() {
+        guard var current = editor else { return }
+        current.error = nil
+        editor = current
+    }
+
     func saveEditor() {
-        guard var current = editor, !current.loading, !current.saving else { return }
+        guard var current = editor, current.canSave else { return }
         let path = current.path
         let content = current.content
         current.saving = true
@@ -834,8 +1042,10 @@ final class AppViewModel: ObservableObject {
                 if isSuccess(result) {
                     latest.saving = false
                     latest.error = nil
+                    latest.conflict = false
+                    latest.savedContent = content
                     editor = latest
-                    notice = "Saved \(path)"
+                    notice = "Saved \(foundryBasename(path))"
                     refresh()
 
                     // Refresh the validator so the next save is conflict-checked
@@ -848,9 +1058,12 @@ final class AppViewModel: ObservableObject {
                         editor = currentEditor
                     }
                 } else {
+                    let conflict = isConflict(result)
                     latest.saving = false
+                    latest.conflict = conflict
                     latest.error = failureMessage(result) ?? "Failed to save file"
                     editor = latest
+                    if conflict { FoundryHaptics.warning() }
                 }
             } catch {
                 guard var latest = editor, latest.path == path else { return }
@@ -869,7 +1082,7 @@ final class AppViewModel: ObservableObject {
         notice = nil
     }
 
-    private func openEditor(path: String) {
+    private func openEditor(path: String, reloading: Bool = false) {
         editor = EditorScreenState(path: path)
         Task { @MainActor in
             do {
@@ -879,17 +1092,27 @@ final class AppViewModel: ObservableObject {
                     editor = EditorScreenState(
                         path: path,
                         content: file.content,
+                        savedContent: file.content,
                         etag: file.etag,
                         loading: false,
                         saving: false,
+                        conflict: false,
+                        loaded: true,
                         error: nil
                     )
+                    if reloading {
+                        notice = "Reloaded \(foundryBasename(path))"
+                    }
                 } else {
                     editor = EditorScreenState(
                         path: path,
                         content: "",
+                        savedContent: "",
+                        etag: nil,
                         loading: false,
                         saving: false,
+                        conflict: false,
+                        loaded: false,
                         error: failureMessage(result) ?? "Failed to read file"
                     )
                 }
@@ -898,45 +1121,88 @@ final class AppViewModel: ObservableObject {
                 editor = EditorScreenState(
                     path: path,
                     content: "",
+                    savedContent: "",
+                    etag: nil,
                     loading: false,
                     saving: false,
+                    conflict: false,
+                    loaded: false,
                     error: error.localizedDescription
                 )
             }
         }
     }
 
+    // MARK: - Image preview
+
     private func openImage(path: String) {
-        imagePreview = ImagePreviewScreenState(path: path)
+        let entry = browseState.items.first(where: { $0.path == path })
+        openImage(
+            path: path,
+            sizeBytes: entry?.size,
+            mimeType: entry?.mimeType,
+            modified: entry?.modified
+        )
+    }
+
+    private func openImage(path: String, sizeBytes: Int64?, mimeType: String?, modified: String?) {
+        imagePreview = ImagePreviewScreenState(
+            path: path,
+            data: nil,
+            loading: true,
+            error: nil,
+            sizeBytes: sizeBytes,
+            mimeType: mimeType,
+            modified: modified
+        )
         Task { @MainActor in
             do {
                 let result = try await container.fileRepository.readBytes(path: path)
-                guard imagePreview?.path == path else { return }
+                guard let current = imagePreview, current.path == path else { return }
                 if let bytes = byteArrayValue(result) {
                     imagePreview = ImagePreviewScreenState(
                         path: path,
                         data: bytes.toData(),
                         loading: false,
-                        error: nil
+                        error: nil,
+                        sizeBytes: current.sizeBytes,
+                        mimeType: current.mimeType,
+                        modified: current.modified
                     )
                 } else {
                     imagePreview = ImagePreviewScreenState(
                         path: path,
                         data: nil,
                         loading: false,
-                        error: failureMessage(result) ?? "Failed to load image"
+                        error: failureMessage(result) ?? "Failed to load image",
+                        sizeBytes: current.sizeBytes,
+                        mimeType: current.mimeType,
+                        modified: current.modified
                     )
                 }
             } catch {
-                guard imagePreview?.path == path else { return }
+                guard let current = imagePreview, current.path == path else { return }
                 imagePreview = ImagePreviewScreenState(
                     path: path,
                     data: nil,
                     loading: false,
-                    error: error.localizedDescription
+                    error: error.localizedDescription,
+                    sizeBytes: current.sizeBytes,
+                    mimeType: current.mimeType,
+                    modified: current.modified
                 )
             }
         }
+    }
+
+    func retryImagePreview() {
+        guard let current = imagePreview else { return }
+        openImage(
+            path: current.path,
+            sizeBytes: current.sizeBytes,
+            mimeType: current.mimeType,
+            modified: current.modified
+        )
     }
 
     func download(path: String) {
@@ -1108,6 +1374,13 @@ final class AppViewModel: ObservableObject {
     private func failureMessage(_ result: AppResult) -> String? {
         guard let failure = result as? AppResultFailure else { return nil }
         return message(for: failure.error)
+    }
+
+    /// HTTP 412 means the text file changed on the server since it was opened.
+    private func isConflict(_ result: AppResult) -> Bool {
+        guard let failure = result as? AppResultFailure,
+              let http = failure.error as? AppErrorHttp else { return false }
+        return http.status == 412
     }
 
     private func message(for error: AppError) -> String {
