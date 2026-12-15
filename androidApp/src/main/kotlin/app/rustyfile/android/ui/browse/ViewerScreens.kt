@@ -17,7 +17,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -27,8 +31,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.runtime.DisposableEffect
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -206,9 +212,17 @@ fun MediaScreen(
 @Composable
 private fun MediaPlayer(url: String, isVideo: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    var disableAudio by remember(url) { mutableStateOf(false) }
+    var error by remember(url) { mutableStateOf<String?>(null) }
 
-    val player = remember(url) {
+    val player = remember(url, disableAudio) {
         ExoPlayer.Builder(context).build().apply {
+            if (disableAudio) {
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .build()
+            }
+
             val dataSource = DefaultDataSource.Factory(context)
             val item = MediaItem.fromUri(url)
             val source = if (isVideo) {
@@ -217,6 +231,19 @@ private fun MediaPlayer(url: String, isVideo: Boolean, modifier: Modifier = Modi
                 ProgressiveMediaSource.Factory(dataSource).createMediaSource(item)
             }
             setMediaSource(source)
+
+            addListener(object : Player.Listener {
+                override fun onPlayerError(playerError: PlaybackException) {
+                    if (!disableAudio) {
+                        // Some devices (notably the emulator) reject HLS audio
+                        // timestamps; retry once with video only.
+                        disableAudio = true
+                    } else {
+                        error = "${playerError.errorCodeName}: ${playerError.message.orEmpty()}"
+                    }
+                }
+            })
+
             prepare()
             playWhenReady = true
         }
@@ -226,14 +253,34 @@ private fun MediaPlayer(url: String, isVideo: Boolean, modifier: Modifier = Modi
         onDispose { player.release() }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                this.player = player
-                useController = true
-            }
-        },
-        modifier = modifier,
-        onRelease = { view -> view.player = null },
-    )
+    Column(modifier) {
+        if (disableAudio) {
+            Text(
+                text = "Audio track unavailable on this device — playing video only.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        error?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        if (error == null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        this.player = player
+                        useController = true
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                onRelease = { view -> view.player = null },
+            )
+        }
+    }
 }
