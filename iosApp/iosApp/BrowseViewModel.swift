@@ -396,7 +396,7 @@ final class AppViewModel: ObservableObject {
         // The iOS simulator reaches a server on the Mac through localhost.
         let container = AppContainer(
             tokenStore: KeychainTokenStore(),
-            settingsStore: UserDefaultsSettingsStore(),
+            settingsStore: UserDefaultsSettingsStore(defaults: UserDefaults.standard),
             databaseDriverFactory: IosDatabaseDriverFactory(),
             defaultServerUrl: "http://localhost:8080",
             dispatchers: DefaultDispatcherProvider.shared
@@ -543,6 +543,14 @@ final class AppViewModel: ObservableObject {
 
     func clearSearch() {
         container.browseStateHolder.clearSearch()
+    }
+
+    /// Empty-state "Browse files": jump to the Files tab at the root with any search cleared
+    /// so the user always lands on a usable listing rather than a stale search or folder.
+    func browseFilesFromEmptyState() {
+        container.browseStateHolder.clearSearch()
+        selectedTab = .files
+        container.browseStateHolder.open(path: "")
     }
 
     // MARK: - File actions
@@ -1398,8 +1406,8 @@ final class AppViewModel: ObservableObject {
 
     deinit {
         playerItemObservation?.invalidate()
-        activePlayer?.pause()
-        activePlayer?.replaceCurrentItem(with: nil)
+        // `stopActivePlayer()` runs on dismiss; releasing the player in deinit
+        // tears down playback without touching main-actor state here.
         container.close()
     }
 }

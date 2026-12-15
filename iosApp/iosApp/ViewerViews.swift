@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import Foundation
 import Shared
 import SwiftUI
@@ -768,11 +769,12 @@ enum FoundryImageLabel {
     }
 }
 
-// MARK: - Media player (AVPlayerViewController: system controls, PiP, rotation, background audio)
+// MARK: - Media player (AVPlayerViewController stage + design transport bar)
 
 struct MediaPlayerView: View {
     @ObservedObject var viewModel: AppViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @StateObject private var playback = MediaPlaybackModel()
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
 
@@ -784,6 +786,12 @@ struct MediaPlayerView: View {
                     topBar(media)
                     stage(media)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if viewModel.activePlayer != nil {
+                        MediaControlsBar(media: media, playback: playback)
+                            .frame(maxWidth: isRegular ? 760 : .infinity)
+                            .padding(.horizontal, isRegular ? 0 : 12)
+                            .padding(.bottom, isRegular ? 22 : 14)
+                    }
                 }
             }
         }
@@ -792,8 +800,21 @@ struct MediaPlayerView: View {
                 .padding(.bottom, 24)
         }
         .preferredColorScheme(.dark)
+        .onAppear { applyPlayback(player: viewModel.activePlayer) }
+        .onReceive(viewModel.$activePlayer) { player in applyPlayback(player: player) }
         .onDisappear {
+            playback.detach()
             viewModel.cleanupMediaPlayerOnDismiss()
+        }
+    }
+
+    private func applyPlayback(player: AVPlayer?) {
+        // Read the emitted value rather than `viewModel.activePlayer`: `@Published`
+        // notifies in `willSet`, so the property still holds the previous player here.
+        if let player {
+            playback.attach(to: player, isVideo: viewModel.mediaPlayer?.isVideo ?? false)
+        } else {
+            playback.detach()
         }
     }
 
@@ -859,19 +880,9 @@ struct MediaPlayerView: View {
             .accessibilityLabel("Preparing playback for \(media.filename)")
         } else if let player = viewModel.activePlayer {
             if media.isVideo {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    AVPlayerViewControllerRepresentable(player: player)
-                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                        .frame(maxWidth: isRegular ? FoundryMetrics.mediaStageMaxWidth : .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: isRegular ? 12 : 0, style: .continuous))
-                        .padding(.horizontal, isRegular ? 24 : 0)
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                videoStage(player: player)
             } else {
-                AVPlayerViewControllerRepresentable(player: player)
-                    .frame(maxWidth: isRegular ? 760 : .infinity)
+                audioPlate(media)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } else {
@@ -888,17 +899,415 @@ struct MediaPlayerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+
+    private func videoStage(player: AVPlayer) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ZStack {
+                AVPlayerViewControllerRepresentable(player: player)
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                if playback.isPaused {
+                    Button {
+                        playback.togglePlay()
+                    } label: {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 28, weight: .semibold))
+                            .foregroundStyle(Color.foundryMatteInk)
+                            .frame(width: 66, height: 66)
+                            .contentShape(Circle())
+                            .foundryMediaGlass(Circle(), tintOpacity: 0.32)
+                    }
+                    .buttonStyle(FoundryTactileButtonStyle())
+                    .accessibilityLabel("Play video")
+                }
+            }
+            .frame(maxWidth: isRegular ? FoundryMetrics.mediaStageMaxWidth : .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: isRegular ? 12 : 0, style: .continuous))
+            .padding(.horizontal, isRegular ? 24 : 0)
+            .padding(.vertical, isRegular ? 12 : 0)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func audioPlate(_ media: MediaScreenState) -> some View {
+        VStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(Color.foundryMatteInk.opacity(0.07))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .stroke(Color.foundryMatteRim.opacity(0.55), lineWidth: 1)
+                )
+                .frame(width: 112, height: 112)
+                .overlay(
+                    Image(systemName: "music.note")
+                        .font(.system(size: 46, weight: .medium))
+                        .foregroundStyle(Color.foundryMatteAccent)
+                )
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+            Text(audioTitle(media))
+                .font(FoundryType.display(32, weight: .semibold, relativeTo: .title))
+                .foregroundStyle(Color.foundryMatteInk)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+            Text(audioMeta(media))
+                .font(FoundryType.mono(11.5, relativeTo: .caption))
+                .tracking(0.1)
+                .foregroundStyle(Color.foundryMatteInkSecondary)
+        }
+        .padding(20)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(audioTitle(media)), \(audioMeta(media))")
+    }
+
+    private func audioTitle(_ media: MediaScreenState) -> String {
+        let raw = media.filename as NSString
+        let base = raw.deletingPathExtension
+        return base.isEmpty ? media.filename : base
+    }
+
+    private func audioMeta(_ media: MediaScreenState) -> String {
+        let ext = (media.filename as NSString).pathExtension.uppercased()
+        return ext.isEmpty ? "Audio" : "\(ext) · Audio"
+    }
 }
 
-/// Wraps `AVPlayerViewController` so playback uses the system transport controls
-/// (Liquid Glass on iOS 26+, standard controls on iOS 16–25), Picture-in-Picture and rotation.
+// MARK: - Playback state + bottom transport bar
+
+final class MediaPlaybackModel: ObservableObject {
+    @Published private(set) var currentTime: Double = 0
+    @Published private(set) var duration: Double = 0
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isPaused = false
+    @Published private(set) var streamMeta = ""
+
+    private weak var player: AVPlayer?
+    private var timeObserver: Any?
+    private var statusObservation: NSKeyValueObservation?
+    private var durationObservation: NSKeyValueObservation?
+    private var endObserver: NSObjectProtocol?
+    private var itemIdentity: ObjectIdentifier?
+
+    deinit {
+        teardownObservers()
+    }
+
+    func attach(to newPlayer: AVPlayer, isVideo: Bool) {
+        if player === newPlayer { return }
+        detach()
+        player = newPlayer
+        streamMeta = isVideo ? "HLS" : "Audio"
+
+        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
+        timeObserver = newPlayer.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            self?.updateTime(time)
+        }
+        statusObservation = newPlayer.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let playing = player.timeControlStatus == .playing
+            let paused = player.timeControlStatus == .paused
+            DispatchQueue.main.async {
+                self?.isPlaying = playing
+                self?.isPaused = paused
+            }
+        }
+        if let item = newPlayer.currentItem {
+            observeDuration(of: item)
+            loadStreamMetadata(for: item, isVideo: isVideo)
+            endObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { [weak self] _ in
+                self?.isPlaying = false
+                self?.isPaused = true
+            }
+        }
+    }
+
+    func togglePlay() {
+        guard let player else { return }
+        if player.timeControlStatus == .playing {
+            player.pause()
+        } else {
+            if duration > 0, currentTime >= duration - 0.15 {
+                seek(to: 0)
+            }
+            player.play()
+        }
+    }
+
+    func skip(by delta: Double) {
+        guard duration > 0 else { return }
+        seek(to: min(max(currentTime + delta, 0), duration))
+    }
+
+    func seek(to seconds: Double) {
+        guard let player else { return }
+        let upper = duration > 0 ? duration : max(seconds, 0)
+        let clamped = min(max(seconds, 0), upper)
+        currentTime = clamped
+        let time = CMTime(seconds: clamped, preferredTimescale: 600)
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func detach() {
+        teardownObservers()
+        player = nil
+        itemIdentity = nil
+        currentTime = 0
+        duration = 0
+        isPlaying = false
+        isPaused = false
+        streamMeta = ""
+    }
+
+    private func updateTime(_ time: CMTime) {
+        let seconds = CMTimeGetSeconds(time)
+        guard seconds.isFinite, seconds >= 0 else { return }
+        currentTime = seconds
+        if duration <= 0, let item = player?.currentItem {
+            let itemDuration = CMTimeGetSeconds(item.duration)
+            if itemDuration.isFinite, itemDuration > 0 {
+                duration = itemDuration
+            }
+        }
+    }
+
+    private func observeDuration(of item: AVPlayerItem) {
+        durationObservation?.invalidate()
+        let id = ObjectIdentifier(item)
+        itemIdentity = id
+        let seconds = CMTimeGetSeconds(item.duration)
+        if seconds.isFinite, seconds > 0 {
+            duration = seconds
+        }
+        durationObservation = item.observe(\.duration, options: [.new]) { [weak self] item, _ in
+            let value = CMTimeGetSeconds(item.duration)
+            DispatchQueue.main.async {
+                guard let self, self.itemIdentity == id, value.isFinite, value > 0 else { return }
+                self.duration = value
+            }
+        }
+    }
+
+    private func loadStreamMetadata(for item: AVPlayerItem, isVideo: Bool) {
+        let itemIdentifier = ObjectIdentifier(item)
+        let asset = item.asset
+        Task { [weak self] in
+            if isVideo {
+                let tracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
+                if let track = tracks.first,
+                   let size = try? await track.load(.naturalSize),
+                   let transform = try? await track.load(.preferredTransform) {
+                    let displayed = size.applying(transform)
+                    let shortSide = Int(min(abs(displayed.width), abs(displayed.height)).rounded())
+                    if shortSide > 0 {
+                        let text = "HLS · \(shortSide)p"
+                        DispatchQueue.main.async {
+                            guard let self, self.itemIdentity == itemIdentifier else { return }
+                            self.streamMeta = text
+                        }
+                    }
+                }
+            } else {
+                let tracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+                if let track = tracks.first,
+                   let rate = try? await track.load(.estimatedDataRate),
+                   rate > 0 {
+                    let kbps = Int((rate / 1000).rounded())
+                    if kbps > 0 {
+                        let text = "Audio · \(kbps) kbps"
+                        DispatchQueue.main.async {
+                            guard let self, self.itemIdentity == itemIdentifier else { return }
+                            self.streamMeta = text
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func teardownObservers() {
+        if let timeObserver, let player {
+            player.removeTimeObserver(timeObserver)
+        }
+        timeObserver = nil
+        statusObservation?.invalidate()
+        statusObservation = nil
+        durationObservation?.invalidate()
+        durationObservation = nil
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+        endObserver = nil
+    }
+}
+
+struct MediaControlsBar: View {
+    let media: MediaScreenState
+    @ObservedObject var playback: MediaPlaybackModel
+    @State private var scrubFraction: Double?
+
+    private var metaText: String {
+        playback.streamMeta.isEmpty ? (media.isVideo ? "HLS" : "Audio") : playback.streamMeta
+    }
+
+    private var progressFraction: Double {
+        guard playback.duration > 0 else { return 0 }
+        return min(max(playback.currentTime / playback.duration, 0), 1)
+    }
+
+    private var displayedTime: Double {
+        if let scrubFraction, playback.duration > 0 {
+            return scrubFraction * playback.duration
+        }
+        return playback.currentTime
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(media.filename)
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(Color.foundryMatteInk)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text(metaText)
+                    .font(FoundryType.mono(11, weight: .regular, relativeTo: .caption))
+                    .foregroundStyle(Color.foundryMatteInkSecondary)
+                    .lineLimit(1)
+            }
+            .padding(.bottom, 10)
+
+            HStack(spacing: 10) {
+                Text(formatPlaybackTime(displayedTime))
+                    .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
+                    .foregroundStyle(Color.foundryMatteInkSecondary)
+                    .monospacedDigit()
+                scrubTrack
+                Text(formatPlaybackTime(playback.duration))
+                    .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
+                    .foregroundStyle(Color.foundryMatteInkSecondary)
+                    .monospacedDigit()
+            }
+
+            HStack(spacing: 18) {
+                skipButton(delta: -10)
+                playPauseButton
+                skipButton(delta: 10)
+            }
+            .padding(.top, 8)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .foundryMediaGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), tintOpacity: 0.5)
+    }
+
+    private var scrubTrack: some View {
+        GeometryReader { geometry in
+            let width = max(geometry.size.width, 1)
+            let fraction = scrubFraction ?? progressFraction
+            let knobX = min(max(6, width * fraction), max(width - 6, 6))
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.foundryMatteInk.opacity(0.20))
+                    .frame(height: 6)
+                Capsule()
+                    .fill(Color.foundryMatteAccent)
+                    .frame(width: max(width * fraction, 0), height: 6)
+                Circle()
+                    .fill(Color.foundryMatteInk)
+                    .frame(width: 12, height: 12)
+                    .position(x: knobX, y: geometry.size.height / 2)
+                    .shadow(color: .black.opacity(0.45), radius: 2, x: 0, y: 1)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard playback.duration > 0 else { return }
+                        scrubFraction = min(max(Double(value.location.x / width), 0), 1)
+                    }
+                    .onEnded { value in
+                        guard playback.duration > 0 else {
+                            scrubFraction = nil
+                            return
+                        }
+                        let fraction = min(max(Double(value.location.x / width), 0), 1)
+                        scrubFraction = nil
+                        playback.seek(to: fraction * playback.duration)
+                    }
+            )
+        }
+        .frame(height: 28)
+        .accessibilityElement()
+        .accessibilityLabel("Playback position")
+        .accessibilityValue("\(formatPlaybackTime(displayedTime)) of \(formatPlaybackTime(playback.duration))")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: playback.skip(by: 10)
+            case .decrement: playback.skip(by: -10)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func skipButton(delta: Double) -> some View {
+        let isBack = delta < 0
+        return Button {
+            playback.skip(by: delta)
+        } label: {
+            Image(systemName: isBack ? "gobackward.10" : "goforward.10")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(Color.foundryMatteInk)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(FoundryTactileButtonStyle())
+        .accessibilityLabel(isBack ? "Back 10 seconds" : "Forward 10 seconds")
+    }
+
+    private var playPauseButton: some View {
+        Button {
+            playback.togglePlay()
+        } label: {
+            Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Color.foundryMatteOnAccent)
+                .frame(width: 52, height: 52)
+                .background(Circle().fill(Color.foundryMatteAccent))
+                .shadow(color: .black.opacity(0.3), radius: 6, x: 0, y: 4)
+        }
+        .buttonStyle(FoundryTactileButtonStyle())
+        .accessibilityLabel(playback.isPlaying ? "Pause" : "Play")
+    }
+}
+
+private func formatPlaybackTime(_ seconds: Double) -> String {
+    guard seconds.isFinite, seconds > 0 else { return "0:00" }
+    let total = Int(seconds.rounded(.down))
+    let hours = total / 3600
+    let minutes = (total % 3600) / 60
+    let secs = total % 60
+    if hours > 0 {
+        return String(format: "%d:%02d:%02d", hours, minutes, secs)
+    }
+    return String(format: "%d:%02d", minutes, secs)
+}
+
+/// Wraps `AVPlayerViewController` so playback uses the system player for rendering,
+/// Picture-in-Picture and rotation while the app supplies the visible transport bar.
 struct AVPlayerViewControllerRepresentable: UIViewControllerRepresentable {
     let player: AVPlayer
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = player
-        controller.showsPlaybackControls = true
+        controller.showsPlaybackControls = false
         controller.allowsPictureInPicturePlayback = true
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.updatesNowPlayingInfoCenter = true

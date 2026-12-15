@@ -25,59 +25,119 @@ struct ContentView: View {
 private struct MainShellView: View {
     @ObservedObject var viewModel: AppViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var showingFilesOverflow = false
+    @State private var showingDisconnectConfirm = false
 
     var body: some View {
-        shell
-            .background(Color.foundryGround.ignoresSafeArea())
-            .overlay(alignment: .bottom) {
-                FoundrySnackbarHost(message: viewModel.notice, onDismiss: { viewModel.clearNotice() })
-                    .padding(.bottom, horizontalSizeClass == .compact ? 118 : 24)
-            }
-            .task { await viewModel.observeBrowseState() }
-            .task { await viewModel.observeUploads() }
-            .task { await viewModel.observeLibraryState() }
-            .sheet(item: $viewModel.editor) { _ in
-                EditorView(viewModel: viewModel)
-            }
-            .fullScreenCover(item: $viewModel.imagePreview) { _ in
-                ImagePreviewView(viewModel: viewModel)
-            }
-            .fullScreenCover(item: $viewModel.mediaPlayer) { _ in
-                MediaPlayerView(viewModel: viewModel)
-            }
-            .alert(namePromptTitle, isPresented: namePromptBinding) {
-                TextField(viewModel.namePrompt?.fieldLabel ?? "Name", text: $viewModel.namePromptText)
-                Button(viewModel.namePrompt?.confirmTitle ?? "OK") {
-                    viewModel.confirmNamePrompt()
+        ZStack {
+            shell
+                .background(Color.foundryGround.ignoresSafeArea())
+                .overlay(alignment: .bottom) {
+                    FoundrySnackbarHost(message: viewModel.notice, onDismiss: { viewModel.clearNotice() })
+                        .padding(.bottom, horizontalSizeClass == .compact ? 118 : 24)
                 }
-                .disabled(!viewModel.isNamePromptValid)
-                Button("Cancel", role: .cancel) {
-                    viewModel.cancelNamePrompt()
+                .task { await viewModel.observeBrowseState() }
+                .task { await viewModel.observeUploads() }
+                .task { await viewModel.observeLibraryState() }
+                .sheet(item: $viewModel.editor) { _ in
+                    EditorView(viewModel: viewModel)
                 }
-            } message: {
-                Text(viewModel.namePromptMessage)
-            }
-            .alert(item: $viewModel.deletePrompt) { prompt in
-                Alert(
-                    title: Text("Move to trash?"),
-                    message: Text("“\(prompt.path)” can be restored from Library → Trash."),
-                    primaryButton: .destructive(Text("Move to trash")) {
-                        viewModel.confirmDeletePrompt(prompt)
-                    },
-                    secondaryButton: .cancel(Text("Cancel")) {
-                        viewModel.cancelDeletePrompt()
+                .fullScreenCover(item: $viewModel.imagePreview) { _ in
+                    ImagePreviewView(viewModel: viewModel)
+                }
+                .fullScreenCover(item: $viewModel.mediaPlayer) { _ in
+                    MediaPlayerView(viewModel: viewModel)
+                }
+                .alert(namePromptTitle, isPresented: namePromptBinding) {
+                    TextField(viewModel.namePrompt?.fieldLabel ?? "Name", text: $viewModel.namePromptText)
+                    Button(viewModel.namePrompt?.confirmTitle ?? "OK") {
+                        viewModel.confirmNamePrompt()
                     }
+                    .disabled(!viewModel.isNamePromptValid)
+                    Button("Cancel", role: .cancel) {
+                        viewModel.cancelNamePrompt()
+                    }
+                } message: {
+                    Text(viewModel.namePromptMessage)
+                }
+
+            if showingFilesOverflow, horizontalSizeClass == .regular {
+                FilesOverflowMenu(
+                    onRefresh: {
+                        showingFilesOverflow = false
+                        viewModel.refresh()
+                    },
+                    onDisconnect: {
+                        showingFilesOverflow = false
+                        afterSheetDismiss { showingDisconnectConfirm = true }
+                    },
+                    onDismiss: { showingFilesOverflow = false }
                 )
             }
-            .alert(item: $viewModel.libraryPrompt) { prompt in
-                libraryAlert(for: prompt)
+        }
+        .sheet(isPresented: overflowSheetBinding) {
+            FilesOverflowSheet(
+                onNewFolder: {
+                    showingFilesOverflow = false
+                    afterSheetDismiss { viewModel.requestNewFolder() }
+                },
+                onRefresh: {
+                    showingFilesOverflow = false
+                    viewModel.refresh()
+                },
+                onDisconnect: {
+                    showingFilesOverflow = false
+                    afterSheetDismiss { showingDisconnectConfirm = true }
+                },
+                onDismiss: { showingFilesOverflow = false }
+            )
+            .presentationDetents([.height(300)])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// iPhone presents the Files overflow menu in the same native sheet as row actions.
+    private var overflowSheetBinding: Binding<Bool> {
+        Binding(
+            get: { showingFilesOverflow && horizontalSizeClass == .compact },
+            set: { isPresented in
+                if !isPresented {
+                    showingFilesOverflow = false
+                }
             }
+        )
+    }
+
+    /// Waits for the native sheet dismissal before presenting an alert.
+    private func afterSheetDismiss(_ work: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            work()
+        }
     }
 
     private var tabs: some View {
         TabView(selection: $viewModel.selectedTab) {
             NavigationStack {
-                FilesView(viewModel: viewModel)
+                // SwiftUI only honours one alert modifier per view, so the delete and library
+                // confirmations each live on their own screen instead of piling up on `shell`.
+                FilesView(
+                    viewModel: viewModel,
+                    showingOverflow: $showingFilesOverflow,
+                    showingDisconnectConfirm: $showingDisconnectConfirm
+                )
+                    .alert(item: $viewModel.deletePrompt) { prompt in
+                        Alert(
+                            title: Text("Move to trash?"),
+                            message: Text("“\(prompt.path)” can be restored from Library → Trash."),
+                            primaryButton: .destructive(Text("Move to trash")) {
+                                viewModel.confirmDeletePrompt(prompt)
+                            },
+                            secondaryButton: .cancel(Text("Cancel")) {
+                                viewModel.cancelDeletePrompt()
+                            }
+                        )
+                    }
             }
             .tabItem {
                 Label("Files", systemImage: "folder")
@@ -86,6 +146,9 @@ private struct MainShellView: View {
 
             NavigationStack {
                 LibraryView(viewModel: viewModel)
+                    .alert(item: $viewModel.libraryPrompt) { prompt in
+                        libraryAlert(for: prompt)
+                    }
             }
             .tabItem {
                 Label("Library", systemImage: "bookmark")
@@ -263,18 +326,20 @@ private struct LoginView: View {
     }
 
     private var formPanel: some View {
-        connectForm
-            .padding(.horizontal, 26)
-            .padding(.top, 26)
-            .padding(.bottom, 22)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color.foundrySurface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(Color.foundryRule, lineWidth: 1)
-            )
+        VStack(alignment: .leading, spacing: 0) {
+            connectForm
+        }
+        .padding(.horizontal, 26)
+        .padding(.top, 26)
+        .padding(.bottom, 22)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color.foundrySurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.foundryRule, lineWidth: 1)
+        )
     }
 
     @ViewBuilder
@@ -345,6 +410,9 @@ private struct LoginView: View {
             .foregroundStyle(Color.foundryInk)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            // The token is not a website password and is already stored in the Keychain;
+            // `.oneTimeCode` keeps iOS from offering its “Save Password?” prompt.
+            .textContentType(.oneTimeCode)
             .submitLabel(.go)
             .focused($focusedField, equals: .token)
             .onSubmit { submitConnect() }

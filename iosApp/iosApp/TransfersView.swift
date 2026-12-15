@@ -38,7 +38,7 @@ struct TransfersView: View {
                             title: "Queue is clear",
                             message: "Files you upload from Files show up here. Interrupted uploads resume from the last chunk.",
                             primaryTitle: "Browse files",
-                            primaryAction: { viewModel.selectedTab = .files },
+                            primaryAction: { viewModel.browseFilesFromEmptyState() },
                             horizontalActions: isRegular
                         )
                         .padding(.top, isRegular ? 24 : 12)
@@ -83,7 +83,7 @@ struct TransfersView: View {
         }
         .background(Color.foundryGround.ignoresSafeArea())
         .navigationTitle("Transfers")
-        .navigationBarTitleDisplayMode(.large)
+        .foundryScreenTitle()
     }
 
     // MARK: - Transfer row

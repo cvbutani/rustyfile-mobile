@@ -509,8 +509,11 @@ class ApiClient(
         } else {
             val target = targetPath.toPath()
             target.parent?.let { fileSystem.createDirectories(it) }
-            fileSystem.sink(target).buffer().use { sink ->
+            val sink = fileSystem.sink(target).buffer()
+            try {
                 copyChannel(response.bodyAsChannel(), sink)
+            } finally {
+                sink.close()
             }
             AppResult.Success(Unit)
         }

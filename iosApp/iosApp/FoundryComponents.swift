@@ -959,21 +959,28 @@ struct FoundryStatsStrip: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            cell(label: "Files", value: "\(stats.files) · \(formatBytes(stats.totalBytes))")
-            divider
+            cell(
+                label: "Files",
+                value: "\(stats.files) · \(formatBytes(stats.totalBytes))",
+                showDivider: true
+            )
             cell(
                 label: "Trash",
-                value: "\(trashCount) \(trashCount == 1 ? "item" : "items") · \(formatBytes(stats.trashBytes))"
+                value: "\(trashCount) \(trashCount == 1 ? "item" : "items") · \(formatBytes(stats.trashBytes))",
+                showDivider: true
             )
-            divider
-            cell(label: "Versions", value: "\(stats.versionEntries) · \(formatBytes(stats.versionsBytes))")
+            cell(
+                label: "Versions",
+                value: "\(stats.versionEntries) · \(formatBytes(stats.versionsBytes))",
+                showDivider: false
+            )
         }
         .background(Color.foundrySurface)
         .overlay(alignment: .top) { FoundryRule() }
         .overlay(alignment: .bottom) { FoundryRule() }
     }
 
-    private func cell(label: String, value: String) -> some View {
+    private func cell(label: String, value: String, showDivider: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
@@ -992,15 +999,18 @@ struct FoundryStatsStrip: View {
         .padding(.trailing, 6)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The divider overlays the cell instead of being a flexible HStack child:
+        // a `.frame(maxHeight: .infinity)` rule inside a VStack made the whole
+        // strip expand and swallow half the Library screen.
+        .overlay(alignment: .trailing) {
+            if showDivider {
+                Rectangle()
+                    .fill(Color.foundryRule)
+                    .frame(width: 1)
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value)")
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Color.foundryRule)
-            .frame(width: 1)
-            .frame(maxHeight: .infinity)
     }
 }
 
@@ -1011,18 +1021,16 @@ struct FoundryTransferSummaryStrip: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            cell(label: "Uploading", value: uploading, color: uploading > 0 ? .foundryAccent : .foundryInkTertiary)
-            divider
-            cell(label: "Needs attention", value: attention, color: attention > 0 ? .foundryDanger : .foundryInkTertiary)
-            divider
-            cell(label: "Finished", value: finished, color: finished > 0 ? .foundryOk : .foundryInkTertiary)
+            cell(label: "Uploading", value: uploading, color: uploading > 0 ? .foundryAccent : .foundryInkTertiary, showDivider: true)
+            cell(label: "Needs attention", value: attention, color: attention > 0 ? .foundryDanger : .foundryInkTertiary, showDivider: true)
+            cell(label: "Finished", value: finished, color: finished > 0 ? .foundryOk : .foundryInkTertiary, showDivider: false)
         }
         .background(Color.foundrySurface)
         .overlay(alignment: .top) { FoundryRule() }
         .overlay(alignment: .bottom) { FoundryRule() }
     }
 
-    private func cell(label: String, value: Int, color: Color) -> some View {
+    private func cell(label: String, value: Int, color: Color, showDivider: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("\(value)")
                 .font(FoundryType.display(30, weight: .semibold, relativeTo: .title))
@@ -1042,15 +1050,15 @@ struct FoundryTransferSummaryStrip: View {
         .padding(.top, 11)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .trailing) {
+            if showDivider {
+                Rectangle()
+                    .fill(Color.foundryRule)
+                    .frame(width: 1)
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value)")
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Color.foundryRule)
-            .frame(width: 1)
-            .frame(maxHeight: .infinity)
     }
 }
 
