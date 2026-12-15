@@ -1,4 +1,6 @@
+import AVFoundation
 import BackgroundTasks
+import Combine
 import Foundation
 import Security
 import Shared
@@ -95,6 +97,52 @@ struct ImagePreviewScreenState: Identifiable {
         self.loading = loading
         self.error = error
     }
+}
+
+/// SwiftUI state for the audio/video player screen.
+struct MediaScreenState: Identifiable {
+    let id: String
+    let path: String
+    let isVideo: Bool
+    var url: String?
+    var loading: Bool
+    var error: String?
+
+    init(
+        path: String,
+        isVideo: Bool,
+        url: String? = nil,
+        loading: Bool = true,
+        error: String? = nil
+    ) {
+        self.id = path
+        self.path = path
+        self.isVideo = isVideo
+        self.url = url
+        self.loading = loading
+        self.error = error
+    }
+}
+
+/// What a browse name prompt (new folder / rename) will do when confirmed.
+enum BrowseNamePromptKind {
+    case newFolder
+    case rename(path: String)
+}
+
+/// SwiftUI state for the shared name prompt used by "New folder" and "Rename".
+struct BrowseNamePrompt: Identifiable {
+    let id = UUID()
+    let kind: BrowseNamePromptKind
+    let title: String
+    let fieldLabel: String
+    let confirmTitle: String
+}
+
+/// SwiftUI state for the delete confirmation alert.
+struct BrowseDeletePrompt: Identifiable {
+    let id = UUID()
+    let path: String
 }
 
 private extension KotlinByteArray {
@@ -265,10 +313,17 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var uploads: [UploadTask] = []
     @Published var editor: EditorScreenState?
     @Published var imagePreview: ImagePreviewScreenState?
+    @Published var mediaPlayer: MediaScreenState?
+    @Published private(set) var activePlayer: AVPlayer?
     @Published private(set) var notice: String?
     @Published var showingLibrary = false
     @Published var showingUploadImporter = false
     @Published var libraryPrompt: LibraryPrompt?
+    @Published var namePrompt: BrowseNamePrompt?
+    @Published var namePromptText = ""
+    @Published var deletePrompt: BrowseDeletePrompt?
+
+    private var playerItemObservation: NSKeyValueObservation?
 
     init() {
         // The iOS simulator reaches a server on the Mac through localhost.
@@ -311,9 +366,13 @@ final class AppViewModel: ObservableObject {
                 wasConnected = false
                 editor = nil
                 imagePreview = nil
+                closeMediaPlayer()
                 showingLibrary = false
                 libraryPrompt = nil
                 pendingTrashRestore = nil
+                namePrompt = nil
+                namePromptText = ""
+                deletePrompt = nil
             }
         }
     }
@@ -369,6 +428,101 @@ final class AppViewModel: ObservableObject {
         container.browseStateHolder.clearSearch()
     }
 
+    // MARK: - File actions
+
+    func requestNewFolder() {
+        namePromptText = ""
+        namePrompt = BrowseNamePrompt(
+            kind: .newFolder,
+            title: "New folder",
+            fieldLabel: "Folder name",
+            confirmTitle: "Create"
+        )
+    }
+
+    func requestRename(path: String, name: String) {
+        namePromptText = name
+        namePrompt = BrowseNamePrompt(
+            kind: .rename(path: path),
+            title: "Rename",
+            fieldLabel: "New name",
+            confirmTitle: "Rename"
+        )
+    }
+
+    func cancelNamePrompt() {
+        namePrompt = nil
+        namePromptText = ""
+    }
+
+    func confirmNamePrompt() {
+        guard let prompt = namePrompt else { return }
+        let trimmed = namePromptText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        namePrompt = nil
+        namePromptText = ""
+        switch prompt.kind {
+        case .newFolder:
+            container.browseStateHolder.createDirectory(name: trimmed)
+        case .rename(let path):
+            let parent: String
+            if let slash = path.lastIndex(of: "/") {
+                parent = String(path[..<slash])
+            } else {
+                parent = ""
+            }
+            let destination = parent.isEmpty ? trimmed : "\(parent)/\(trimmed)"
+            if destination != path {
+                container.browseStateHolder.rename(path: path, destination: destination)
+            }
+        }
+    }
+
+    func requestDelete(path: String) {
+        deletePrompt = BrowseDeletePrompt(path: path)
+    }
+
+    func confirmDeletePrompt(_ prompt: BrowseDeletePrompt) {
+        deletePrompt = nil
+        container.browseStateHolder.delete(path: prompt.path)
+    }
+
+    func cancelDeletePrompt() {
+        deletePrompt = nil
+    }
+
+    func extractArchive(path: String) {
+        container.browseStateHolder.extractArchive(path: path)
+    }
+
+    func downloadArchive(path: String, name: String) {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            notice = "Archive download failed: Documents directory is unavailable"
+            return
+        }
+        let fallback = path.split(separator: "/").last.map(String.init) ?? "archive"
+        let baseName = name.isEmpty ? fallback : name
+        let archiveName = baseName.lowercased().hasSuffix(".zip") ? baseName : "\(baseName).zip"
+        let target = documents.appendingPathComponent(archiveName).path
+        notice = "Downloading \(archiveName)…"
+
+        Task { @MainActor in
+            do {
+                let result = try await container.fileRepository.downloadArchive(
+                    path: path,
+                    targetPath: target
+                )
+                if isSuccess(result) {
+                    notice = "Saved \(archiveName) to Documents"
+                } else {
+                    notice = "Archive download failed: \(failureMessage(result) ?? "Unknown error")"
+                }
+            } catch {
+                notice = "Archive download failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
     func onServerUrlChange(_ value: String) {
         loginStateHolder.onServerUrlChange(value: value)
     }
@@ -384,11 +538,15 @@ final class AppViewModel: ObservableObject {
     func disconnect() {
         editor = nil
         imagePreview = nil
+        closeMediaPlayer()
         notice = nil
         showingLibrary = false
         showingUploadImporter = false
         libraryPrompt = nil
         pendingTrashRestore = nil
+        namePrompt = nil
+        namePromptText = ""
+        deletePrompt = nil
         container.browseStateHolder.clearSearch()
         let repository = container.authRepository
         Task { try? await repository.clear() }
@@ -617,6 +775,10 @@ final class AppViewModel: ObservableObject {
             openEditor(path: path)
         } else if isImage(mimeType: mimeType) {
             openImage(path: path)
+        } else if isVideo(mimeType: mimeType) {
+            openMedia(path: path, isVideo: true)
+        } else if isAudio(mimeType: mimeType) {
+            openMedia(path: path, isVideo: false)
         } else {
             download(path: path)
         }
@@ -626,6 +788,14 @@ final class AppViewModel: ObservableObject {
     /// from a search hit (whose Kotlin `extension` property is awkward in Swift).
     private func isImage(mimeType: String?) -> Bool {
         return mimeType?.hasPrefix("image/") == true
+    }
+
+    private func isVideo(mimeType: String?) -> Bool {
+        return mimeType?.hasPrefix("video/") == true
+    }
+
+    private func isAudio(mimeType: String?) -> Bool {
+        return mimeType?.hasPrefix("audio/") == true
     }
 
     private func isText(mimeType: String?) -> Bool {
@@ -769,7 +939,7 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    private func download(path: String) {
+    func download(path: String) {
         let name = path.split(separator: "/").last.map(String.init) ?? "download"
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
             notice = "Download failed: Documents directory is unavailable"
@@ -790,6 +960,123 @@ final class AppViewModel: ObservableObject {
                 notice = "Download failed: \(error.localizedDescription)"
             }
         }
+    }
+
+    // MARK: - Media playback
+
+    private func openMedia(path: String, isVideo: Bool) {
+        stopActivePlayer()
+        deactivateAudioSession()
+        mediaPlayer = MediaScreenState(path: path, isVideo: isVideo, loading: true)
+
+        Task { @MainActor in
+            let result: AppResult
+            do {
+                result = try await loadMediaURL(path: path, isVideo: isVideo)
+            } catch {
+                guard mediaPlayer?.path == path else { return }
+                mediaPlayer = MediaScreenState(
+                    path: path,
+                    isVideo: isVideo,
+                    url: nil,
+                    loading: false,
+                    error: error.localizedDescription
+                )
+                return
+            }
+
+            guard mediaPlayer?.path == path else { return }
+            if let urlString = stringValue(result), let url = URL(string: urlString) {
+                let item = AVPlayerItem(url: url)
+                let player = AVPlayer(playerItem: item)
+                player.automaticallyWaitsToMinimizeStalling = true
+                activePlayer = player
+                observePlaybackFailure(item: item, path: path)
+                mediaPlayer = MediaScreenState(
+                    path: path,
+                    isVideo: isVideo,
+                    url: urlString,
+                    loading: false,
+                    error: nil
+                )
+                configureAudioSession()
+                player.play()
+            } else {
+                mediaPlayer = MediaScreenState(
+                    path: path,
+                    isVideo: isVideo,
+                    url: nil,
+                    loading: false,
+                    error: failureMessage(result) ?? "Failed to load media"
+                )
+            }
+        }
+    }
+
+    private func loadMediaURL(path: String, isVideo: Bool) async throws -> AppResult {
+        if isVideo {
+            return try await container.fileRepository.hlsUrl(path: path)
+        }
+        return try await container.fileRepository.mediaUrl(path: path)
+    }
+
+    func retryMediaPlayer() {
+        guard let media = mediaPlayer else { return }
+        openMedia(path: media.path, isVideo: media.isVideo)
+    }
+
+    func closeMediaPlayer() {
+        stopActivePlayer()
+        deactivateAudioSession()
+        mediaPlayer = nil
+    }
+
+    /// Called from `MediaPlayerView.onDisappear` so the player is always torn down
+    /// even if the cover is dismissed without going through the Back button.
+    func cleanupMediaPlayerOnDismiss() {
+        stopActivePlayer()
+        deactivateAudioSession()
+    }
+
+    private func observePlaybackFailure(item: AVPlayerItem, path: String) {
+        playerItemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            let message = item.error?.localizedDescription ?? "Unable to play this media"
+            Task { @MainActor [weak self] in
+                guard let self, let current = self.mediaPlayer, current.path == path else { return }
+                self.stopActivePlayer()
+                self.deactivateAudioSession()
+                self.mediaPlayer = MediaScreenState(
+                    path: path,
+                    isVideo: current.isVideo,
+                    url: current.url,
+                    loading: false,
+                    error: message
+                )
+            }
+        }
+    }
+
+    private func stopActivePlayer() {
+        playerItemObservation?.invalidate()
+        playerItemObservation = nil
+        activePlayer?.pause()
+        activePlayer?.replaceCurrentItem(with: nil)
+        activePlayer = nil
+    }
+
+    private func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setActive(true)
+        } catch {
+            // Non-fatal: playback still uses the default session where possible.
+        }
+    }
+
+    private func deactivateAudioSession() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
 
     // MARK: - AppResult bridging
@@ -837,6 +1124,9 @@ final class AppViewModel: ObservableObject {
     }
 
     deinit {
+        playerItemObservation?.invalidate()
+        activePlayer?.pause()
+        activePlayer?.replaceCurrentItem(with: nil)
         container.close()
     }
 }
