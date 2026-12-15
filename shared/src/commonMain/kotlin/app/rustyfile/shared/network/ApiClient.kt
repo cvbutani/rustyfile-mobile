@@ -363,6 +363,7 @@ class ApiClient(
     ): AppResult<String> = when (
         val result = getJson(url(serverUrl, "/api/media/sign"), token, configure = {
             parameter("path", path)
+            parameter("ttl_secs", MEDIA_PLAYBACK_TTL_SECS)
         }) { json.decodeFromString<SignedMediaDto>(it) }
     ) {
         is AppResult.Failure -> result
@@ -641,6 +642,9 @@ class ApiClient(
 }
 
 private const val STREAM_BUFFER_BYTES = 64 * 1024
+
+/** Session length requested for signed media URLs: long enough for a full movie. */
+private const val MEDIA_PLAYBACK_TTL_SECS = 6 * 60 * 60L
 
 @Serializable
 private data class ErrorBody(val error: String)
