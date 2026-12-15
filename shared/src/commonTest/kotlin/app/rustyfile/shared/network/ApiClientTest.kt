@@ -7,7 +7,9 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
@@ -125,6 +127,29 @@ class ApiClientTest {
 
         assertEquals("\"old\"", ifMatch)
         assertEquals("\"new\"", assertIs<AppResult.Success<String?>>(result).value)
+    }
+
+    @Test
+    fun fileMutationsUseTheRightMethodsAndBodies() = runTest {
+        val requests = mutableListOf<Pair<HttpMethod, String>>()
+        var lastBody: String? = null
+
+        val api = client { request ->
+            requests += request.method to request.url.encodedPath
+            lastBody = request.body.toByteArray().decodeToString()
+            respond("", HttpStatusCode.OK)
+        }
+
+        api.createDirectory("http://srv", "rf_x", "new dir")
+        assertEquals(HttpMethod.Post to "/api/fs/new%20dir", requests.last())
+        assertEquals("""{"type":"directory"}""", lastBody)
+
+        api.rename("http://srv", "rf_x", "a.txt", "b.txt")
+        assertEquals(HttpMethod.Patch to "/api/fs/a.txt", requests.last())
+        assertEquals("""{"destination":"b.txt"}""", lastBody)
+
+        api.delete("http://srv", "rf_x", "a.txt")
+        assertEquals(HttpMethod.Delete to "/api/fs/a.txt", requests.last())
     }
 
     @Test

@@ -2,6 +2,7 @@ package app.rustyfile.android.ui.library
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,18 @@ private val TABS = listOf("FAVORITES", "RECENT", "TRASH", "VERSIONS")
 
 private fun formatUnix(seconds: Long): String =
     SimpleDateFormat("MMM d HH:mm", Locale.getDefault()).format(Date(seconds * 1000))
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unit = -1
+    do {
+        value /= 1024
+        unit++
+    } while (value >= 1024 && unit < units.lastIndex)
+    return "${if (value >= 10) value.toInt() else String.format(Locale.ROOT, "%.1f", value)} ${units[unit]}"
+}
 
 @Composable
 fun LibraryRoute(
@@ -94,6 +107,27 @@ fun LibraryScreen(
                 TABS.forEachIndexed { index, title ->
                     Tab(selected = tab == index, onClick = { tab = index }, text = { Text(title) })
                 }
+            }
+
+            state.stats?.let { stats ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${stats.files} FILES · ${formatBytes(stats.totalBytes)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "TRASH ${formatBytes(stats.trashBytes)} · VERSIONS ${formatBytes(stats.versionsBytes)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider()
             }
 
             state.error?.let { error ->

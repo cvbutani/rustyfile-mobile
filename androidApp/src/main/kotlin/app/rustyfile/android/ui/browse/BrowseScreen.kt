@@ -17,7 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +32,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rustyfile.android.util.copyToUploadCache
 import app.rustyfile.shared.data.UploadTask
+import app.rustyfile.shared.domain.FileKinds
 import app.rustyfile.shared.network.dto.FileEntryDto
 import app.rustyfile.shared.network.dto.SearchHitDto
 import app.rustyfile.shared.presentation.browse.Breadcrumb
@@ -102,6 +109,12 @@ fun BrowseRoute(
             onDismissNotice = viewModel::clearNotice,
             onDisconnect = onDisconnect,
             onOpenLibrary = onOpenLibrary,
+            onCreateDirectory = viewModel::createDirectory,
+            onRename = viewModel::rename,
+            onDelete = viewModel::delete,
+            onDownload = viewModel::download,
+            onDownloadArchive = viewModel::downloadArchive,
+            onExtract = viewModel::extractArchive,
             modifier = modifier,
         )
     }
@@ -123,8 +136,18 @@ fun BrowseScreen(
     onDismissNotice: () -> Unit,
     onDisconnect: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onCreateDirectory: (String) -> Unit,
+    onRename: (String, String) -> Unit,
+    onDelete: (String) -> Unit,
+    onDownload: (FileEntryDto) -> Unit,
+    onDownloadArchive: (FileEntryDto) -> Unit,
+    onExtract: (FileEntryDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showNewDirectory by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<FileEntryDto?>(null) }
+    var deleteTarget by remember { mutableStateOf<FileEntryDto?>(null) }
+
     Scaffold(modifier = modifier.fillMaxSize()) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(
@@ -134,6 +157,7 @@ fun BrowseScreen(
                 TextButton(onClick = onUp, enabled = state.path.isNotBlank()) { Text("UP") }
                 TextButton(onClick = onRefresh) { Text("REFRESH") }
                 TextButton(onClick = onPickUpload) { Text("UPLOAD") }
+                TextButton(onClick = { showNewDirectory = true }) { Text("NEW DIR") }
                 TextButton(onClick = onOpenLibrary) { Text("LIBRARY") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDisconnect) { Text("DISCONNECT") }
@@ -223,6 +247,11 @@ fun BrowseScreen(
                     results = state.searchResults.orEmpty(),
                     searching = state.searching,
                     onEntryClick = onEntryClick,
+                    onRename = { renameTarget = it },
+                    onDelete = { deleteTarget = it },
+                    onDownload = onDownload,
+                    onDownloadArchive = onDownloadArchive,
+                    onExtract = onExtract,
                 )
                 else -> Listing(
                     items = state.items,
@@ -230,10 +259,96 @@ fun BrowseScreen(
                     hasMore = state.nextCursor != null,
                     onLoadMore = onLoadMore,
                     onEntryClick = onEntryClick,
+                    onRename = { renameTarget = it },
+                    onDelete = { deleteTarget = it },
+                    onDownload = onDownload,
+                    onDownloadArchive = onDownloadArchive,
+                    onExtract = onExtract,
                 )
             }
         }
     }
+
+    if (showNewDirectory) {
+        NameDialog(
+            title = "New directory",
+            label = "Directory name",
+            initial = "",
+            confirmLabel = "CREATE",
+            onDismiss = { showNewDirectory = false },
+            onConfirm = { name ->
+                showNewDirectory = false
+                onCreateDirectory(name)
+            },
+        )
+    }
+
+    renameTarget?.let { target ->
+        NameDialog(
+            title = "Rename",
+            label = "New name",
+            initial = target.name,
+            confirmLabel = "RENAME",
+            onDismiss = { renameTarget = null },
+            onConfirm = { name ->
+                renameTarget = null
+                val parent = target.path.substringBeforeLast('/', "")
+                val destination = if (parent.isEmpty()) name else "$parent/$name"
+                if (destination != target.path) onRename(target.path, destination)
+            },
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Move to trash?") },
+            text = { Text("${target.path} can be restored from the Library's Trash tab.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTarget = null
+                    onDelete(target.path)
+                }) { Text("DELETE") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("CANCEL") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun NameDialog(
+    title: String,
+    label: String,
+    initial: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var value by remember(initial) { mutableStateOf(initial) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                label = { Text(label) },
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(value.trim()) },
+                enabled = value.isNotBlank(),
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("CANCEL") }
+        },
+    )
 }
 
 @Composable
@@ -263,6 +378,11 @@ private fun Listing(
     hasMore: Boolean,
     onLoadMore: () -> Unit,
     onEntryClick: (FileEntryDto) -> Unit,
+    onRename: (FileEntryDto) -> Unit,
+    onDelete: (FileEntryDto) -> Unit,
+    onDownload: (FileEntryDto) -> Unit,
+    onDownloadArchive: (FileEntryDto) -> Unit,
+    onExtract: (FileEntryDto) -> Unit,
 ) {
     if (items.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -279,6 +399,15 @@ private fun Listing(
                 size = entry.size,
                 subtitle = entry.mimeType,
                 onClick = { onEntryClick(entry) },
+                onRename = { onRename(entry) },
+                onDelete = { onDelete(entry) },
+                onDownload = { onDownload(entry) },
+                onDownloadZip = { onDownloadArchive(entry) },
+                onExtract = if (FileKinds.isExtractableArchive(entry)) {
+                    { onExtract(entry) }
+                } else {
+                    null
+                },
             )
         }
         if (hasMore) {
@@ -300,6 +429,11 @@ private fun SearchResults(
     results: List<SearchHitDto>,
     searching: Boolean,
     onEntryClick: (FileEntryDto) -> Unit,
+    onRename: (FileEntryDto) -> Unit,
+    onDelete: (FileEntryDto) -> Unit,
+    onDownload: (FileEntryDto) -> Unit,
+    onDownloadArchive: (FileEntryDto) -> Unit,
+    onExtract: (FileEntryDto) -> Unit,
 ) {
     if (searching && results.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -331,6 +465,15 @@ private fun SearchResults(
                 size = hit.size,
                 subtitle = hit.path,
                 onClick = { onEntryClick(entry) },
+                onRename = { onRename(entry) },
+                onDelete = { onDelete(entry) },
+                onDownload = { onDownload(entry) },
+                onDownloadZip = { onDownloadArchive(entry) },
+                onExtract = if (FileKinds.isExtractableArchive(entry)) {
+                    { onExtract(entry) }
+                } else {
+                    null
+                },
             )
         }
     }
@@ -343,12 +486,19 @@ private fun EntryRow(
     size: Long,
     subtitle: String?,
     onClick: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onDownload: () -> Unit,
+    onDownloadZip: () -> Unit,
+    onExtract: (() -> Unit)?,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -376,6 +526,37 @@ private fun EntryRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        Box {
+            TextButton(onClick = { menuOpen = true }) { Text("⋮") }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Rename") },
+                    onClick = { menuOpen = false; onRename() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete") },
+                    onClick = { menuOpen = false; onDelete() },
+                )
+                if (!isDir) {
+                    DropdownMenuItem(
+                        text = { Text("Download") },
+                        onClick = { menuOpen = false; onDownload() },
+                    )
+                }
+                if (isDir) {
+                    DropdownMenuItem(
+                        text = { Text("Download ZIP") },
+                        onClick = { menuOpen = false; onDownloadZip() },
+                    )
+                }
+                if (onExtract != null) {
+                    DropdownMenuItem(
+                        text = { Text("Extract here") },
+                        onClick = { menuOpen = false; onExtract() },
+                    )
+                }
+            }
         }
     }
     HorizontalDivider()

@@ -147,6 +147,42 @@ class BrowseStateHolder(
         searchQuery.value = query
     }
 
+    /** Creates a directory relative to the current path, then reloads. */
+    fun createDirectory(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val target = if (_state.value.path.isBlank()) trimmed else "${_state.value.path}/$trimmed"
+        mutate { repository.createDirectory(target) }
+    }
+
+    /** Renames [path] to a sibling name (or a full destination path). */
+    fun rename(path: String, destination: String) {
+        val trimmed = destination.trim()
+        if (trimmed.isEmpty()) return
+        mutate { repository.rename(path, trimmed) }
+    }
+
+    /** Moves [path] to the trash. */
+    fun delete(path: String) {
+        mutate { repository.delete(path) }
+    }
+
+    /** Extracts an archive on the server, then reloads the directory. */
+    fun extractArchive(path: String) {
+        mutate { repository.extractArchive(path) }
+    }
+
+    private fun mutate(block: suspend () -> AppResult<Unit>) {
+        scope.launch {
+            _state.update { it.copy(error = null) }
+            when (val result = block()) {
+                is AppResult.Failure ->
+                    _state.update { it.copy(error = result.error.message()) }
+                is AppResult.Success -> refresh()
+            }
+        }
+    }
+
     fun clearSearch() {
         searchQuery.value = ""
         _state.update {

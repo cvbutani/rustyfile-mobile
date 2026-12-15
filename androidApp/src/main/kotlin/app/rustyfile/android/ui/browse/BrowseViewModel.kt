@@ -70,6 +70,12 @@ class BrowseViewModel(
 
     fun clearSearch() = stateHolder.clearSearch()
 
+    fun createDirectory(name: String) = stateHolder.createDirectory(name)
+
+    fun rename(path: String, destination: String) = stateHolder.rename(path, destination)
+
+    fun delete(path: String) = stateHolder.delete(path)
+
     fun onEntryClick(entry: FileEntryDto) {
         when {
             entry.isDir -> stateHolder.open(entry.path)
@@ -166,6 +172,10 @@ class BrowseViewModel(
         }
     }
 
+    fun download(entry: FileEntryDto) {
+        download(entry.path)
+    }
+
     private fun download(path: String) {
         val name = path.substringAfterLast('/')
         val target = "$downloadDir/$name"
@@ -178,6 +188,23 @@ class BrowseViewModel(
                     _notice.value = "Download failed: ${result.error.message()}"
             }
         }
+    }
+
+    fun downloadArchive(entry: FileEntryDto) {
+        val target = "$downloadDir/${entry.name}.zip"
+        _notice.value = "Downloading ${entry.name}.zip…"
+
+        viewModelScope.launch {
+            when (val result = repository.downloadArchive(entry.path, target)) {
+                is AppResult.Success -> _notice.value = "Saved to $target"
+                is AppResult.Failure ->
+                    _notice.value = "Archive download failed: ${result.error.message()}"
+            }
+        }
+    }
+
+    fun extractArchive(entry: FileEntryDto) {
+        stateHolder.extractArchive(entry.path)
     }
 
     companion object {

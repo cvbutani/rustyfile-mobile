@@ -34,6 +34,9 @@ private fun entry(name: String, isDir: Boolean = false) = FileEntryDto(
 private class FakeFileRepository : FileRepository {
     val listings = mutableMapOf<String, DirListingDto>()
     var searchResults = SearchResultsDto()
+    val createdDirectories = mutableListOf<String>()
+    val renamedPaths = mutableListOf<Pair<String, String>>()
+    val deletedPaths = mutableListOf<String>()
 
     override suspend fun list(path: String, cursor: String?): AppResult<DirListingDto> =
         listings[path]?.let { AppResult.Success(it) }
@@ -58,6 +61,27 @@ private class FakeFileRepository : FileRepository {
         AppResult.Success(ByteArray(0))
 
     override suspend fun download(path: String, targetPath: String): AppResult<Unit> =
+        AppResult.Success(Unit)
+
+    override suspend fun createDirectory(path: String): AppResult<Unit> {
+        createdDirectories += path
+        return AppResult.Success(Unit)
+    }
+
+    override suspend fun rename(path: String, destination: String): AppResult<Unit> {
+        renamedPaths += path to destination
+        return AppResult.Success(Unit)
+    }
+
+    override suspend fun delete(path: String, permanent: Boolean): AppResult<Unit> {
+        deletedPaths += path
+        return AppResult.Success(Unit)
+    }
+
+    override suspend fun downloadArchive(path: String, targetPath: String): AppResult<Unit> =
+        AppResult.Success(Unit)
+
+    override suspend fun extractArchive(path: String): AppResult<Unit> =
         AppResult.Success(Unit)
 
     override suspend fun cachedListing(path: String): List<FileEntryDto> = emptyList()
@@ -176,6 +200,38 @@ class BrowseStateHolderTest {
         val error = holder.state.value.error
         assertNotNull(error)
         assertTrue(error.contains("Not found"))
+        holder.clear()
+    }
+
+    @Test
+    fun mutationsCallTheRepositoryAndReload() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeFileRepository().apply {
+            listings[""] = DirListingDto(path = "")
+            listings["photos"] = DirListingDto(path = "photos")
+        }
+        val holder = holder(repository, dispatcher)
+        advanceUntilIdle()
+
+        holder.createDirectory("newdir")
+        advanceUntilIdle()
+        assertEquals(listOf("newdir"), repository.createdDirectories)
+
+        // Creation is relative to the currently open directory.
+        holder.open("photos")
+        advanceUntilIdle()
+        holder.createDirectory("sub")
+        advanceUntilIdle()
+        assertEquals(listOf("newdir", "photos/sub"), repository.createdDirectories)
+
+        holder.rename("photos/a.txt", "photos/b.txt")
+        advanceUntilIdle()
+        assertEquals(listOf("photos/a.txt" to "photos/b.txt"), repository.renamedPaths)
+
+        holder.delete("photos/a.txt")
+        advanceUntilIdle()
+        assertEquals(listOf("photos/a.txt"), repository.deletedPaths)
+
         holder.clear()
     }
 }

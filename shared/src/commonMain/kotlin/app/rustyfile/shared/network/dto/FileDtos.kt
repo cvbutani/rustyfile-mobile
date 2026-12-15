@@ -124,3 +124,16 @@ data class RecentEntryDto(val path: String, val kind: String, val ts: Long)
 
 @Serializable
 data class RecentDto(val entries: List<RecentEntryDto> = emptyList())
+
+@Serializable
+data class SystemStatsDto(
+    val files: Long = 0,
+    val directories: Long = 0,
+    @SerialName("total_bytes") val totalBytes: Long = 0,
+    @SerialName("trash_entries") val trashEntries: Long = 0,
+    @SerialName("trash_bytes") val trashBytes: Long = 0,
+    @SerialName("version_entries") val versionEntries: Long = 0,
+    @SerialName("versions_bytes") val versionsBytes: Long = 0,
+    @SerialName("thumbnails_bytes") val thumbnailsBytes: Long = 0,
+    @SerialName("db_bytes") val dbBytes: Long = 0,
+)

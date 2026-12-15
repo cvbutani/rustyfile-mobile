@@ -10,6 +10,7 @@ import app.rustyfile.shared.network.dto.RecentDto
 import app.rustyfile.shared.network.dto.RestoreTrashDto
 import app.rustyfile.shared.network.dto.RestoreVersionDto
 import app.rustyfile.shared.network.dto.SearchResultsDto
+import app.rustyfile.shared.network.dto.SystemStatsDto
 import app.rustyfile.shared.network.dto.TrashListDto
 import app.rustyfile.shared.network.dto.VersionListDto
 import io.ktor.client.HttpClient
@@ -290,6 +291,66 @@ class ApiClient(
         AppResult.Failure(AppError.Network(e.message ?: "Network request failed"))
     }
 
+    /** Creates a directory (parents included) at [path]. */
+    suspend fun createDirectory(serverUrl: String, token: String, path: String): AppResult<Unit> =
+        send(HttpMethod.Post, url(serverUrl, "/api/fs/${encodePath(path)}"), token) {
+            contentType(ContentType.Application.Json)
+            setBody(CreateDirectoryBody(type = "directory"))
+        }.mapUnit()
+
+    /** Renames or moves [path] to [destination]. */
+    suspend fun rename(
+        serverUrl: String,
+        token: String,
+        path: String,
+        destination: String,
+    ): AppResult<Unit> =
+        send(HttpMethod.Patch, url(serverUrl, "/api/fs/${encodePath(path)}"), token) {
+            contentType(ContentType.Application.Json)
+            setBody(RenameBody(destination))
+        }.mapUnit()
+
+    /** Moves [path] to the trash, or deletes it permanently. */
+    suspend fun delete(
+        serverUrl: String,
+        token: String,
+        path: String,
+        permanent: Boolean = false,
+    ): AppResult<Unit> = send(
+        HttpMethod.Delete,
+        url(serverUrl, "/api/fs/${encodePath(path)}" + if (permanent) "?permanent=true" else ""),
+        token,
+    ).mapUnit()
+
+    /** Streams a ZIP of [path] (file or directory) to [targetPath]. */
+    suspend fun downloadArchive(
+        serverUrl: String,
+        token: String,
+        path: String,
+        targetPath: String,
+    ): AppResult<Unit> = streamToFile(
+        url(serverUrl, "/api/archive/download"),
+        token,
+        targetPath,
+    ) { parameter("path", path) }
+
+    /** Extracts an archive on the server (default destination: sibling directory). */
+    suspend fun extractArchive(
+        serverUrl: String,
+        token: String,
+        path: String,
+        destination: String? = null,
+    ): AppResult<Unit> = send(HttpMethod.Post, url(serverUrl, "/api/archive/extract"), token) {
+        contentType(ContentType.Application.Json)
+        setBody(ExtractBody(path, destination))
+    }.mapUnit()
+
+    /** Storage usage of the served root and internal directories. */
+    suspend fun systemStats(serverUrl: String, token: String): AppResult<SystemStatsDto> = getJson(
+        url(serverUrl, "/api/system/stats"),
+        token,
+    ) { json.decodeFromString<SystemStatsDto>(it) }
+
     /** Raw file bytes (used for image previews). */
     suspend fun readBytes(
         serverUrl: String,
@@ -397,9 +458,11 @@ class ApiClient(
         url: String,
         token: String,
         targetPath: String,
+        configure: HttpRequestBuilder.() -> Unit = {},
     ): AppResult<Unit> = try {
         val response = httpClient.get(url) {
             bearer(token)
+            configure()
         }
         if (!response.status.isSuccess()) {
             AppResult.Failure(response.toApiError())
@@ -542,6 +605,15 @@ private const val STREAM_BUFFER_BYTES = 64 * 1024
 
 @Serializable
 private data class ErrorBody(val error: String)
+
+@Serializable
+private data class CreateDirectoryBody(val type: String)
+
+@Serializable
+private data class RenameBody(val destination: String)
+
+@Serializable
+private data class ExtractBody(val path: String, val dest: String? = null)
 
 /** Result of [ApiClient.stat]: the server returns a listing for dirs and file info for files. */
 sealed interface StatResult {

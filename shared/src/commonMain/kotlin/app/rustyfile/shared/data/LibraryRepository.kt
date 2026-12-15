@@ -5,6 +5,7 @@ import app.rustyfile.shared.core.AppError
 import app.rustyfile.shared.core.AppResult
 import app.rustyfile.shared.network.ApiClient
 import app.rustyfile.shared.network.dto.RecentEntryDto
+import app.rustyfile.shared.network.dto.SystemStatsDto
 import app.rustyfile.shared.network.dto.TrashEntryDto
 import app.rustyfile.shared.network.dto.VersionDto
 
@@ -29,6 +30,8 @@ interface LibraryRepository {
     suspend fun restoreVersion(id: Long): AppResult<String>
 
     suspend fun downloadVersion(id: Long, targetPath: String): AppResult<Unit>
+
+    suspend fun systemStats(): AppResult<SystemStatsDto>
 }
 
 class RemoteLibraryRepository(
@@ -98,4 +101,7 @@ class RemoteLibraryRepository(
 
     override suspend fun downloadVersion(id: Long, targetPath: String): AppResult<Unit> =
         withConnection { url, token -> api.downloadVersion(url, token, id, targetPath) }
+
+    override suspend fun systemStats(): AppResult<SystemStatsDto> =
+        withConnection { url, token -> api.systemStats(url, token) }
 }
