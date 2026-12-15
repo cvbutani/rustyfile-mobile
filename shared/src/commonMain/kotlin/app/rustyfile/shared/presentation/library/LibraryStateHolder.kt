@@ -6,6 +6,7 @@ import app.rustyfile.shared.core.DispatcherProvider
 import app.rustyfile.shared.core.message
 import app.rustyfile.shared.data.LibraryRepository
 import app.rustyfile.shared.network.dto.RecentEntryDto
+import app.rustyfile.shared.network.dto.SystemStatsDto
 import app.rustyfile.shared.network.dto.TrashEntryDto
 import app.rustyfile.shared.network.dto.VersionDto
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ data class LibraryUiState(
     val trash: List<TrashEntryDto> = emptyList(),
     val versions: List<VersionDto> = emptyList(),
     val versionsPath: String? = null,
+    val stats: SystemStatsDto? = null,
     val loading: Boolean = false,
     val error: String? = null,
 )
@@ -47,6 +49,7 @@ class LibraryStateHolder(
             val favorites = repository.favorites().orFail() ?: return@launch
             val recent = repository.recent().orFail() ?: return@launch
             val trash = repository.trash().orFail() ?: return@launch
+            val stats = repository.systemStats().orFail() ?: return@launch
 
             _state.update {
                 it.copy(
@@ -54,6 +57,7 @@ class LibraryStateHolder(
                     favorites = favorites,
                     recent = recent,
                     trash = trash,
+                    stats = stats,
                 )
             }
         }

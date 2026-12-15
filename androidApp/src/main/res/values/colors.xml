@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#2F5DA8</color>
+    <!-- Foundry tokens (DESIGN.md §2) for the launcher and pre-Compose window. -->
+    <color name="ic_launcher_background">#B8431C</color>
+    <color name="foundry_ground">#EFEAE1</color>
 </resources>

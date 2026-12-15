@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Window theme shown before Compose draws; colors and typography come from RustyFileTheme. -->
-    <style name="Theme.RustyFile" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.RustyFile" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/foundry_ground</item>
+    </style>
 </resources>

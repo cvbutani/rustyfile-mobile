@@ -65,18 +65,30 @@ servers on `localhost`/the LAN work; production servers should use HTTPS.
 
 | Path | Purpose |
 | --- | --- |
-| `iosApp.xcodeproj/project.pbxproj` | Hand-written Xcode project (objectVersion 56, compatible with Xcode 14+). |
+| `iosApp.xcodeproj/project.pbxproj` | Hand-written Xcode project (objectVersion 56, compatible with Xcode 14+); includes the Foundry sources and bundled fonts. |
 | `iosApp.xcodeproj/xcshareddata/xcschemes/iosApp.xcscheme` | Shared scheme so `xcodebuild -scheme iosApp` works without opening Xcode first. |
 | `iosApp/Configuration/Config.xcconfig` | `TEAM_ID`, `BUNDLE_ID`, `APP_NAME`. |
-| `iosApp/iosApp/iOSApp.swift` | SwiftUI `@main` entry point. |
-| `iosApp/iosApp/BrowseViewModel.swift` | `ObservableObject` wrapper around the shared `BrowseStateHolder` (SKIE flow bridging). |
-| `iosApp/iosApp/ContentView.swift` | Placeholder SwiftUI Browse screen. |
-| `iosApp/iosApp/Info.plist` | Bundle metadata, orientations, local-networking ATS exception. |
-| `iosApp/iosApp/Assets.xcassets` | `AccentColor`; `AppIcon` slot is empty until artwork is added. |
+| `iosApp/iosApp/iOSApp.swift` | SwiftUI `@main` entry point; configures the large-title face and starts the view model. |
+| `iosApp/iosApp/BrowseViewModel.swift` | `ObservableObject` wrapper around the shared state holders/upload manager (SKIE flow bridging) plus UI-only state (tab, editor dirty/conflict, prompt validation, versions prefill). |
+| `iosApp/iosApp/Theme.swift` | Foundry semantic colour tokens, typography helpers (Barlow Condensed / DM Mono with system fallback), metrics, formatting and highlighting helpers. |
+| `iosApp/iosApp/FoundryComponents.swift` | Shared Foundry components: emblem, type tiles, ledger rows, Pour Line, upload ticker, stats/summary strips, banners, empty states, buttons, action rows, snackbar, dark media glass. |
+| `iosApp/iosApp/ContentView.swift` | Auth gate, Connect screen + token help sheet, and the authenticated `TabView` shell (Files / Library / Transfers) with root sheets and alerts. |
+| `iosApp/iosApp/FilesView.swift` | Files tab: toolbar, breadcrumbs, solid search, ticker, phone ledger and iPad two-pane ledger, search results, pagination, states, and the file action sheet/popover. |
+| `iosApp/iosApp/LibraryView.swift` | Library tab: segmented picker, stats strip, Favourites / Recent / Trash / Versions with restore, delete-forever and version-restore alerts. |
+| `iosApp/iosApp/TransfersView.swift` | Transfers tab: summary strip, Uploading / Needs attention / Finished sections, Pour Line rows, Retry/Remove/Dismiss, empty queue. |
+| `iosApp/iosApp/ViewerViews.swift` | Editor (DM Mono code surface + line-number gutter, conflict banner, discard guard, status strip), dark matte Image viewer, `AVPlayerViewController` Media player. |
+| `iosApp/iosApp/Fonts/` | Bundled Barlow Condensed (600/700) and DM Mono (400/500) OFL TTFs with licence files; registered via `UIAppFonts` in `Info.plist`. |
+| `iosApp/iosApp/Info.plist` | Bundle metadata, orientations, background modes (fetch/processing/audio), local-networking ATS exception, `UIAppFonts`. |
+| `iosApp/iosApp/Assets.xcassets` | Foundry semantic colour sets (Any/Dark), `AccentColor` (rust light/dark); `AppIcon` slot is still empty. |
+
+## Foundry UI shell (authored, not yet compiled on macOS)
+
+- iOS 16.0 minimum, `TARGETED_DEVICE_FAMILY = "1,2"`. System chrome only: `TabView` + `NavigationStack`s, `.tabViewStyle(.sidebarAdaptable)` (iOS 18+), `.tabBarMinimizeBehavior(.onScrollDown)` and `.glassEffect` for media overlay controls (iOS 26+). No custom bar backgrounds.
+- Content (ledger rows, type tiles, search field, editor, stats strip, Pour Line) stays solid Foundry. Touch targets are ≥ 44 pt; Reduce Motion, Reduce Transparency and Increase Contrast are honoured in Foundry-authored motion/materials.
+- First macOS pass (Xcode 27) must build, run on iPhone/iPad simulators in both orientations and Split View widths, and confirm the iOS 18/26-gated API names plus the editor gutter alignment and AVPlayerViewController behaviour.
 
 ## What is not here yet
 
-- App icon artwork (the `AppIcon` set has only the empty 1024×1024 slot).
-- Background modes / `URLSession` background delegate (`Phase 4`), `BGTaskScheduler` identifiers
-  (`Phase 3`), Keychain token implementation (`Phase 1`).
+- App icon artwork (the `AppIcon` set has only the empty 1024×1024 slot; layered Icon Composer treatment is a follow-up).
+- True background `URLSession` chunk uploader (uploads currently continue in-process / `BGProcessingTask`).
 - Unit/UI test targets; shared tests run from Gradle via `:shared:iosSimulatorArm64Test`.

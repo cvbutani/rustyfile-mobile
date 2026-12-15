@@ -53,6 +53,9 @@ private class FakeLibraryRepository : LibraryRepository {
     override suspend fun versions(path: String) = check(versionsList)
     override suspend fun restoreVersion(id: Long) = check("a.txt")
     override suspend fun downloadVersion(id: Long, targetPath: String) = check(Unit)
+    override suspend fun systemStats() = check(
+        app.rustyfile.shared.network.dto.SystemStatsDto(files = 1, totalBytes = 42),
+    )
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,6 +75,7 @@ class LibraryStateHolderTest {
         assertEquals(listOf("a.txt"), state.favorites)
         assertEquals(1, state.recent.size)
         assertEquals(1, state.trash.size)
+        assertEquals(42, state.stats?.totalBytes)
         assertNull(state.error)
         holder.clear()
     }

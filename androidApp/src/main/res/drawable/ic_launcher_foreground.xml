@@ -4,7 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Foundry emblem: clipped-square plate with a rivet dot (safe zone 66dp). -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M32,36h14l6,6h24a4,4 0,0 1,4 4v22a4,4 0,0 1,-4 4h-44a4,4 0,0 1,-4 -4v-28a4,4 0,0 1,4 -4z" />
+        android:fillColor="#F7F4EE"
+        android:pathData="M37,31H71V55.5L55.5,71H37Z" />
+    <path
+        android:fillColor="#B8431C"
+        android:pathData="M66,36m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0" />
 </vector>

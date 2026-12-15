@@ -32,6 +32,27 @@ interface FileRepository {
 
     suspend fun download(path: String, targetPath: String): AppResult<Unit>
 
+    /** Creates a directory (parents included). */
+    suspend fun createDirectory(path: String): AppResult<Unit>
+
+    /** Renames or moves a path. */
+    suspend fun rename(path: String, destination: String): AppResult<Unit>
+
+    /** Moves a path to the trash (or deletes permanently). */
+    suspend fun delete(path: String, permanent: Boolean = false): AppResult<Unit>
+
+    /** Streams a ZIP of a file or directory to [targetPath]. */
+    suspend fun downloadArchive(path: String, targetPath: String): AppResult<Unit>
+
+    /** Extracts an archive on the server next to the archive. */
+    suspend fun extractArchive(path: String): AppResult<Unit>
+
+    /** Short-lived signed URL for native media playback. */
+    suspend fun mediaUrl(path: String): AppResult<String>
+
+    /** Short-lived signed HLS playlist URL for adaptive video playback. */
+    suspend fun hlsUrl(path: String): AppResult<String>
+
     /** Offline fallback: entries for a directory from the local cache. */
     suspend fun cachedListing(path: String): List<FileEntryDto>
 }
@@ -94,6 +115,27 @@ class RemoteFileRepository(
 
     override suspend fun download(path: String, targetPath: String): AppResult<Unit> =
         withConnection { url, token -> api.downloadTo(url, token, path, targetPath) }
+
+    override suspend fun createDirectory(path: String): AppResult<Unit> =
+        withConnection { url, token -> api.createDirectory(url, token, path) }
+
+    override suspend fun rename(path: String, destination: String): AppResult<Unit> =
+        withConnection { url, token -> api.rename(url, token, path, destination) }
+
+    override suspend fun delete(path: String, permanent: Boolean): AppResult<Unit> =
+        withConnection { url, token -> api.delete(url, token, path, permanent) }
+
+    override suspend fun downloadArchive(path: String, targetPath: String): AppResult<Unit> =
+        withConnection { url, token -> api.downloadArchive(url, token, path, targetPath) }
+
+    override suspend fun extractArchive(path: String): AppResult<Unit> =
+        withConnection { url, token -> api.extractArchive(url, token, path) }
+
+    override suspend fun mediaUrl(path: String): AppResult<String> =
+        withConnection { url, token -> api.signedMediaUrl(url, token, path) }
+
+    override suspend fun hlsUrl(path: String): AppResult<String> =
+        withConnection { url, token -> api.signedHlsUrl(url, token, path) }
 
     override suspend fun cachedListing(path: String): List<FileEntryDto> = cache.children(path)
 }

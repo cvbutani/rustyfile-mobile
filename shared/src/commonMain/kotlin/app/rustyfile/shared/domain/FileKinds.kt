@@ -16,4 +16,10 @@ object FileKinds {
     fun isVideo(entry: FileEntryDto): Boolean = entry.mimeType?.startsWith("video/") == true
 
     fun isAudio(entry: FileEntryDto): Boolean = entry.mimeType?.startsWith("audio/") == true
+
+    /** ZIP / TAR.GZ archives the server can extract. */
+    fun isExtractableArchive(entry: FileEntryDto): Boolean {
+        val name = entry.name.lowercase()
+        return name.endsWith(".zip") || name.endsWith(".tar.gz") || name.endsWith(".tgz")
+    }
 }

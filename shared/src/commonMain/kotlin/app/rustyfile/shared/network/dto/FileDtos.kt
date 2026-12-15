@@ -124,3 +124,24 @@ data class RecentEntryDto(val path: String, val kind: String, val ts: Long)
 
 @Serializable
 data class RecentDto(val entries: List<RecentEntryDto> = emptyList())
+
+@Serializable
+data class SystemStatsDto(
+    val files: Long = 0,
+    val directories: Long = 0,
+    @SerialName("total_bytes") val totalBytes: Long = 0,
+    @SerialName("trash_entries") val trashEntries: Long = 0,
+    @SerialName("trash_bytes") val trashBytes: Long = 0,
+    @SerialName("version_entries") val versionEntries: Long = 0,
+    @SerialName("versions_bytes") val versionsBytes: Long = 0,
+    @SerialName("thumbnails_bytes") val thumbnailsBytes: Long = 0,
+    @SerialName("db_bytes") val dbBytes: Long = 0,
+)
+
+/** `GET /api/media/sign` response: a short-lived URL usable without auth headers. */
+@Serializable
+data class SignedMediaDto(
+    /** Server-relative URL including `exp` and `sig` query parameters. */
+    val url: String,
+    @SerialName("expires_at") val expiresAt: Long = 0,
+)

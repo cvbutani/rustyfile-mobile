@@ -3,43 +3,85 @@ package app.rustyfile.android.ui.browse
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.rustyfile.android.ui.components.ActionSheetAction
+import app.rustyfile.android.ui.components.Banner
+import app.rustyfile.android.ui.components.BannerKind
+import app.rustyfile.android.ui.components.FileTileKind
+import app.rustyfile.android.ui.components.FilesTopBar
+import app.rustyfile.android.ui.components.FoundryActionSheet
+import app.rustyfile.android.ui.components.FoundryButton
+import app.rustyfile.android.ui.components.FoundryConfirmDialog
+import app.rustyfile.android.ui.components.FoundryEmptyState
+import app.rustyfile.android.ui.components.FoundryFormDialog
+import app.rustyfile.android.ui.components.FoundryIconButton
+import app.rustyfile.android.ui.components.FoundryTextField
+import app.rustyfile.android.ui.components.LedgerGroupHeader
+import app.rustyfile.android.ui.components.LedgerRow
+import app.rustyfile.android.ui.components.LoadMoreFooter
+import app.rustyfile.android.ui.components.OverflowMenuItem
+import app.rustyfile.android.ui.components.PourLine
+import app.rustyfile.android.ui.components.PourSpinner
+import app.rustyfile.android.ui.components.PourState
+import app.rustyfile.android.ui.components.SectionLabel
+import app.rustyfile.android.ui.components.SkeletonLedger
+import app.rustyfile.android.ui.components.UploadTicker
+import app.rustyfile.android.ui.components.entryMeta
+import app.rustyfile.android.ui.components.highlightMatch
+import app.rustyfile.android.ui.components.parentDirectory
+import app.rustyfile.android.ui.components.searchMeta
+import app.rustyfile.android.ui.components.tileKindFor
+import app.rustyfile.android.ui.theme.FoundryIcons
+import app.rustyfile.android.ui.theme.FoundryTheme
+import app.rustyfile.android.ui.theme.fabCutShape
 import app.rustyfile.android.util.copyToUploadCache
+import app.rustyfile.shared.data.UploadState
 import app.rustyfile.shared.data.UploadTask
+import app.rustyfile.shared.domain.FileKinds
 import app.rustyfile.shared.network.dto.FileEntryDto
 import app.rustyfile.shared.network.dto.SearchHitDto
 import app.rustyfile.shared.presentation.browse.Breadcrumb
@@ -49,14 +91,16 @@ import kotlinx.coroutines.launch
 @Composable
 fun BrowseRoute(
     viewModel: BrowseViewModel,
+    isTablet: Boolean,
     onDisconnect: () -> Unit,
-    onOpenLibrary: () -> Unit,
+    onOpenTransfers: () -> Unit,
+    onOpenVersions: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val viewer by viewModel.viewer.collectAsStateWithLifecycle()
-    val notice by viewModel.notice.collectAsStateWithLifecycle()
     val uploads by viewModel.uploads.collectAsStateWithLifecycle()
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -68,8 +112,6 @@ fun BrowseRoute(
         }
     }
 
-    BackHandler(enabled = viewer != null) { viewModel.closeViewer() }
-
     // The shared holder is created before login; reload once the browse screen
     // becomes visible so the pre-login "not connected" state is replaced.
     LaunchedEffect(Unit) { viewModel.refresh() }
@@ -79,29 +121,50 @@ fun BrowseRoute(
             screen = screen,
             onContentChange = viewModel::updateEditorContent,
             onSave = viewModel::saveEditor,
+            onReload = viewModel::reloadEditor,
             onBack = viewModel::closeViewer,
             modifier = modifier,
         )
         is ViewerScreen.Image -> ImagePreviewScreen(
             screen = screen,
+            isFavourite = screen.path in favorites,
+            onToggleFavourite = { viewModel.toggleFavorite(screen.path) },
+            onDownload = { viewModel.downloadPath(screen.path) },
+            onRetry = viewModel::retryImage,
             onBack = viewModel::closeViewer,
             modifier = modifier,
         )
+        is ViewerScreen.Media -> MediaScreen(
+            screen = screen,
+            onDownload = { viewModel.downloadPath(screen.path) },
+            onRetry = viewModel::retryMedia,
+            onBack = viewModel::closeViewer,
+            modifier = modifier,
+            isTablet = isTablet,
+        )
         null -> BrowseScreen(
             state = state,
-            notice = notice,
             uploads = uploads,
+            favorites = favorites,
+            isTablet = isTablet,
             onPickUpload = { picker.launch(arrayOf("*/*")) },
             onEntryClick = viewModel::onEntryClick,
             onOpen = viewModel::open,
-            onUp = viewModel::up,
             onRefresh = viewModel::refresh,
             onLoadMore = viewModel::loadMore,
             onSearchQueryChange = viewModel::onSearchQueryChange,
             onClearSearch = viewModel::clearSearch,
-            onDismissNotice = viewModel::clearNotice,
+            onRetrySearch = viewModel::retrySearch,
+            onOpenTransfers = onOpenTransfers,
             onDisconnect = onDisconnect,
-            onOpenLibrary = onOpenLibrary,
+            onCreateDirectory = viewModel::createDirectory,
+            onRename = viewModel::rename,
+            onDelete = viewModel::delete,
+            onDownload = viewModel::download,
+            onDownloadArchive = viewModel::downloadArchive,
+            onExtract = viewModel::extractArchive,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onOpenVersions = onOpenVersions,
             modifier = modifier,
         )
     }
@@ -110,285 +173,884 @@ fun BrowseRoute(
 @Composable
 fun BrowseScreen(
     state: BrowseUiState,
-    notice: String?,
     uploads: List<UploadTask>,
+    favorites: List<String>,
+    isTablet: Boolean,
     onPickUpload: () -> Unit,
     onEntryClick: (FileEntryDto) -> Unit,
     onOpen: (String) -> Unit,
-    onUp: () -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
-    onDismissNotice: () -> Unit,
+    onRetrySearch: () -> Unit,
+    onOpenTransfers: () -> Unit,
     onDisconnect: () -> Unit,
-    onOpenLibrary: () -> Unit,
+    onCreateDirectory: (String) -> Unit,
+    onRename: (String, String) -> Unit,
+    onDelete: (String) -> Unit,
+    onDownload: (FileEntryDto) -> Unit,
+    onDownloadArchive: (FileEntryDto) -> Unit,
+    onExtract: (FileEntryDto) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onOpenVersions: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(modifier = modifier.fillMaxSize()) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onUp, enabled = state.path.isNotBlank()) { Text("UP") }
-                TextButton(onClick = onRefresh) { Text("REFRESH") }
-                TextButton(onClick = onPickUpload) { Text("UPLOAD") }
-                TextButton(onClick = onOpenLibrary) { Text("LIBRARY") }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDisconnect) { Text("DISCONNECT") }
-            }
+    val colors = FoundryTheme.colors
+    val horizontal = if (isTablet) 28.dp else 16.dp
+    val favouriteSet = remember(favorites) { favorites.toSet() }
 
-            Breadcrumbs(state.breadcrumbs, onOpen)
+    var overflowOpen by remember { mutableStateOf(false) }
+    var showNewFolder by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<FileEntryDto?>(null) }
+    var deleteTarget by remember { mutableStateOf<FileEntryDto?>(null) }
+    var sheetTarget by remember { mutableStateOf<FileEntryDto?>(null) }
+    var showDisconnectConfirm by remember { mutableStateOf(false) }
 
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = { Text("Search files…") },
-                singleLine = true,
-                trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        TextButton(onClick = onClearSearch) { Text("X") }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    val query = state.searchQuery.trim()
+    val inSearch = query.isNotEmpty()
+    val overlayOpen = overflowOpen || showNewFolder || renameTarget != null || deleteTarget != null ||
+        sheetTarget != null || showDisconnectConfirm
+
+    BackHandler(enabled = inSearch) { onClearSearch() }
+
+    // Ticker: only when there is active/failed work and the list or search has results.
+    val uploadingNow = uploads.filter { it.state == UploadState.UPLOADING || it.state == UploadState.QUEUED }
+    val failedNow = uploads.filter { it.state == UploadState.FAILED }
+    val tickerTask = uploadingNow.firstOrNull() ?: failedNow.firstOrNull()
+    val hasResults = if (inSearch) {
+        !state.searching && !state.searchResults.isNullOrEmpty()
+    } else {
+        state.items.isNotEmpty()
+    }
+    val showTicker = tickerTask != null && hasResults && !state.loading && state.error == null
+    val showFab = !state.loading &&
+        state.error == null &&
+        !inSearch &&
+        state.items.isNotEmpty() &&
+        state.nextCursor == null &&
+        !overlayOpen
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.ground),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            FilesTopBar(
+                title = "Files",
+                isTablet = isTablet,
+                onNewFolder = { showNewFolder = true },
+                overflowExpanded = overflowOpen,
+                onOverflowClick = { overflowOpen = true },
+                onOverflowDismiss = { overflowOpen = false },
+                overflowItems = listOf(
+                    OverflowMenuItem(
+                        label = "Refresh folder",
+                        icon = FoundryIcons.Refresh,
+                        onClick = onRefresh,
+                    ),
+                    OverflowMenuItem(
+                        label = "Disconnect server",
+                        icon = FoundryIcons.LinkOff,
+                        danger = true,
+                        dividerBefore = true,
+                        onClick = { showDisconnectConfirm = true },
+                    ),
+                ),
             )
 
-            if (notice != null) {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = notice,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
+            // Breadcrumb rail
+            Breadcrumbs(
+                crumbs = state.breadcrumbs,
+                currentPath = state.path,
+                onOpen = onOpen,
+                modifier = Modifier.padding(horizontal = if (isTablet) 22.dp else 10.dp),
+            )
+
+            // Search field
+            FoundryTextField(
+                value = state.searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = "Search files and folders",
+                leadingIcon = FoundryIcons.Search,
+                height = 48.dp,
+                radius = 10.dp,
+                textStyle = FoundryTheme.type.body.copy(fontSize = 15.sp, color = colors.ink),
+                contentDescription = "Search files and folders",
+                imeAction = ImeAction.Search,
+                trailing = if (state.searchQuery.isNotEmpty()) {
+                    {
+                        FoundryIconButton(
+                            icon = FoundryIcons.Close,
+                            contentDescription = "Clear search",
+                            onClick = onClearSearch,
+                            tint = colors.inkSecondary,
+                            size = 48.dp,
+                            iconSize = 19.dp,
                         )
-                        TextButton(onClick = onDismissNotice) { Text("OK") }
                     }
-                }
+                } else {
+                    null
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontal, vertical = 2.dp),
+            )
+
+            // Ticker slot
+            if (showTicker && tickerTask != null) {
+                UploadTicker(
+                    filename = tickerTask.filename,
+                    progress = tickerTask.progress,
+                    state = if (tickerTask.state == UploadState.FAILED) PourState.Failed else PourState.Uploading,
+                    onClick = onOpenTransfers,
+                    modifier = Modifier.padding(horizontal = if (isTablet) 12.dp else 0.dp),
+                )
             }
 
-            if (uploads.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    uploads.take(3).forEach { task ->
-                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = task.filename,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+            // Body
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                if (inSearch) {
+                    SearchBody(
+                        state = state,
+                        query = query,
+                        isTablet = isTablet,
+                        favourites = favouriteSet,
+                        onEntryClick = onEntryClick,
+                        onRetrySearch = onRetrySearch,
+                        onClearSearch = onClearSearch,
+                        onOpenSheet = { sheetTarget = it },
+                    )
+                } else {
+                    BrowseBody(
+                        state = state,
+                        isTablet = isTablet,
+                        favourites = favouriteSet,
+                        onEntryClick = onEntryClick,
+                        onLoadMore = onLoadMore,
+                        onRefresh = onRefresh,
+                        onPickUpload = onPickUpload,
+                        onOpenSheet = { sheetTarget = it },
+                    )
+                }
+            }
+        }
+
+        if (showFab) {
+            UploadFab(
+                onClick = onPickUpload,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 18.dp),
+            )
+        }
+    }
+
+    // Overflow's Disconnect confirm
+    if (showDisconnectConfirm) {
+        FoundryConfirmDialog(
+            title = "Disconnect server?",
+            body = "The stored token will be removed from this device. Your files on the server are not changed.",
+            confirmLabel = "Disconnect",
+            danger = true,
+            onConfirm = {
+                showDisconnectConfirm = false
+                onDisconnect()
+            },
+            onDismiss = { showDisconnectConfirm = false },
+        )
+    }
+
+    // New folder dialog
+    if (showNewFolder) {
+        val location = if (state.path.isBlank()) "Root" else "/${state.path.trimStart('/')}"
+        FoundryFormDialog(
+            title = "New folder",
+            description = "Creates a folder inside $location.",
+            initialValue = "",
+            placeholder = "Folder name",
+            confirmLabel = "Create folder",
+            onDismiss = { showNewFolder = false },
+            onConfirm = { name ->
+                showNewFolder = false
+                onCreateDirectory(name)
+            },
+            validate = { trimmed ->
+                when {
+                    trimmed.isEmpty() -> null
+                    trimmed.contains('/') -> "Folder names can't contain /."
+                    state.items.any { it.name.equals(trimmed, ignoreCase = true) } ->
+                        "\"$trimmed\" already exists in this folder."
+                    else -> null
+                }
+            },
+        )
+    }
+
+    // Rename dialog
+    renameTarget?.let { target ->
+        FoundryFormDialog(
+            title = "Rename",
+            description = "Currently at /${target.path.trimStart('/')}.",
+            initialValue = target.name,
+            placeholder = "New name",
+            confirmLabel = "Rename",
+            onDismiss = { renameTarget = null },
+            onConfirm = { name ->
+                renameTarget = null
+                val parent = parentDirectory(target.path)
+                val destination = if (parent.isEmpty()) name else "$parent/$name"
+                if (destination != target.path) onRename(target.path, destination)
+            },
+            validate = { trimmed ->
+                when {
+                    trimmed.isEmpty() -> null
+                    trimmed.contains('/') -> "Names can't contain /."
+                    state.items.any { it.path != target.path && it.name.equals(trimmed, ignoreCase = true) } ->
+                        "\"$trimmed\" already exists in this folder."
+                    else -> null
+                }
+            },
+        )
+    }
+
+    // Move to trash confirm
+    deleteTarget?.let { target ->
+        FoundryConfirmDialog(
+            title = "Move to trash?",
+            body = "/${target.path.trimStart('/')} can be restored from Library → Trash.",
+            confirmLabel = "Move to trash",
+            danger = true,
+            onConfirm = {
+                deleteTarget = null
+                onDelete(target.path)
+            },
+            onDismiss = { deleteTarget = null },
+        )
+    }
+
+    // Capability-driven action sheet
+    sheetTarget?.let { entry ->
+        val isFav = entry.path in favouriteSet
+        val actions = buildActionSheetActions(
+            entry = entry,
+            isFavourite = isFav,
+            onOpen = { onEntryClick(entry) },
+            onDownload = { onDownload(entry) },
+            onDownloadArchive = { onDownloadArchive(entry) },
+            onExtract = { onExtract(entry) },
+            onRename = { renameTarget = entry },
+            onToggleFavourite = { onToggleFavorite(entry.path) },
+            onOpenVersions = { onOpenVersions(entry.path) },
+            onMoveToTrash = { deleteTarget = entry },
+        )
+        FoundryActionSheet(
+            entry = entry,
+            isFavourite = isFav,
+            actions = actions,
+            isTablet = isTablet,
+            onDismiss = { sheetTarget = null },
+        )
+    }
+}
+
+private fun buildActionSheetActions(
+    entry: FileEntryDto,
+    isFavourite: Boolean,
+    onOpen: () -> Unit,
+    onDownload: () -> Unit,
+    onDownloadArchive: () -> Unit,
+    onExtract: () -> Unit,
+    onRename: () -> Unit,
+    onToggleFavourite: () -> Unit,
+    onOpenVersions: () -> Unit,
+    onMoveToTrash: () -> Unit,
+): List<ActionSheetAction> {
+    val actions = mutableListOf<ActionSheetAction>()
+    // 1. Primary open / play — capability-driven
+    when {
+        entry.isDir -> actions += ActionSheetAction(
+            label = "Open folder",
+            icon = FoundryIcons.FolderOpen,
+            primary = true,
+            onClick = onOpen,
+        )
+        FileKinds.isText(entry) -> actions += ActionSheetAction(
+            label = "Open in editor",
+            icon = FoundryIcons.Description,
+            sublabel = "Edit text and save with conflict check",
+            primary = true,
+            onClick = onOpen,
+        )
+        FileKinds.isImage(entry) -> actions += ActionSheetAction(
+            label = "Preview image",
+            icon = FoundryIcons.Image,
+            sublabel = "Open full-screen viewer",
+            primary = true,
+            onClick = onOpen,
+        )
+        FileKinds.isVideo(entry) -> actions += ActionSheetAction(
+            label = "Play video",
+            icon = FoundryIcons.Movie,
+            sublabel = "Signed HLS stream in the native player",
+            primary = true,
+            onClick = onOpen,
+        )
+        FileKinds.isAudio(entry) -> actions += ActionSheetAction(
+            label = "Play audio",
+            icon = FoundryIcons.MusicNote,
+            sublabel = "Signed media URL in the native player",
+            primary = true,
+            onClick = onOpen,
+        )
+    }
+    // 2. Transfer / archive
+    if (entry.isDir) {
+        actions += ActionSheetAction(
+            label = "Download ZIP",
+            icon = FoundryIcons.FolderZip,
+            sublabel = "Stream this folder as a ZIP archive",
+            onClick = onDownloadArchive,
+        )
+    } else {
+        actions += ActionSheetAction(
+            label = "Download",
+            icon = FoundryIcons.Download,
+            sublabel = "Save a copy to this device",
+            onClick = onDownload,
+        )
+        if (FileKinds.isExtractableArchive(entry)) {
+            actions += ActionSheetAction(
+                label = "Extract here",
+                icon = FoundryIcons.Unarchive,
+                sublabel = "Unpack next to this archive on the server",
+                onClick = onExtract,
+            )
+        }
+    }
+    // 3. Organize
+    actions += ActionSheetAction(
+        label = "Rename",
+        icon = FoundryIcons.Edit,
+        sublabel = if (entry.isDir) "Rename this folder and its contents" else "Change this file name",
+        onClick = onRename,
+    )
+    // 4. Library
+    actions += ActionSheetAction(
+        label = if (isFavourite) "Remove from favourites" else "Add to favourites",
+        icon = if (isFavourite) FoundryIcons.StarFill else FoundryIcons.Star,
+        sublabel = if (isFavourite) "Remove from Library → Favourites" else "Pin to Library → Favourites",
+        onClick = onToggleFavourite,
+    )
+    if (!entry.isDir) {
+        actions += ActionSheetAction(
+            label = "Version history",
+            icon = FoundryIcons.History,
+            sublabel = "View and restore earlier copies",
+            onClick = onOpenVersions,
+        )
+    }
+    // 5. Destructive
+    actions += ActionSheetAction(
+        label = "Move to Trash",
+        icon = FoundryIcons.Delete,
+        sublabel = "Restorable from Library → Trash",
+        destructive = true,
+        dividerBefore = true,
+        onClick = onMoveToTrash,
+    )
+    return actions
+}
+
+@Composable
+private fun Breadcrumbs(
+    crumbs: List<Breadcrumb>,
+    currentPath: String,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = FoundryTheme.colors
+    val type = FoundryTheme.type
+    val scroll = rememberScrollState()
+    LaunchedEffect(currentPath) { scroll.animateScrollTo(scroll.maxValue) }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(scroll),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        crumbs.forEachIndexed { index, crumb ->
+            val isCurrent = index == crumbs.lastIndex
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !isCurrent, role = Role.Button) { onOpen(crumb.path) }
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = crumb.name.uppercase(),
+                    style = type.monoLabel.copy(
+                        color = if (isCurrent) colors.accent else colors.inkSecondary,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.9.sp,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            if (!isCurrent) {
+                Text(
+                    text = "/",
+                    style = type.monoMeta.copy(color = colors.inkTertiary),
+                    modifier = Modifier.padding(horizontal = 1.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UploadFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = FoundryTheme.colors
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val shape = remember(density) {
+        with(density) { fabCutShape(radiusPx = 15.dp.toPx(), cutPx = 13.dp.toPx()) }
+    }
+    Row(
+        modifier = modifier
+            .height(56.dp)
+            .shadow(elevation = 12.dp, shape = shape, clip = false)
+            .clip(shape)
+            .background(colors.accent, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 16.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = FoundryIcons.Upload,
+            contentDescription = null,
+            tint = colors.onAccent,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text = "Upload",
+            style = FoundryTheme.type.button.copy(color = colors.onAccent),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun BrowseBody(
+    state: BrowseUiState,
+    isTablet: Boolean,
+    favourites: Set<String>,
+    onEntryClick: (FileEntryDto) -> Unit,
+    onLoadMore: () -> Unit,
+    onRefresh: () -> Unit,
+    onPickUpload: () -> Unit,
+    onOpenSheet: (FileEntryDto) -> Unit,
+) {
+    val colors = FoundryTheme.colors
+    val horizontal = if (isTablet) 28.dp else 16.dp
+    val rowMinHeight = if (isTablet) 72.dp else 68.dp
+
+    when {
+        state.loading -> {
+            SkeletonLedger(
+                rows = if (isTablet) 8 else 6,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        state.error != null && state.items.isEmpty() -> {
+            val error = state.error
+            FoundryEmptyState(
+                icon = FoundryIcons.Error,
+                title = "Couldn't load this folder",
+                body = "$error Check your connection or server, then try again.",
+                actionLabel = "Try again",
+                onAction = onRefresh,
+                iconTint = colors.danger,
+                iconBackground = colors.danger.copy(alpha = if (colors.isDark) 0.15f else 0.10f),
+                modifier = Modifier.padding(top = 24.dp),
+            )
+        }
+        state.items.isEmpty() -> {
+            FoundryEmptyState(
+                icon = FoundryIcons.FolderOpen,
+                title = "This folder is empty",
+                body = "Upload a file here and it will show up in this list. Subfolders appear after they are created on the server.",
+                actionLabel = "Upload a file",
+                onAction = onPickUpload,
+                modifier = Modifier.padding(top = 24.dp),
+            )
+        }
+        else -> {
+            val dirs = state.items.filter { it.isDir }
+            val files = state.items.filter { !it.isDir }
+            val hasMore = state.nextCursor != null
+
+            val offlineError = state.error
+            Column(Modifier.fillMaxSize()) {
+                if (offlineError != null) {
+                    val detail = offlineError.removeSuffix(" (showing cached files)")
+                    Banner(
+                        kind = BannerKind.Warning,
+                        title = "Offline — showing cached files",
+                        body = "This is the cached listing from this device.",
+                        detail = detail,
+                        actionLabel = "Retry",
+                        onAction = onRefresh,
+                        modifier = Modifier.padding(horizontal = horizontal, vertical = 6.dp),
+                    )
+                }
+                if (isTablet) {
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        if (dirs.isEmpty()) {
+                            FilesPane(
+                                files = files,
+                                state = state,
+                                favourites = favourites,
+                                rowMinHeight = rowMinHeight,
+                                horizontal = 0.dp,
+                                hasMore = false,
+                                onEntryClick = onEntryClick,
+                                onLoadMore = onLoadMore,
+                                onOpenSheet = onOpenSheet,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp),
+                                horizontalArrangement = Arrangement.spacedBy(26.dp),
+                            ) {
+                                LazyColumn(Modifier.weight(1f)) {
+                                    item {
+                                        LedgerGroupHeader(
+                                            label = "FOLDERS · ${dirs.size}",
+                                            trailing = "TAP TO OPEN",
+                                            modifier = Modifier.padding(horizontal = 0.dp, vertical = 0.dp),
+                                        )
+                                    }
+                                    items(dirs, key = { it.path }) { entry ->
+                                        BrowseRow(
+                                            entry = entry,
+                                            isFavourite = entry.path in favourites,
+                                            rowMinHeight = rowMinHeight,
+                                            onClick = { onEntryClick(entry) },
+                                            onMenuClick = { onOpenSheet(entry) },
+                                        )
+                                    }
+                                }
+                                FilesPane(
+                                    files = files,
+                                    state = state,
+                                    favourites = favourites,
+                                    rowMinHeight = rowMinHeight,
+                                    horizontal = 0.dp,
+                                    hasMore = false,
+                                    onEntryClick = onEntryClick,
+                                    onLoadMore = onLoadMore,
+                                    onOpenSheet = onOpenSheet,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Text(
-                                    text = "${(task.progress * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelSmall,
+                            }
+                        }
+                    }
+                    if (hasMore) {
+                        LoadMoreFooter(
+                            loading = state.loadingMore,
+                            onClick = onLoadMore,
+                            modifier = Modifier.padding(horizontal = 28.dp),
+                        )
+                    }
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        if (dirs.isNotEmpty()) {
+                            item(key = "hdr-folders") {
+                                LedgerGroupHeader(
+                                    label = "FOLDERS · ${dirs.size}",
+                                    trailing = "TAP TO OPEN",
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { task.progress },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            task.error?.let { error ->
-                                Text(
-                                    text = error,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            items(dirs, key = { it.path }) { entry ->
+                                BrowseRow(
+                                    entry = entry,
+                                    isFavourite = entry.path in favourites,
+                                    rowMinHeight = rowMinHeight,
+                                    onClick = { onEntryClick(entry) },
+                                    onMenuClick = { onOpenSheet(entry) },
+                                )
+                            }
+                        }
+                        if (files.isNotEmpty()) {
+                            item(key = "hdr-files") {
+                                LedgerGroupHeader(
+                                    label = "FILES · ${files.size}",
+                                    trailing = "NAME · SIZE",
+                                )
+                            }
+                            items(files, key = { it.path }) { entry ->
+                                BrowseRow(
+                                    entry = entry,
+                                    isFavourite = entry.path in favourites,
+                                    rowMinHeight = rowMinHeight,
+                                    onClick = { onEntryClick(entry) },
+                                    onMenuClick = { onOpenSheet(entry) },
+                                )
+                            }
+                        }
+                        if (hasMore) {
+                            item(key = "load-more") {
+                                LoadMoreFooter(
+                                    loading = state.loadingMore,
+                                    onClick = onLoadMore,
                                 )
                             }
                         }
                     }
                 }
             }
-
-            state.error?.let { error ->
-                Text(
-                    text = error,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-
-            when {
-                state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                state.isSearching -> SearchResults(
-                    results = state.searchResults.orEmpty(),
-                    searching = state.searching,
-                    onEntryClick = onEntryClick,
-                )
-                else -> Listing(
-                    items = state.items,
-                    loadingMore = state.loadingMore,
-                    hasMore = state.nextCursor != null,
-                    onLoadMore = onLoadMore,
-                    onEntryClick = onEntryClick,
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun Breadcrumbs(crumbs: List<Breadcrumb>, onOpen: (String) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        crumbs.forEachIndexed { index, crumb ->
-            TextButton(onClick = { onOpen(crumb.path) }) {
-                Text(crumb.name.uppercase(), maxLines = 1)
-            }
-            if (index != crumbs.lastIndex) {
-                Text("/", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Listing(
-    items: List<FileEntryDto>,
-    loadingMore: Boolean,
+private fun FilesPane(
+    files: List<FileEntryDto>,
+    state: BrowseUiState,
+    favourites: Set<String>,
+    rowMinHeight: androidx.compose.ui.unit.Dp,
+    horizontal: androidx.compose.ui.unit.Dp,
     hasMore: Boolean,
+    onEntryClick: (FileEntryDto) -> Unit,
     onLoadMore: () -> Unit,
-    onEntryClick: (FileEntryDto) -> Unit,
+    onOpenSheet: (FileEntryDto) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    if (items.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("[ EMPTY DIRECTORY ]", style = MaterialTheme.typography.bodyMedium)
-        }
-        return
-    }
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(items, key = { it.path }) { entry ->
-            EntryRow(
-                name = entry.name,
-                isDir = entry.isDir,
-                size = entry.size,
-                subtitle = entry.mimeType,
-                onClick = { onEntryClick(entry) },
+    LazyColumn(modifier) {
+        item(key = "hdr-files") {
+            LedgerGroupHeader(
+                label = "FILES · ${files.size}",
+                trailing = "NAME · SIZE",
+                modifier = Modifier.padding(horizontal = horizontal, vertical = 0.dp),
             )
         }
-        if (hasMore) {
-            item {
-                TextButton(
-                    onClick = onLoadMore,
-                    enabled = !loadingMore,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(if (loadingMore) "LOADING…" else "LOAD MORE")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchResults(
-    results: List<SearchHitDto>,
-    searching: Boolean,
-    onEntryClick: (FileEntryDto) -> Unit,
-) {
-    if (searching && results.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        return
-    }
-    if (results.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("[ NO RESULTS ]", style = MaterialTheme.typography.bodyMedium)
-        }
-        return
-    }
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(results, key = { it.path }) { hit ->
-            val entry = FileEntryDto(
-                name = hit.name,
-                path = hit.path,
-                isDir = hit.isDir,
-                size = hit.size,
-                modified = hit.modified,
-                mimeType = hit.mimeType,
-                extension = hit.extension,
-            )
-            EntryRow(
-                name = hit.name,
-                isDir = hit.isDir,
-                size = hit.size,
-                subtitle = hit.path,
+        items(files, key = { it.path }) { entry ->
+            BrowseRow(
+                entry = entry,
+                isFavourite = entry.path in favourites,
+                rowMinHeight = rowMinHeight,
                 onClick = { onEntryClick(entry) },
+                onMenuClick = { onOpenSheet(entry) },
             )
         }
     }
 }
 
 @Composable
-private fun EntryRow(
-    name: String,
-    isDir: Boolean,
-    size: Long,
-    subtitle: String?,
+private fun BrowseRow(
+    entry: FileEntryDto,
+    isFavourite: Boolean,
+    rowMinHeight: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
+    onMenuClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = if (isDir) "DIR" else "FILE",
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(48.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!subtitle.isNullOrBlank()) {
+    LedgerRow(
+        kind = tileKindFor(entry),
+        title = entry.name,
+        meta = entryMeta(entry),
+        isFavourite = isFavourite,
+        showChevron = entry.isDir,
+        onClick = onClick,
+        onMenuClick = onMenuClick,
+        menuDescription = "Actions for ${entry.name}",
+        minHeight = rowMinHeight,
+    )
+}
+
+@Composable
+private fun SearchBody(
+    state: BrowseUiState,
+    query: String,
+    isTablet: Boolean,
+    favourites: Set<String>,
+    onEntryClick: (FileEntryDto) -> Unit,
+    onRetrySearch: () -> Unit,
+    onClearSearch: () -> Unit,
+    onOpenSheet: (FileEntryDto) -> Unit,
+) {
+    val colors = FoundryTheme.colors
+    val type = FoundryTheme.type
+    val horizontal = if (isTablet) 28.dp else 16.dp
+    val rowMinHeight = if (isTablet) 72.dp else 68.dp
+    val results = state.searchResults.orEmpty()
+
+    val searchingState = state.searching || (state.searchResults == null && state.error == null)
+
+    if (searchingState) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontal, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PourSpinner(size = 14.dp, strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "Searching for “$query”…",
+                    style = type.monoMeta.copy(color = colors.inkSecondary),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            SkeletonLedger(rows = 4, compact = true)
         }
-        if (!isDir) {
-            Text(
-                text = formatBytes(size),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        return
+    }
+
+    val searchError = state.error
+    if (searchError != null && state.searchResults == null) {
+        FoundryEmptyState(
+            icon = FoundryIcons.Error,
+            title = "Couldn't search right now",
+            body = searchError,
+            actionLabel = "Try again",
+            onAction = onRetrySearch,
+            secondaryActionLabel = "Clear search",
+            onSecondaryAction = onClearSearch,
+            iconTint = colors.danger,
+            iconBackground = colors.danger.copy(alpha = if (colors.isDark) 0.15f else 0.10f),
+            modifier = Modifier.padding(top = 24.dp),
+        )
+        return
+    }
+
+    if (results.isEmpty()) {
+        FoundryEmptyState(
+            icon = FoundryIcons.Search,
+            title = "No matches for “$query”",
+            body = "Try a different name, or clear the search to browse this folder.",
+            actionLabel = "Clear search",
+            onAction = onClearSearch,
+            modifier = Modifier.padding(top = 24.dp),
+        )
+        return
+    }
+
+    val header: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = horizontal, end = horizontal, top = 12.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionLabel(
+                text = "RESULTS · ${if (state.searchTotal > 0) state.searchTotal else results.size}",
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            SectionLabel(
+                text = "FOR “${query.uppercase()}”",
+                color = colors.inkTertiary,
             )
         }
     }
-    HorizontalDivider()
+
+    val errorBanner: @Composable () -> Unit = {
+        if (searchError != null) {
+            Banner(
+                kind = BannerKind.Error,
+                title = "Search failed",
+                body = searchError,
+                actionLabel = "Try again",
+                onAction = onRetrySearch,
+                modifier = Modifier.padding(horizontal = horizontal, vertical = 6.dp),
+            )
+        }
+    }
+
+    if (isTablet) {
+        Column(Modifier.fillMaxSize()) {
+            header()
+            errorBanner()
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(26.dp),
+                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 2.dp),
+            ) {
+                gridItems(results, key = { it.path }) { hit ->
+                    SearchResultRow(
+                        hit = hit,
+                        query = query,
+                        favourites = favourites,
+                        rowMinHeight = rowMinHeight,
+                        onEntryClick = onEntryClick,
+                        onOpenSheet = onOpenSheet,
+                    )
+                }
+            }
+        }
+    } else {
+        LazyColumn(Modifier.fillMaxSize()) {
+            item(key = "results-header") { header() }
+            if (searchError != null) {
+                item(key = "results-error") { errorBanner() }
+            }
+            items(results, key = { it.path }) { hit ->
+                SearchResultRow(
+                    hit = hit,
+                    query = query,
+                    favourites = favourites,
+                    rowMinHeight = rowMinHeight,
+                    onEntryClick = onEntryClick,
+                    onOpenSheet = onOpenSheet,
+                )
+            }
+        }
+    }
 }
 
-private fun formatBytes(bytes: Long): String {
-    if (bytes < 1024) return "$bytes B"
-    val units = listOf("KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var unit = -1
-    do {
-        value /= 1024
-        unit++
-    } while (value >= 1024 && unit < units.lastIndex)
-    return "${if (value >= 10) value.toInt() else String.format("%.1f", value)} ${units[unit]}"
+@Composable
+private fun SearchResultRow(
+    hit: SearchHitDto,
+    query: String,
+    favourites: Set<String>,
+    rowMinHeight: androidx.compose.ui.unit.Dp,
+    onEntryClick: (FileEntryDto) -> Unit,
+    onOpenSheet: (FileEntryDto) -> Unit,
+) {
+    val entry = hit.toEntry()
+    LedgerRow(
+        kind = tileKindFor(entry),
+        title = hit.name,
+        titleAnnotated = highlightMatch(hit.name, query),
+        meta = searchMeta(entry),
+        metaAnnotated = highlightMatch(searchMeta(entry), query),
+        isFavourite = entry.path in favourites,
+        showChevron = entry.isDir,
+        onClick = { onEntryClick(entry) },
+        onMenuClick = { onOpenSheet(entry) },
+        menuDescription = "Actions for ${hit.name}",
+        minHeight = rowMinHeight,
+    )
 }
+
+private fun SearchHitDto.toEntry(): FileEntryDto = FileEntryDto(
+    name = name,
+    path = path,
+    isDir = isDir,
+    size = size,
+    modified = modified,
+    mimeType = mimeType,
+    extension = extension,
+)

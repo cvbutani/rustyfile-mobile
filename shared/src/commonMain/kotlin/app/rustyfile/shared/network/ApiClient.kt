@@ -10,6 +10,8 @@ import app.rustyfile.shared.network.dto.RecentDto
 import app.rustyfile.shared.network.dto.RestoreTrashDto
 import app.rustyfile.shared.network.dto.RestoreVersionDto
 import app.rustyfile.shared.network.dto.SearchResultsDto
+import app.rustyfile.shared.network.dto.SignedMediaDto
+import app.rustyfile.shared.network.dto.SystemStatsDto
 import app.rustyfile.shared.network.dto.TrashListDto
 import app.rustyfile.shared.network.dto.VersionListDto
 import io.ktor.client.HttpClient
@@ -290,6 +292,105 @@ class ApiClient(
         AppResult.Failure(AppError.Network(e.message ?: "Network request failed"))
     }
 
+    /** Creates a directory (parents included) at [path]. */
+    suspend fun createDirectory(serverUrl: String, token: String, path: String): AppResult<Unit> =
+        send(HttpMethod.Post, url(serverUrl, "/api/fs/${encodePath(path)}"), token) {
+            contentType(ContentType.Application.Json)
+            setBody(CreateDirectoryBody(type = "directory"))
+        }.mapUnit()
+
+    /** Renames or moves [path] to [destination]. */
+    suspend fun rename(
+        serverUrl: String,
+        token: String,
+        path: String,
+        destination: String,
+    ): AppResult<Unit> =
+        send(HttpMethod.Patch, url(serverUrl, "/api/fs/${encodePath(path)}"), token) {
+            contentType(ContentType.Application.Json)
+            setBody(RenameBody(destination))
+        }.mapUnit()
+
+    /** Moves [path] to the trash, or deletes it permanently. */
+    suspend fun delete(
+        serverUrl: String,
+        token: String,
+        path: String,
+        permanent: Boolean = false,
+    ): AppResult<Unit> = send(
+        HttpMethod.Delete,
+        url(serverUrl, "/api/fs/${encodePath(path)}" + if (permanent) "?permanent=true" else ""),
+        token,
+    ).mapUnit()
+
+    /** Streams a ZIP of [path] (file or directory) to [targetPath]. */
+    suspend fun downloadArchive(
+        serverUrl: String,
+        token: String,
+        path: String,
+        targetPath: String,
+    ): AppResult<Unit> = streamToFile(
+        url(serverUrl, "/api/archive/download"),
+        token,
+        targetPath,
+    ) { parameter("path", path) }
+
+    /** Extracts an archive on the server (default destination: sibling directory). */
+    suspend fun extractArchive(
+        serverUrl: String,
+        token: String,
+        path: String,
+        destination: String? = null,
+    ): AppResult<Unit> = send(HttpMethod.Post, url(serverUrl, "/api/archive/extract"), token) {
+        contentType(ContentType.Application.Json)
+        setBody(ExtractBody(path, destination))
+    }.mapUnit()
+
+    /** Storage usage of the served root and internal directories. */
+    suspend fun systemStats(serverUrl: String, token: String): AppResult<SystemStatsDto> = getJson(
+        url(serverUrl, "/api/system/stats"),
+        token,
+    ) { json.decodeFromString<SystemStatsDto>(it) }
+
+    /**
+     * Short-lived signed URL for native media players (AVPlayer/ExoPlayer)
+     * that cannot attach the bearer header. Returns an absolute URL.
+     */
+    suspend fun signedMediaUrl(
+        serverUrl: String,
+        token: String,
+        path: String,
+    ): AppResult<String> = when (
+        val result = getJson(url(serverUrl, "/api/media/sign"), token, configure = {
+            parameter("path", path)
+            parameter("ttl_secs", MEDIA_PLAYBACK_TTL_SECS)
+        }) { json.decodeFromString<SignedMediaDto>(it) }
+    ) {
+        is AppResult.Failure -> result
+        is AppResult.Success -> AppResult.Success(
+            serverUrl.trim().trimEnd('/') + result.value.url,
+        )
+    }
+
+    /**
+     * Signed HLS playlist URL for adaptive video playback. Reuses the
+     * signature from [signedMediaUrl]: the HLS endpoints validate it against
+     * the source path and rewrite segment URLs with the same parameters.
+     */
+    suspend fun signedHlsUrl(
+        serverUrl: String,
+        token: String,
+        path: String,
+    ): AppResult<String> = when (val signed = signedMediaUrl(serverUrl, token, path)) {
+        is AppResult.Failure -> signed
+        is AppResult.Success -> {
+            val query = signed.value.substringAfter('?', "")
+            val suffix = "/api/hls/playlist/${encodePath(path)}" +
+                if (query.isEmpty()) "" else "?$query"
+            AppResult.Success(url(serverUrl, suffix))
+        }
+    }
+
     /** Raw file bytes (used for image previews). */
     suspend fun readBytes(
         serverUrl: String,
@@ -397,9 +498,11 @@ class ApiClient(
         url: String,
         token: String,
         targetPath: String,
+        configure: HttpRequestBuilder.() -> Unit = {},
     ): AppResult<Unit> = try {
         val response = httpClient.get(url) {
             bearer(token)
+            configure()
         }
         if (!response.status.isSuccess()) {
             AppResult.Failure(response.toApiError())
@@ -540,8 +643,20 @@ class ApiClient(
 
 private const val STREAM_BUFFER_BYTES = 64 * 1024
 
+/** Session length requested for signed media URLs: long enough for a full movie. */
+private const val MEDIA_PLAYBACK_TTL_SECS = 6 * 60 * 60L
+
 @Serializable
 private data class ErrorBody(val error: String)
+
+@Serializable
+private data class CreateDirectoryBody(val type: String)
+
+@Serializable
+private data class RenameBody(val destination: String)
+
+@Serializable
+private data class ExtractBody(val path: String, val dest: String? = null)
 
 /** Result of [ApiClient.stat]: the server returns a listing for dirs and file info for files. */
 sealed interface StatResult {
