@@ -1,24 +1,22 @@
 package app.rustyfile.android.ui.library
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,51 +26,118 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.rustyfile.android.ui.components.Banner
+import app.rustyfile.android.ui.components.BannerKind
+import app.rustyfile.android.ui.components.FoundryButton
+import app.rustyfile.android.ui.components.FoundryButtonStyle
+import app.rustyfile.android.ui.components.FoundryConfirmDialog
+import app.rustyfile.android.ui.components.FoundryEmptyState
+import app.rustyfile.android.ui.components.FoundryIconButton
+import app.rustyfile.android.ui.components.FoundryTabs
+import app.rustyfile.android.ui.components.FoundryTextField
+import app.rustyfile.android.ui.components.LedgerGroupHeader
+import app.rustyfile.android.ui.components.LedgerRow
+import app.rustyfile.android.ui.components.PourSpinner
+import app.rustyfile.android.ui.components.SkeletonLedger
+import app.rustyfile.android.ui.components.Stamp
+import app.rustyfile.android.ui.components.StatsStrip
+import app.rustyfile.android.ui.components.baseName
+import app.rustyfile.android.ui.theme.formatBytes
+import app.rustyfile.android.ui.components.formatRelativeDay
+import app.rustyfile.android.ui.components.formatUnix
+import app.rustyfile.android.ui.components.parentPath
+import app.rustyfile.android.ui.components.tileKindForName
+import app.rustyfile.android.ui.theme.FoundryIcons
+import app.rustyfile.android.ui.theme.FoundryTheme
+import app.rustyfile.shared.network.dto.TrashEntryDto
+import app.rustyfile.shared.network.dto.VersionDto
 import app.rustyfile.shared.presentation.library.LibraryUiState
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-private val TABS = listOf("FAVORITES", "RECENT", "TRASH", "VERSIONS")
+/** A request from another screen (Files action sheet) to open Library → Versions for a path. */
+data class VersionsRequest(val path: String, val nonce: Int)
 
-private fun formatUnix(seconds: Long): String =
-    SimpleDateFormat("MMM d HH:mm", Locale.getDefault()).format(Date(seconds * 1000))
+private val LIBRARY_TABS = listOf("Favourites", "Recent", "Trash", "Versions")
 
-private fun formatBytes(bytes: Long): String {
-    if (bytes < 1024) return "$bytes B"
-    val units = listOf("KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var unit = -1
-    do {
-        value /= 1024
-        unit++
-    } while (value >= 1024 && unit < units.lastIndex)
-    return "${if (value >= 10) value.toInt() else String.format(Locale.ROOT, "%.1f", value)} ${units[unit]}"
-}
+private fun looksLikeFolder(name: String): Boolean = !name.contains('.')
+
+private fun displayPath(path: String): String =
+    if (path.startsWith("/")) path else "/$path"
 
 @Composable
 fun LibraryRoute(
     viewModel: LibraryViewModel,
-    onBack: () -> Unit,
+    isTablet: Boolean,
     onOpenPath: (String) -> Unit,
+    onBrowseFiles: () -> Unit,
+    onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    initialVersionsPath: String? = null,
+    versionsRequest: VersionsRequest? = null,
+    onVersionsRequestConsumed: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var selectedTab by remember {
+        mutableIntStateOf(if (initialVersionsPath != null || versionsRequest != null) 3 else 0)
+    }
+    var versionsPath by remember {
+        mutableStateOf(initialVersionsPath ?: versionsRequest?.path ?: state.versionsPath.orEmpty())
+    }
+    var versionsReset by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.refresh() }
 
+    LaunchedEffect(initialVersionsPath) {
+        if (!initialVersionsPath.isNullOrBlank()) {
+            versionsPath = initialVersionsPath
+            versionsReset = false
+            selectedTab = 3
+            viewModel.loadVersions(initialVersionsPath)
+        }
+    }
+
+    LaunchedEffect(versionsRequest?.nonce) {
+        val request = versionsRequest ?: return@LaunchedEffect
+        versionsPath = request.path
+        versionsReset = false
+        selectedTab = 3
+        viewModel.loadVersions(request.path)
+        onVersionsRequestConsumed()
+    }
+
     LibraryScreen(
         state = state,
-        onBack = onBack,
+        selectedTab = selectedTab,
+        onSelectTab = { selectedTab = it },
+        versionsPath = versionsPath,
+        onVersionsPathChange = { versionsPath = it },
+        versionsReset = versionsReset,
+        onLoadVersions = {
+            val trimmed = versionsPath.trim()
+            if (trimmed.isNotEmpty()) {
+                versionsReset = false
+                viewModel.loadVersions(trimmed)
+            }
+        },
+        onResetVersions = {
+            versionsReset = true
+            versionsPath = ""
+        },
+        onRefresh = viewModel::refresh,
         onOpenPath = onOpenPath,
+        onBrowseFiles = onBrowseFiles,
         onToggleFavorite = viewModel::toggleFavorite,
         onRestoreTrash = viewModel::restoreTrash,
         onPurgeTrash = viewModel::purgeTrash,
-        onLoadVersions = viewModel::loadVersions,
         onRestoreVersion = viewModel::restoreVersion,
+        onShowMessage = onShowMessage,
+        isTablet = isTablet,
         modifier = modifier,
     )
 }
@@ -80,163 +145,323 @@ fun LibraryRoute(
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
-    onBack: () -> Unit,
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    versionsPath: String,
+    onVersionsPathChange: (String) -> Unit,
+    versionsReset: Boolean,
+    onLoadVersions: () -> Unit,
+    onResetVersions: () -> Unit,
+    onRefresh: () -> Unit,
     onOpenPath: (String) -> Unit,
+    onBrowseFiles: () -> Unit,
     onToggleFavorite: (String) -> Unit,
     onRestoreTrash: (Long, Boolean) -> Unit,
     onPurgeTrash: (Long) -> Unit,
-    onLoadVersions: (String) -> Unit,
     onRestoreVersion: (Long) -> Unit,
+    onShowMessage: (String) -> Unit,
+    isTablet: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    var tab by remember { mutableIntStateOf(0) }
-    var versionsPath by remember { mutableStateOf(state.versionsPath.orEmpty()) }
+    val colors = FoundryTheme.colors
+    val type = FoundryTheme.type
+    var purgeTarget by remember { mutableStateOf<TrashEntryDto?>(null) }
+    var restoreTarget by remember { mutableStateOf<VersionDto?>(null) }
+    val favouriteSet = remember(state.favorites) { state.favorites.toSet() }
 
-    Scaffold(modifier = modifier.fillMaxSize()) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
-                TextButton(onClick = onBack) { Text("BACK") }
-                Text(
-                    text = "Library",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+    val initialLoading = state.loading &&
+        state.stats == null &&
+        state.favorites.isEmpty() &&
+        state.recent.isEmpty() &&
+        state.trash.isEmpty() &&
+        state.versionsPath == null
 
-            TabRow(selectedTabIndex = tab) {
-                TABS.forEachIndexed { index, title ->
-                    Tab(selected = tab == index, onClick = { tab = index }, text = { Text(title) })
-                }
-            }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.ground),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = (if (isTablet) Modifier.widthIn(max = 840.dp) else Modifier).fillMaxSize(),
+        ) {
+            Text(
+                text = "Library",
+                style = type.screenTitle.copy(color = colors.ink),
+                modifier = Modifier.padding(
+                    start = if (isTablet) 4.dp else 16.dp,
+                    end = 16.dp,
+                    top = if (isTablet) 14.dp else 8.dp,
+                    bottom = 8.dp,
+                ),
+            )
+
+            FoundryTabs(
+                tabs = LIBRARY_TABS,
+                selectedIndex = selectedTab,
+                onSelect = onSelectTab,
+            )
 
             state.stats?.let { stats ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "${stats.files} FILES · ${formatBytes(stats.totalBytes)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "TRASH ${formatBytes(stats.trashBytes)} · VERSIONS ${formatBytes(stats.versionsBytes)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                HorizontalDivider()
+                val trashCount = state.trash.size
+                StatsStrip(
+                    cells = listOf(
+                        "Files" to "${stats.files} · ${formatBytes(stats.totalBytes)}",
+                        "Trash" to "$trashCount ${if (trashCount == 1) "item" else "items"} · ${formatBytes(if (trashCount == 0) 0L else stats.trashBytes)}",
+                        "Versions" to "${stats.versionEntries} · ${formatBytes(stats.versionsBytes)}",
+                    ),
+                )
             }
 
             state.error?.let { error ->
-                Text(
-                    text = error,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                Banner(
+                    kind = BannerKind.Error,
+                    title = "Couldn't refresh Library",
+                    body = error,
+                    actionLabel = "Retry",
+                    onAction = onRefresh,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 )
             }
 
-            if (state.loading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+            if (initialLoading) {
+                SkeletonLedger(rows = 5, modifier = Modifier.padding(top = 8.dp))
                 return@Column
             }
 
-            when (tab) {
-                0 -> PathList(
-                    paths = state.favorites,
-                    emptyLabel = "[ NO FAVORITES ]",
-                    onOpen = onOpenPath,
-                    actionLabel = "UNSTAR",
-                    onAction = onToggleFavorite,
-                )
-                1 -> PathList(
-                    paths = state.recent.map { it.path },
-                    emptyLabel = "[ NO RECENT FILES ]",
-                    onOpen = onOpenPath,
-                )
-                2 -> TrashList(state, onRestoreTrash, onPurgeTrash)
-                3 -> VersionsTab(
-                    state = state,
-                    path = versionsPath,
-                    onPathChange = { versionsPath = it },
-                    onLoad = { onLoadVersions(versionsPath.trim()) },
-                    onRestore = onRestoreVersion,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PathList(
-    paths: List<String>,
-    emptyLabel: String,
-    onOpen: (String) -> Unit,
-    actionLabel: String? = null,
-    onAction: ((String) -> Unit)? = null,
-) {
-    if (paths.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(emptyLabel) }
-        return
-    }
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(paths, key = { it }) { path ->
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable { onOpen(path) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = path,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (actionLabel != null && onAction != null) {
-                    TextButton(onClick = { onAction(path) }) { Text(actionLabel) }
-                }
-            }
-            HorizontalDivider()
-        }
-    }
-}
-
-@Composable
-private fun TrashList(
-    state: LibraryUiState,
-    onRestore: (Long, Boolean) -> Unit,
-    onPurge: (Long) -> Unit,
-) {
-    if (state.trash.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("[ TRASH IS EMPTY ]") }
-        return
-    }
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(state.trash, key = { it.id }) { entry ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(entry.originalPath, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        text = (if (entry.isDir) "DIR" else "${entry.sizeBytes ?: 0} B") +
-                            " · " + formatUnix(entry.trashedAt),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                when (selectedTab) {
+                    0 -> FavouritesTab(
+                        favorites = state.favorites,
+                        onOpenPath = onOpenPath,
+                        onToggleFavorite = onToggleFavorite,
+                        onBrowseFiles = onBrowseFiles,
+                        onShowMessage = onShowMessage,
+                    )
+                    1 -> RecentTab(
+                        state = state,
+                        favouriteSet = favouriteSet,
+                        onOpenPath = onOpenPath,
+                        onToggleFavorite = onToggleFavorite,
+                        onBrowseFiles = onBrowseFiles,
+                    )
+                    2 -> TrashTab(
+                        state = state,
+                        onRestore = { entry ->
+                            onRestoreTrash(entry.id, false)
+                            onShowMessage("Restored ${baseName(entry.originalPath)}")
+                        },
+                        onAskPurge = { entry -> purgeTarget = entry },
+                        onBrowseFiles = onBrowseFiles,
+                    )
+                    else -> VersionsTab(
+                        state = state,
+                        path = versionsPath,
+                        onPathChange = onVersionsPathChange,
+                        versionsReset = versionsReset,
+                        onLoad = onLoadVersions,
+                        onReset = onResetVersions,
+                        onRestore = { version -> restoreTarget = version },
+                        onBrowseFiles = onBrowseFiles,
                     )
                 }
-                TextButton(onClick = { onRestore(entry.id, false) }) { Text("RESTORE") }
-                TextButton(onClick = { onPurge(entry.id) }) { Text("DELETE") }
             }
-            HorizontalDivider()
+        }
+    }
+
+    purgeTarget?.let { entry ->
+        val name = baseName(entry.originalPath)
+        FoundryConfirmDialog(
+            title = "Delete forever?",
+            body = "\"$name\" will be removed permanently. You cannot undo this.",
+            confirmLabel = "Delete forever",
+            danger = true,
+            onConfirm = {
+                purgeTarget = null
+                onPurgeTrash(entry.id)
+                onShowMessage("Deleted $name forever")
+            },
+            onDismiss = { purgeTarget = null },
+        )
+    }
+
+    restoreTarget?.let { version ->
+        FoundryConfirmDialog(
+            title = "Restore this version?",
+            body = "The file will be replaced by v${version.version}. The current copy stays in history.",
+            confirmLabel = "Restore",
+            danger = false,
+            onConfirm = {
+                restoreTarget = null
+                onRestoreVersion(version.id)
+                onShowMessage("Restored version v${version.version}")
+            },
+            onDismiss = { restoreTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun FavouritesTab(
+    favorites: List<String>,
+    onOpenPath: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onBrowseFiles: () -> Unit,
+    onShowMessage: (String) -> Unit,
+) {
+    if (favorites.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            FoundryEmptyState(
+                icon = FoundryIcons.Star,
+                title = "Nothing pinned yet",
+                body = "Star a file or folder from its actions sheet and it will wait here.",
+                actionLabel = "Browse files",
+                onAction = onBrowseFiles,
+                tonalIcon = true,
+                compact = true,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            LedgerGroupHeader(
+                label = "PINNED · ${favorites.size}",
+                trailing = "TAP TO OPEN",
+            )
+        }
+        items(favorites, key = { it }) { path ->
+            val name = baseName(path)
+            LedgerRow(
+                kind = tileKindForName(name, isDir = looksLikeFolder(name)),
+                title = name,
+                meta = parentPath(path),
+                onClick = { onOpenPath(path) },
+                trailing = {
+                    FoundryIconButton(
+                        icon = FoundryIcons.StarFill,
+                        contentDescription = "Remove $name from favourites",
+                        onClick = {
+                            onToggleFavorite(path)
+                            onShowMessage("Removed $name from favourites")
+                        },
+                        tint = FoundryTheme.colors.accent,
+                        iconSize = 19.dp,
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentTab(
+    state: LibraryUiState,
+    favouriteSet: Set<String>,
+    onOpenPath: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onBrowseFiles: () -> Unit,
+) {
+    val colors = FoundryTheme.colors
+    if (state.recent.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            FoundryEmptyState(
+                icon = FoundryIcons.History,
+                title = "No recent activity",
+                body = "Files you open or edit appear here so you can get back to them quickly.",
+                actionLabel = "Browse files",
+                onAction = onBrowseFiles,
+                compact = true,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            LedgerGroupHeader(
+                label = "RECENT · ${state.recent.size}",
+                trailing = "NEWEST FIRST",
+            )
+        }
+        items(state.recent, key = { it.path }) { entry ->
+            val name = baseName(entry.path)
+            val starred = entry.path in favouriteSet
+            LedgerRow(
+                kind = tileKindForName(name, isDir = looksLikeFolder(name)),
+                title = name,
+                meta = "${entry.kind} · ${formatUnix(entry.ts)}",
+                isFavourite = starred,
+                onClick = { onOpenPath(entry.path) },
+                trailing = {
+                    FoundryIconButton(
+                        icon = if (starred) FoundryIcons.StarFill else FoundryIcons.Star,
+                        contentDescription = if (starred) "Remove $name from favourites" else "Add $name to favourites",
+                        onClick = { onToggleFavorite(entry.path) },
+                        tint = if (starred) colors.accent else colors.inkTertiary,
+                        iconSize = 19.dp,
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrashTab(
+    state: LibraryUiState,
+    onRestore: (TrashEntryDto) -> Unit,
+    onAskPurge: (TrashEntryDto) -> Unit,
+    onBrowseFiles: () -> Unit,
+) {
+    val colors = FoundryTheme.colors
+    if (state.trash.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            FoundryEmptyState(
+                icon = FoundryIcons.Delete,
+                title = "Trash is empty",
+                body = "Files deleted from the web UI wait here until you restore them or remove them for good.",
+                actionLabel = "Browse files",
+                onAction = onBrowseFiles,
+                compact = true,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            LedgerGroupHeader(
+                label = "IN TRASH · ${state.trash.size}",
+                trailing = "RESTORE OR DELETE",
+            )
+        }
+        items(state.trash, key = { it.id }) { entry ->
+            val name = baseName(entry.originalPath)
+            LedgerRow(
+                kind = tileKindForName(name, isDir = entry.isDir),
+                title = name,
+                meta = displayPath(entry.originalPath),
+                secondMeta = "${if (entry.isDir) "Folder" else formatBytes(entry.sizeBytes ?: 0)} · Deleted ${formatRelativeDay(entry.trashedAt)}",
+                minHeight = 76.dp,
+                trailing = {
+                    FoundryIconButton(
+                        icon = FoundryIcons.Restore,
+                        contentDescription = "Restore $name",
+                        onClick = { onRestore(entry) },
+                        tint = colors.ink,
+                        iconSize = 21.dp,
+                    )
+                    FoundryIconButton(
+                        icon = FoundryIcons.Delete,
+                        contentDescription = "Delete $name forever",
+                        onClick = { onAskPurge(entry) },
+                        tint = colors.danger,
+                        iconSize = 21.dp,
+                    )
+                },
+            )
         }
     }
 }
@@ -246,48 +471,147 @@ private fun VersionsTab(
     state: LibraryUiState,
     path: String,
     onPathChange: (String) -> Unit,
+    versionsReset: Boolean,
     onLoad: () -> Unit,
-    onRestore: (Long) -> Unit,
+    onReset: () -> Unit,
+    onRestore: (VersionDto) -> Unit,
+    onBrowseFiles: () -> Unit,
 ) {
+    val colors = FoundryTheme.colors
+    val type = FoundryTheme.type
+    val loadedPath = if (versionsReset) null else state.versionsPath
+    val canLoad = path.isNotBlank() && !state.loading
+
     Column(Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
+            FoundryTextField(
                 value = path,
                 onValueChange = onPathChange,
-                label = { Text("File path") },
-                singleLine = true,
+                placeholder = "/README.md",
+                leadingIcon = FoundryIcons.Description,
+                height = 44.dp,
+                radius = 10.dp,
+                enabled = !state.loading,
+                textStyle = type.monoMeta.copy(fontSize = 13.sp, color = colors.ink),
+                contentDescription = "File path",
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+                onImeAction = { if (path.isNotBlank() && !state.loading) onLoad() },
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onLoad) { Text("LOAD") }
+            Spacer(Modifier.width(6.dp))
+            FoundryButton(
+                text = "Load",
+                onClick = onLoad,
+                enabled = canLoad,
+                height = 48.dp,
+            )
         }
 
-        if (state.versionsPath != null && state.versions.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("[ NO VERSIONS ]")
-            }
-            return@Column
-        }
-
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(state.versions, key = { it.id }) { version ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        when {
+            state.loading -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("v${version.version} · ${version.sizeBytes} B")
-                        Text(
-                            text = formatUnix(version.createdAt),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    PourSpinner(size = 22.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Loading history…", style = type.monoMeta.copy(color = colors.inkSecondary))
+                }
+            }
+            loadedPath == null -> {
+                FoundryEmptyState(
+                    icon = FoundryIcons.History,
+                    title = "See what changed",
+                    body = "Pick a file from Files or enter its path above to load earlier versions. The current file is never replaced without a restore step.",
+                    actionLabel = "Pick from Files",
+                    onAction = onBrowseFiles,
+                    tonalIcon = true,
+                    compact = true,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            state.versions.isEmpty() -> {
+                FoundryEmptyState(
+                    icon = FoundryIcons.History,
+                    title = "No earlier versions",
+                    body = "Only the current copy of ${displayPath(loadedPath)} is on record. Restore points appear here after edits from any device.",
+                    actionLabel = "Choose another file",
+                    onAction = onReset,
+                    compact = true,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            else -> {
+                val currentId = state.versions.firstOrNull()?.id
+                LazyColumn(Modifier.fillMaxSize()) {
+                    item {
+                        LedgerGroupHeader(
+                            label = "HISTORY · ${state.versions.size}",
+                            trailing = displayPath(loadedPath),
                         )
                     }
-                    TextButton(onClick = { onRestore(version.id) }) { Text("RESTORE") }
+                    items(state.versions, key = { it.id }) { version ->
+                        val isCurrent = version.id == currentId
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 64.dp)
+                                    .padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "v${version.version}",
+                                    style = type.versionNumber.copy(
+                                        color = if (isCurrent) colors.accent else colors.ink,
+                                    ),
+                                    maxLines = 1,
+                                    modifier = Modifier.widthIn(min = 52.dp).padding(end = 12.dp),
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = formatBytes(version.sizeBytes),
+                                            style = type.rowName.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 15.5.sp,
+                                                color = colors.ink,
+                                            ),
+                                            maxLines = 1,
+                                        )
+                                        if (isCurrent) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Stamp("CURRENT", color = colors.accent)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = formatUnix(version.createdAt),
+                                        style = type.monoSmall.copy(color = colors.inkSecondary),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (!isCurrent) {
+                                    Spacer(Modifier.width(8.dp))
+                                    FoundryButton(
+                                        text = "Restore",
+                                        onClick = { onRestore(version) },
+                                        style = FoundryButtonStyle.Tonal,
+                                        height = 48.dp,
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = colors.rule, thickness = 1.dp)
+                        }
+                    }
                 }
-                HorizontalDivider()
             }
         }
     }
