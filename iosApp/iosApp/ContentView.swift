@@ -1,3 +1,4 @@
+import AVKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -128,6 +129,9 @@ private struct BrowseView: View {
                 Button("Upload") {
                     viewModel.presentUploadImporter()
                 }
+                Button("New folder") {
+                    viewModel.requestNewFolder()
+                }
                 Button("Library") {
                     viewModel.openLibrary()
                 }
@@ -159,6 +163,46 @@ private struct BrowseView: View {
         }
         .fullScreenCover(item: $viewModel.imagePreview) { _ in
             ImagePreviewView(viewModel: viewModel)
+        }
+        .fullScreenCover(item: $viewModel.mediaPlayer) { _ in
+            MediaPlayerView(viewModel: viewModel)
+        }
+        .alert(
+            viewModel.namePrompt?.title ?? "",
+            isPresented: Binding(
+                get: { viewModel.namePrompt != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        viewModel.cancelNamePrompt()
+                    }
+                }
+            )
+        ) {
+            TextField(
+                viewModel.namePrompt?.fieldLabel ?? "Name",
+                text: Binding(
+                    get: { viewModel.namePromptText },
+                    set: { viewModel.namePromptText = $0 }
+                )
+            )
+            Button(viewModel.namePrompt?.confirmTitle ?? "OK") {
+                viewModel.confirmNamePrompt()
+            }
+            Button("Cancel", role: .cancel) {
+                viewModel.cancelNamePrompt()
+            }
+        }
+        .alert(item: $viewModel.deletePrompt) { prompt in
+            Alert(
+                title: Text("Move to trash?"),
+                message: Text("“\(prompt.path)” can be restored from the Library’s Trash tab."),
+                primaryButton: .destructive(Text("Delete")) {
+                    viewModel.confirmDeletePrompt(prompt)
+                },
+                secondaryButton: .cancel(Text("Cancel")) {
+                    viewModel.cancelDeletePrompt()
+                }
+            )
         }
     }
 
@@ -214,7 +258,12 @@ private struct BrowseView: View {
             SearchResultsView(
                 results: results,
                 searching: state.searching,
-                onTap: { viewModel.onSearchHitTap($0) }
+                onTap: { viewModel.onSearchHitTap($0) },
+                onRename: { viewModel.requestRename(path: $0.path, name: $0.name) },
+                onDelete: { viewModel.requestDelete(path: $0.path) },
+                onDownload: { viewModel.download(path: $0.path) },
+                onDownloadArchive: { viewModel.downloadArchive(path: $0.path, name: $0.name) },
+                onExtract: { viewModel.extractArchive(path: $0.path) }
             )
         } else {
             EntryListView(
@@ -222,7 +271,12 @@ private struct BrowseView: View {
                 nextCursor: state.nextCursor,
                 loadingMore: state.loadingMore,
                 onTap: { viewModel.onEntryTap($0) },
-                onLoadMore: { viewModel.loadMore() }
+                onLoadMore: { viewModel.loadMore() },
+                onRename: { viewModel.requestRename(path: $0.path, name: $0.name) },
+                onDelete: { viewModel.requestDelete(path: $0.path) },
+                onDownload: { viewModel.download(path: $0.path) },
+                onDownloadArchive: { viewModel.downloadArchive(path: $0.path, name: $0.name) },
+                onExtract: { viewModel.extractArchive(path: $0.path) }
             )
         }
     }
@@ -356,6 +410,11 @@ private struct EntryListView: View {
     let loadingMore: Bool
     let onTap: (FileEntryDto) -> Void
     let onLoadMore: () -> Void
+    let onRename: (FileEntryDto) -> Void
+    let onDelete: (FileEntryDto) -> Void
+    let onDownload: (FileEntryDto) -> Void
+    let onDownloadArchive: (FileEntryDto) -> Void
+    let onExtract: (FileEntryDto) -> Void
 
     var body: some View {
         if items.isEmpty {
@@ -377,6 +436,46 @@ private struct EntryListView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        EntryActionMenu(
+                            name: entry.name,
+                            isDir: entry.isDir,
+                            onRename: { onRename(entry) },
+                            onDelete: { onDelete(entry) },
+                            onDownload: { onDownload(entry) },
+                            onDownloadArchive: { onDownloadArchive(entry) },
+                            onExtract: { onExtract(entry) }
+                        )
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            onDelete(entry)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                        Button {
+                            onRename(entry)
+                        } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        if entry.isDir {
+                            Button {
+                                onDownloadArchive(entry)
+                            } label: {
+                                Label("ZIP", systemImage: "doc.zipper")
+                            }
+                            .tint(.blue)
+                        } else {
+                            Button {
+                                onDownload(entry)
+                            } label: {
+                                Label("Download", systemImage: "arrow.down.circle")
+                            }
+                            .tint(.blue)
+                        }
+                    }
                 }
                 if nextCursor != nil {
                     Button {
@@ -409,6 +508,11 @@ private struct SearchResultsView: View {
     let results: [SearchHitDto]
     let searching: Bool
     let onTap: (SearchHitDto) -> Void
+    let onRename: (SearchHitDto) -> Void
+    let onDelete: (SearchHitDto) -> Void
+    let onDownload: (SearchHitDto) -> Void
+    let onDownloadArchive: (SearchHitDto) -> Void
+    let onExtract: (SearchHitDto) -> Void
 
     var body: some View {
         if searching && results.isEmpty {
@@ -441,9 +545,80 @@ private struct SearchResultsView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        EntryActionMenu(
+                            name: hit.name,
+                            isDir: hit.isDir,
+                            onRename: { onRename(hit) },
+                            onDelete: { onDelete(hit) },
+                            onDownload: { onDownload(hit) },
+                            onDownloadArchive: { onDownloadArchive(hit) },
+                            onExtract: { onExtract(hit) }
+                        )
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            onDelete(hit)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                        Button {
+                            onRename(hit)
+                        } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                    }
                 }
             }
             .listStyle(.plain)
+        }
+    }
+}
+
+private func isExtractableArchiveName(_ name: String) -> Bool {
+    let lower = name.lowercased()
+    return lower.hasSuffix(".zip") || lower.hasSuffix(".tar.gz") || lower.hasSuffix(".tgz")
+}
+
+private struct EntryActionMenu: View {
+    let name: String
+    let isDir: Bool
+    let onRename: () -> Void
+    let onDelete: () -> Void
+    let onDownload: () -> Void
+    let onDownloadArchive: () -> Void
+    let onExtract: () -> Void
+
+    var body: some View {
+        Button {
+            onRename()
+        } label: {
+            Label("Rename", systemImage: "pencil")
+        }
+        Button(role: .destructive) {
+            onDelete()
+        } label: {
+            Label("Delete", systemImage: "trash")
+        }
+        if isDir {
+            Button {
+                onDownloadArchive()
+            } label: {
+                Label("Download ZIP", systemImage: "doc.zipper")
+            }
+        } else {
+            Button {
+                onDownload()
+            } label: {
+                Label("Download", systemImage: "arrow.down.circle")
+            }
+        }
+        if isExtractableArchiveName(name) {
+            Button {
+                onExtract()
+            } label: {
+                Label("Extract here", systemImage: "archivebox")
+            }
         }
     }
 }
@@ -613,6 +788,68 @@ private struct ImagePreviewView: View {
     }
 }
 
+private struct MediaPlayerView: View {
+    @ObservedObject var viewModel: AppViewModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button("Back") {
+                    viewModel.closeMediaPlayer()
+                }
+                Spacer()
+                VStack(spacing: 2) {
+                    Text(viewModel.mediaPlayer?.path ?? "")
+                        .font(.footnote)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let media = viewModel.mediaPlayer {
+                        Text(media.isVideo ? "Video" : "Audio")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            if let media = viewModel.mediaPlayer {
+                if let error = media.error {
+                    VStack(spacing: 12) {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                        Button("Try again") {
+                            viewModel.retryMediaPlayer()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if media.loading || media.url == nil {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let player = viewModel.activePlayer {
+                    VideoPlayer(player: player)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Text("Player unavailable")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                Spacer()
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .onDisappear {
+            viewModel.cleanupMediaPlayerOnDismiss()
+        }
+    }
+}
+
 private struct LibraryView: View {
     @ObservedObject var viewModel: AppViewModel
     @State private var tab = 0
@@ -629,6 +866,10 @@ private struct LibraryView: View {
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
+
+            if let stats = state.stats {
+                storageStats(stats)
+            }
 
             if let error = state.error {
                 Text(error)
@@ -828,6 +1069,26 @@ private struct LibraryView: View {
                 .listStyle(.plain)
             }
         }
+    }
+
+    private func storageStats(_ stats: SystemStatsDto) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text("\(stats.files) files")
+                Text("·")
+                Text(formatBytes(stats.totalBytes))
+            }
+            .font(.caption.weight(.medium))
+            HStack(spacing: 6) {
+                Text("Trash \(stats.trashEntries) · \(formatBytes(stats.trashBytes))")
+                Text("·")
+                Text("Versions \(stats.versionEntries) · \(formatBytes(stats.versionsBytes))")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
     }
 
     private func emptyLabel(_ text: String) -> some View {
