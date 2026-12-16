@@ -1,0 +1,79 @@
+name: Bump version & release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Which part of the version to bump (build only increments VERSION_CODE)'
+        required: true
+        default: build
+        type: choice
+        options:
+          - build
+          - patch
+          - minor
+          - major
+      upload_targets:
+        description: 'Where to upload the release build'
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - none
+          - play-internal
+          - testflight
+      play_track:
+        description: 'Google Play track (used when uploading to Play)'
+        required: true
+        default: internal
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump version.properties and tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Bump version and create tag
+        id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: bash .github/scripts/bump-version.sh
+
+      - name: Push commit and tag
+        env:
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: git push --atomic origin HEAD:main "refs/tags/${TAG}"
+
+  release:
+    name: Release ${{ needs.bump.outputs.tag }}
+    needs: bump
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.bump.outputs.tag }}
+      upload_targets: ${{ inputs.upload_targets }}
+      play_track: ${{ inputs.play_track }}
+    secrets: inherit
