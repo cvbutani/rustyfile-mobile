@@ -14,7 +14,7 @@ The negative-space cut-out keeps the mark legible in one colour, reversed, and a
 |---|---|
 | `masters/` | Editable vector masters: `rustyfiles-symbol.svg`, `rustyfiles-symbol-small.svg`, `rustyfiles-wordmark.svg` (outlined Barlow Condensed Bold), `rustyfiles-logo-horizontal.svg`, `rustyfiles-logo-stacked.svg` |
 | `logo/` | Usage variants: rust/ink colour, ink, white, bone/reversed, bright rust dark-ground, mono rust, small cut, wordmark-only, horizontal and stacked lockups; `logo/png/` high-res transparent PNGs |
-| `app-icons/` | Primary app icon (full-bleed and rounded preview, 1024/512/180 PNGs incl. rivet), maskable icon, Android adaptive foreground XML + preview |
+| `app-icons/` | Primary app icon (full-bleed and rounded preview, 1024/512/180 PNGs incl. rivet), iOS dark/tinted 1024 PNGs + sources, maskable icon, Android adaptive foreground + monochrome XML + preview, splash lockup source |
 | `exports/` | `export_variants.py` output from the symbol master: black/white/mono/square symbols, small-cut app-icon variants, favicon/web/PWA icon set and manifest |
 | `presentation/` | Final presentation board: `rustyfiles-logo-board.html` + 5 PNG slides in `slides/` + `spec.json` |
 | `guidelines/` | `rustyfiles-logo-guidelines.md` — clear space, sizes, colour, typography, app icons, misuse |
@@ -36,7 +36,7 @@ All supplied SVGs are vector-only with live `<text>` removed (wordmark is outlin
 - **One-colour / reversed / greyscale:** tested in black, white, rust mono, reversed Bone-on-dark and Bright-Rust-on-dark. Contrast ratios in guidelines (e.g. Rust/Bone 4.96:1, Bone/Dark 17.02:1, Bright Rust/Dark 6.59:1).
 - **Wordmark:** Barlow Condensed Bold (SIL OFL) extracted to vector paths with fontTools; inter-letter tracking 12/1000 em; licence files remain in the app repo. No live text in delivered logo files.
 - **No trademark clearance performed:** run a trademark database and reverse-image search before public launch. Pantone/CMYK values are approximate and must be proofed by a printer.
-- **Launcher integration:** Android adaptive icon foreground updated at `androidApp/src/main/res/drawable/ic_launcher_foreground.xml` (background `#B8431C` unchanged); iOS `AppIcon.appiconset` now contains opaque 1024×1024 RGB `AppIcon-1024.png` and `Contents.json`.
+- **Launcher integration:** Android adaptive icon foreground at `androidApp/src/main/res/drawable/ic_launcher_foreground.xml`, background `#B8431C`, and Android 13+ themed `<monochrome>` layer pointing at `drawable/ic_launcher_monochrome.xml`; iOS `AppIcon.appiconset` contains opaque 1024×1024 RGB `AppIcon-1024.png` (light), transparent-canvas `AppIcon-1024-Dark.png`, and opaque grayscale `AppIcon-1024-Tinted.png`, wired through `Contents.json` for iOS 18+ appearances.
 - **Splash integration:** Android uses `androidx.core:core-splashscreen` (`Theme.RustyFile.Splash`) + the Foundry Compose splash (`androidApp/.../ui/splash/SplashScreen.kt`, lockup `drawable/ic_splash_lockup.xml`) held until session restore + minimum brand beat; verified on Pixel_9a emulator (system splash mark -> full lockup/caption/Pour Line -> app). iOS `UILaunchScreen` uses `LaunchBackground` + `LaunchLockup` assets (source `app-icons/rustyfiles-splash-lockup.svg`), followed by the matching SwiftUI splash overlay in `ContentView.swift`.
 - **Not done yet:** iOS asset-catalog build/simulator verification on macOS/Xcode, store listing screenshots, or a PR/commit.
 
