@@ -1,0 +1,73 @@
+package com.sonicstarsolutions.rustyfiles.shared.presentation.login
+
+import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
+import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.core.DefaultDispatcherProvider
+import com.sonicstarsolutions.rustyfiles.shared.core.DispatcherProvider
+import com.sonicstarsolutions.rustyfiles.shared.core.message
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class LoginUiState(
+    val serverUrl: String,
+    val token: String = "",
+    val connecting: Boolean = false,
+    val error: String? = null,
+) {
+    val canConnect: Boolean
+        get() = serverUrl.isNotBlank() && token.isNotBlank() && !connecting
+}
+
+/**
+ * Login flow shared by both platforms: the user enters the server URL and pastes an `rf_` API
+ * token created in the RustyFile web UI. Success updates [AuthRepository.session], which the UI
+ * observes to navigate.
+ */
+class LoginStateHolder(
+    private val authRepository: AuthRepository,
+    defaultServerUrl: String,
+    dispatchers: DispatcherProvider = DefaultDispatcherProvider,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + dispatchers.main)
+
+    private val _state = MutableStateFlow(LoginUiState(serverUrl = defaultServerUrl))
+    val state: StateFlow<LoginUiState> = _state.asStateFlow()
+
+    fun onServerUrlChange(value: String) {
+        _state.update { it.copy(serverUrl = value, error = null) }
+    }
+
+    fun onTokenChange(value: String) {
+        _state.update { it.copy(token = value, error = null) }
+    }
+
+    /** Clears credentials and errors left in the Connect form after a session ends. */
+    fun reset() {
+        _state.update { it.copy(token = "", connecting = false, error = null) }
+    }
+
+    fun connect() {
+        val current = _state.value
+        if (!current.canConnect) return
+
+        scope.launch {
+            _state.update { it.copy(connecting = true, error = null) }
+
+            when (val result = authRepository.saveSession(current.serverUrl, current.token)) {
+                is AppResult.Success -> _state.update { it.copy(connecting = false) }
+                is AppResult.Failure ->
+                    _state.update { it.copy(connecting = false, error = result.error.message()) }
+            }
+        }
+    }
+
+    fun clear() {
+        scope.cancel()
+    }
+}

@@ -90,7 +90,7 @@ On Windows use `.\gradlew.bat`.
   AES-GCM encrypted under an Android Keystore key; iOS keeps it in the Keychain.
 - **Sync:** the SQLDelight cache is kept current by replaying `/api/changes` from a persisted cursor;
   `reset: true` triggers a full paginated tree walk. Android runs it through WorkManager
-  (15-minute periodic + on-demand); iOS through `BGTaskScheduler` (`app.rustyfile.refresh`).
+  (15-minute periodic + on-demand); iOS through `BGTaskScheduler` (`com.sonicstarsolutions.rustyfiles.app.refresh`).
 - **Uploads:** TUS 1.0.0 chunks (8 MiB, sha256 checksum) from a persisted queue; the server offset is
   re-queried before resuming, so process death or a dropped network never corrupts an upload.
 - **Downloads/editing:** streamed to disk with Ktor; text saves send `If-Match` with the ETag so a

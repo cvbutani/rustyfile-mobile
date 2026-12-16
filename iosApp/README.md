@@ -55,7 +55,7 @@ using SKIE's generated API (`BrowseViewModel.swift`). Analytics upload is disabl
 3. Choose the `iosApp` scheme and an iPhone simulator, then Run. No signing team is needed for the
    simulator.
 4. For a physical device, put your Apple Developer Team ID in `Configuration/Config.xcconfig`
-   (`TEAM_ID=...`). The bundle id defaults to `app.rustyfile.ios` and the product name to
+   (`TEAM_ID=...`). The bundle id defaults to `com.sonicstarsolutions.rustyfiles.app` and the product name to
    `RustyFile`.
 
 `Info.plist` keeps `NSAppTransportSecurity → NSAllowsLocalNetworking = true` so plain-HTTP dev

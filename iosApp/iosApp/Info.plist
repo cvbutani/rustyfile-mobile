@@ -27,8 +27,8 @@
 	</dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>app.rustyfile.refresh</string>
-		<string>app.rustyfile.upload</string>
+		<string>com.sonicstarsolutions.rustyfiles.app.refresh</string>
+		<string>com.sonicstarsolutions.rustyfiles.app.upload</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

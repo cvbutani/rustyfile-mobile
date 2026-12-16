@@ -1,0 +1,230 @@
+package com.sonicstarsolutions.rustyfiles.shared.transfers
+
+import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
+import com.sonicstarsolutions.rustyfiles.shared.core.AppError
+import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.core.DefaultDispatcherProvider
+import com.sonicstarsolutions.rustyfiles.shared.core.DispatcherProvider
+import com.sonicstarsolutions.rustyfiles.shared.core.message
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
+import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.random.Random
+import okio.FileSystem
+import okio.Path.Companion.toPath
+import okio.buffer
+
+/**
+ * Runs the persisted TUS upload queue.
+ *
+ * Every upload is resumable: the server offset is queried with HEAD before
+ * sending chunks, progress is persisted after each chunk, and the TUS id is
+ * reused after a process restart. Chunks are sent with a sha256 checksum.
+ */
+class UploadManager(
+    private val api: ApiClient,
+    private val authRepository: AuthRepository,
+    private val queue: UploadQueue,
+    private val fileSystem: FileSystem = FileSystem.SYSTEM,
+    dispatchers: DispatcherProvider = DefaultDispatcherProvider,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
+    private val mutex = Mutex()
+
+    private val _uploads = MutableStateFlow<List<UploadTask>>(emptyList())
+    val uploads: StateFlow<List<UploadTask>> = _uploads.asStateFlow()
+
+    /** Filenames that finished uploading, for one-shot UI confirmation notices. */
+    private val _completed = MutableSharedFlow<String>(extraBufferCapacity = 32)
+    val completed: SharedFlow<String> = _completed.asSharedFlow()
+
+    init {
+        scope.launch {
+            // Drop finished uploads left over from a previous process.
+            pruneCompleted()
+            refresh()
+        }
+    }
+
+    /** Queues a local file for upload into [destination]. */
+    suspend fun enqueue(localPath: String, destination: String): AppResult<UploadTask> {
+        val path = localPath.toPath()
+        val size = runCatching { fileSystem.metadata(path).size }.getOrNull()
+            ?: return AppResult.Failure(AppError.Validation("File not readable: $localPath"))
+
+        // Re-uploading the same file while it is still pending reuses the task.
+        queue.pending()
+            .firstOrNull {
+                it.destination == destination &&
+                    it.filename == path.name &&
+                    it.totalBytes == size
+            }
+            ?.let { return AppResult.Success(it) }
+
+        val task = UploadTask(
+            id = newId(),
+            localPath = localPath,
+            destination = destination,
+            filename = path.name,
+            totalBytes = size,
+        )
+        queue.upsert(task)
+        refresh()
+        return AppResult.Success(task)
+    }
+
+    /** Starts draining the queue in the background (app process). */
+    fun start() {
+        scope.launch { processQueue() }
+    }
+
+    /** Drains the queue once. Safe to call from a WorkManager worker. */
+    suspend fun processQueue(): AppResult<Unit> = mutex.withLock {
+        val connection = connection()
+            ?: return AppResult.Failure(AppError.Validation("Not connected"))
+        val (serverUrl, token) = connection
+
+        for (task in queue.pending()) {
+            upload(serverUrl, token, task)
+        }
+
+        pruneCompleted()
+        refresh()
+        AppResult.Success(Unit)
+    }
+
+    /** Re-queues a failed upload; the caller (UI or worker) triggers processing. */
+    suspend fun retry(id: String) {
+        queue.setState(id, UploadState.QUEUED, null)
+        refresh()
+    }
+
+    /** Drops a task locally and cancels its server-side upload when possible. */
+    suspend fun remove(id: String) {
+        val task = queue.byId(id)
+        if (task?.tusId != null) {
+            connection()?.let { (serverUrl, token) ->
+                api.cancelUpload(serverUrl, token, task.tusId)
+            }
+        }
+        queue.delete(id)
+        refresh()
+    }
+
+    fun clear() {
+        scope.cancel()
+    }
+
+    private suspend fun upload(serverUrl: String, token: String, task: UploadTask): AppResult<Unit> {
+        queue.setState(task.id, UploadState.UPLOADING, null)
+        refresh()
+
+        val tusId = task.tusId ?: when (
+            val created = api.createUpload(
+                serverUrl,
+                token,
+                task.filename,
+                task.destination,
+                task.totalBytes,
+            )
+        ) {
+            is AppResult.Failure -> return fail(task, created.error.message())
+            is AppResult.Success -> {
+                queue.setProgress(task.id, task.uploadedBytes, created.value)
+                created.value
+            }
+        }
+
+        // The server offset is authoritative (another device or a previous run
+        // may have sent more chunks).
+        var offset = when (val current = api.uploadOffset(serverUrl, token, tusId)) {
+            is AppResult.Failure -> return fail(task, current.error.message())
+            is AppResult.Success -> current.value
+        }
+        queue.setProgress(task.id, offset, tusId)
+        refresh()
+
+        val source = fileSystem.source(task.localPath.toPath()).buffer()
+        try {
+            var toSkip = offset
+            val discard = ByteArray(DISCARD_BUFFER_BYTES)
+            while (toSkip > 0) {
+                val read = source.read(discard, 0, minOf(discard.size.toLong(), toSkip).toInt())
+                if (read <= 0) break
+                toSkip -= read
+            }
+
+            while (offset < task.totalBytes) {
+                val remaining = task.totalBytes - offset
+                val chunk = source.readByteArray(minOf(CHUNK_SIZE, remaining))
+                if (chunk.isEmpty()) break
+
+                offset = when (
+                    val sent = api.uploadChunk(serverUrl, token, tusId, offset, chunk)
+                ) {
+                    is AppResult.Failure -> return fail(task, sent.error.message())
+                    is AppResult.Success -> sent.value
+                }
+
+                queue.setProgress(task.id, offset, tusId)
+                refresh()
+            }
+        } finally {
+            source.close()
+        }
+
+        queue.setState(task.id, UploadState.COMPLETED, null)
+        refresh()
+        _completed.tryEmit(task.filename)
+        return AppResult.Success(Unit)
+    }
+
+    private suspend fun fail(task: UploadTask, message: String): AppResult<Unit> {
+        queue.setState(task.id, UploadState.FAILED, message)
+        refresh()
+        return AppResult.Failure(AppError.Unexpected(message))
+    }
+
+    private suspend fun refresh() {
+        _uploads.value = queue.all()
+    }
+
+    /** Finished uploads are not useful in the queue (the file is in the listing now). */
+    private suspend fun pruneCompleted() {
+        queue.all()
+            .filter { it.state == UploadState.COMPLETED }
+            .forEach { queue.delete(it.id) }
+    }
+
+    private suspend fun connection(): Pair<String, String>? {
+        val serverUrl = authRepository.session.value?.serverUrl ?: return null
+        val token = authRepository.currentToken() ?: return null
+        return serverUrl to token
+    }
+
+    private fun newId(): String {
+        val chars = "0123456789abcdef"
+        return buildString {
+            repeat(24) { append(chars[Random.nextInt(chars.length)]) }
+        }
+    }
+
+    private companion object {
+        /** 8 MiB balances per-request overhead against resume granularity. */
+        const val CHUNK_SIZE = 8L * 1024 * 1024
+        const val DISCARD_BUFFER_BYTES = 64 * 1024
+    }
+}

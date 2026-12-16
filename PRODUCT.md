@@ -23,7 +23,7 @@ A private, self-hosted file client with shared Kotlin logic and true native UI o
 - Authentication uses a server URL plus an `rf_` personal API token created in the RustyFile web UI under Settings → API Tokens. The mobile app does not implement user login, password, 2FA, refresh, logout or token management endpoints.
 - The token is validated with `GET /api/fs` before being stored in the Android Keystore (AES-GCM) or the iOS Keychain.
 - Browsing, search, mutations, archives, media signing, uploads and Library data all depend on the configured server.
-- Delta sync and a local SQLDelight cache keep listings available; an offline fallback can show cached files. Android runs sync through WorkManager (15-minute periodic + on-demand); iOS uses `BGTaskScheduler` (`app.rustyfile.refresh`).
+- Delta sync and a local SQLDelight cache keep listings available; an offline fallback can show cached files. Android runs sync through WorkManager (15-minute periodic + on-demand); iOS uses `BGTaskScheduler` (`com.sonicstarsolutions.rustyfiles.app.refresh`).
 - Uploads use TUS 1.0.0 chunks (8 MiB, sha256 checksum), survive process death, and can be retried or removed. Android runs uploads in a foreground WorkManager worker with a notification channel; iOS uploads continue in-process / `BGProcessingTask` (true background URLSession uploader is a follow-up).
 - Text saves send `If-Match` with the ETag; HTTP 412 means the file changed elsewhere and must be reloaded before editing.
 - Media: video plays over a signed HLS playlist; audio plays over a short-lived signed media URL. iOS declares background audio.

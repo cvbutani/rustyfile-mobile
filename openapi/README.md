@@ -34,11 +34,11 @@ npx @openapitools/openapi-generator-cli generate \
 library=multiplatform,\
 serializationLibrary=kotlinx_serialization,\
 dateLibrary=kotlinx-datetime,\
-packageName=app.rustyfile.shared.network.generated,\
-modelPackage=app.rustyfile.shared.network.generated.model,\
-apiPackage=app.rustyfile.shared.network.generated.api,\
+packageName=com.sonicstarsolutions.rustyfiles.shared.network.generated,\
+modelPackage=com.sonicstarsolutions.rustyfiles.shared.network.generated.model,\
+apiPackage=com.sonicstarsolutions.rustyfiles.shared.network.generated.api,\
 sourceFolder=src/commonMain/kotlin,\
-groupId=app.rustyfile,\
+groupId=com.sonicstarsolutions.rustyfiles,\
 artifactId=rustyfile-api,\
 version=0.1.0
 ```
