@@ -47,6 +47,11 @@ class LoginStateHolder(
         _state.update { it.copy(token = value, error = null) }
     }
 
+    /** Clears credentials and errors left in the Connect form after a session ends. */
+    fun reset() {
+        _state.update { it.copy(token = "", connecting = false, error = null) }
+    }
+
     fun connect() {
         val current = _state.value
         if (!current.canConnect) return

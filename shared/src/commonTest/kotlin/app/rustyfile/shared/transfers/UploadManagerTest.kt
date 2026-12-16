@@ -17,8 +17,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -117,6 +120,37 @@ class UploadManagerTest {
         assertIs<AppResult.Success<Unit>>(result)
         assertNull(queue.byId(task.id), "completed uploads are pruned from the queue")
         assertEquals(0, patchOffset)
+        manager.clear()
+    }
+
+    @Test
+    fun emitsCompletionEventWhenUploadFinishes() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/done.bin".toPath()) { write(ByteArray(4)) }
+
+        val (manager, _) = manager(fs, dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Post ->
+                    respond("", HttpStatusCode.Created, headersOf(HttpHeaders.Location, "/api/tus/up3"))
+                HttpMethod.Head ->
+                    respond("", HttpStatusCode.OK, headersOf("Upload-Offset", "0"))
+                HttpMethod.Patch ->
+                    respond("", HttpStatusCode.NoContent, headersOf("Upload-Offset", "4"))
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val completed = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            manager.completed.collect { completed += it }
+        }
+
+        manager.enqueue("/data/done.bin", "")
+        manager.processQueue()
+        advanceUntilIdle()
+
+        assertEquals(listOf("done.bin"), completed)
         manager.clear()
     }
 

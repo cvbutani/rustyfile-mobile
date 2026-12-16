@@ -62,6 +62,7 @@ import app.rustyfile.android.work.SyncWorker
 import app.rustyfile.android.work.UploadWorker
 import app.rustyfile.shared.AppContainer
 import app.rustyfile.shared.data.UploadState
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity() {
                                         darkMediaOpen = darkMedia
                                     },
                                     onDisconnect = {
+                                        container.loginStateHolder.reset()
                                         scope.launch { container.authRepository.clear() }
                                     },
                                 )
@@ -225,6 +227,12 @@ private fun SignedInRoot(
         val message = notice ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         browseViewModel.clearNotice()
+    }
+
+    LaunchedEffect(container.uploadManager) {
+        container.uploadManager.completed.collect { filename ->
+            snackbarHostState.showSnackbar("Upload complete · $filename")
+        }
     }
 
     // Detail routes (Editor / Image / Media) sit above the root shell.
