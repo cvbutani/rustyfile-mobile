@@ -4,4 +4,11 @@
     <style name="Theme.RustyFile" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/foundry_ground</item>
     </style>
+
+    <!-- Launch theme read by installSplashScreen(): rust foundry ground with the Cast Plate app icon. -->
+    <style name="Theme.RustyFile.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.RustyFile</item>
+    </style>
 </resources>

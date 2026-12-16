@@ -3,10 +3,13 @@ package com.sonicstarsolutions.rustyfiles.app
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -36,9 +39,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -54,6 +60,9 @@ import com.sonicstarsolutions.rustyfiles.app.ui.library.LibraryViewModel
 import com.sonicstarsolutions.rustyfiles.app.ui.library.VersionsRequest
 import com.sonicstarsolutions.rustyfiles.app.ui.login.LoginRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.login.LoginViewModel
+import com.sonicstarsolutions.rustyfiles.app.ui.splash.FoundrySplashScreen
+import com.sonicstarsolutions.rustyfiles.app.ui.splash.SPLASH_FADE_MILLIS
+import com.sonicstarsolutions.rustyfiles.app.ui.splash.SPLASH_HOLD_MILLIS
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.RustyFileTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.transfers.TransfersRoute
@@ -62,23 +71,57 @@ import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
 import com.sonicstarsolutions.rustyfiles.app.work.UploadWorker
 import com.sonicstarsolutions.rustyfiles.shared.AppContainer
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        val app = application as RustyFileApplication
+        splashScreen.setKeepOnScreenCondition { !app.startupComplete.value }
         enableEdgeToEdge()
 
-        val container = (application as RustyFileApplication).container
+        val container = app.container
         val downloadDir = ((getExternalFilesDir(null) ?: filesDir).absolutePath) + "/downloads"
 
         setContent {
             RustyFileTheme {
+                val reducedMotion = FoundryTheme.reducedMotion
+                val coldStart = remember { savedInstanceState == null }
+                var splashVisible by remember { mutableStateOf(coldStart) }
+                val splashAlpha = remember { Animatable(1f) }
+                LaunchedEffect(Unit) {
+                    if (!coldStart) {
+                        splashVisible = false
+                        return@LaunchedEffect
+                    }
+                    val startedAt = SystemClock.uptimeMillis()
+                    // Startup restore only reads local storage; the timeout is a safety net.
+                    withTimeoutOrNull(2500L) {
+                        app.startupComplete.first { it }
+                    }
+                    val elapsed = SystemClock.uptimeMillis() - startedAt
+                    if (elapsed < SPLASH_HOLD_MILLIS) {
+                        delay(SPLASH_HOLD_MILLIS - elapsed)
+                    }
+                    val fadeMillis = if (reducedMotion) 0 else SPLASH_FADE_MILLIS
+                    if (fadeMillis > 0) {
+                        splashAlpha.animateTo(0f, tween(durationMillis = fadeMillis))
+                    } else {
+                        splashAlpha.snapTo(0f)
+                    }
+                    splashVisible = false
+                }
+
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
+                    Box(Modifier.fillMaxSize()) {
                     val session by container.authRepository.session.collectAsStateWithLifecycle()
                     val scope = rememberCoroutineScope()
                     val snackbarHostState = remember { SnackbarHostState() }
@@ -88,9 +131,9 @@ class MainActivity : ComponentActivity() {
                     val view = LocalView.current
                     val systemDark = isSystemInDarkTheme()
 
-                    // The image and media viewers are always dark matte, so their system bars need light icons.
-                    // Read the state during composition so the effect re-runs when a dark viewer opens.
-                    val lightSystemBars = !systemDark && !darkMediaOpen
+                    // The image/media viewers and the rust splash are dark grounds, so their system bars
+                    // need light icons. Read the state during composition so the effect re-runs on changes.
+                    val lightSystemBars = !systemDark && !darkMediaOpen && !splashVisible
                     SideEffect {
                         val window = view.context.findActivity()?.window ?: return@SideEffect
                         val controller = WindowCompat.getInsetsController(window, view)
@@ -165,6 +208,22 @@ class MainActivity : ComponentActivity() {
                                     bottom = if (session != null && isCompact && !detailOpen) 76.dp else 16.dp,
                                 ),
                         )
+                    }
+
+                    if (splashVisible) {
+                        FoundrySplashScreen(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = splashAlpha.value }
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent().changes.forEach { it.consume() }
+                                        }
+                                    }
+                                },
+                        )
+                    }
                     }
                 }
             }

@@ -7,16 +7,187 @@ import UIKit
 
 struct ContentView: View {
     @ObservedObject var viewModel: AppViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var splashVisible = true
+    @State private var splashOpacity: Double = 1
 
     var body: some View {
-        Group {
-            if viewModel.session == nil {
-                LoginView(viewModel: viewModel)
-            } else {
-                MainShellView(viewModel: viewModel)
+        ZStack {
+            Group {
+                if viewModel.session == nil {
+                    LoginView(viewModel: viewModel)
+                } else {
+                    MainShellView(viewModel: viewModel)
+                }
+            }
+            .tint(Color.foundryAccent)
+            .allowsHitTesting(!splashVisible)
+            .accessibilityHidden(splashVisible)
+
+            if splashVisible {
+                FoundrySplashView()
+                    .opacity(splashOpacity)
+                    .zIndex(1)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("RustyFile is starting")
             }
         }
-        .tint(Color.foundryAccent)
+        .task { await holdSplash() }
+    }
+
+    @MainActor
+    private func holdSplash() async {
+        let started = DispatchTime.now().uptimeNanoseconds
+        while !viewModel.startupReady {
+            try? await Task.sleep(nanoseconds: 16_000_000)
+        }
+        let elapsedMs = (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+        if elapsedMs < 950 {
+            try? await Task.sleep(nanoseconds: (950 - elapsedMs) * 1_000_000)
+        }
+        if reduceMotion {
+            splashOpacity = 0
+            splashVisible = false
+        } else {
+            withAnimation(.easeOut(duration: 0.24)) {
+                splashOpacity = 0
+            }
+            try? await Task.sleep(nanoseconds: 260_000_000)
+            splashVisible = false
+        }
+    }
+}
+
+// MARK: - Splash
+
+private struct FoundrySplashView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var detailsVisible = false
+    @State private var pourStart = Date()
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color.foundryLaunchBackground.ignoresSafeArea()
+                VStack(spacing: 0) {
+                    Image("LaunchLockup")
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 200, height: 215)
+                    Spacer().frame(height: 4)
+                    Text("PRIVATE FILE SERVER")
+                        .font(Font(FoundryType.monoUIFont(
+                            size: 10.5,
+                            weight: .medium,
+                            textStyle: .caption,
+                            maxScale: 1.0
+                        )))
+                        .tracking(1.8)
+                        .foregroundStyle(Color.foundryLaunchBone.opacity(0.82))
+                        .lineLimit(1)
+                        .frame(height: 13)
+                        .opacity(detailsVisible ? 1 : 0)
+                    Spacer().frame(height: 24)
+                    SplashPourLine(startDate: pourStart)
+                        .frame(width: 176, height: 14)
+                        .opacity(detailsVisible ? 1 : 0)
+                }
+                // Keeps the lockup centred on screen while the caption and Pour Line sit below.
+                .offset(y: 27.5)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+        }
+        .ignoresSafeArea()
+        .onAppear {
+            pourStart = Date()
+            if reduceMotion {
+                detailsVisible = true
+            } else {
+                withAnimation(.easeOut(duration: 0.24).delay(0.04)) {
+                    detailsVisible = true
+                }
+            }
+        }
+    }
+}
+
+private struct SplashPourLine: View {
+    let startDate: Date
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
+            let progress: CGFloat = reduceMotion ? 0.78 : {
+                let elapsed = timeline.date.timeIntervalSince(startDate)
+                return CGFloat(min(max((elapsed - 0.08) / 0.82, 0.0), 1.0))
+            }()
+            Canvas { context, size in
+                let padY: CGFloat = 3
+                let trackH = size.height - padY * 2
+                let trackRect = CGRect(x: 0, y: padY, width: size.width, height: trackH)
+                context.fill(
+                    Path(roundedRect: trackRect, cornerRadius: 2),
+                    with: .color(Color.foundryLaunchBone.opacity(0.22))
+                )
+                let clamped = min(max(progress, 0), 1)
+                let fillW = size.width * clamped
+                if fillW > 0 {
+                    let inset: CGFloat = 1
+                    let fillH = max(trackH - inset * 2, 1)
+                    let fillRect = CGRect(x: 0, y: padY + inset, width: fillW, height: fillH)
+                    context.fill(
+                        Path(roundedRect: fillRect, cornerRadius: 2),
+                        with: .color(Color.foundryLaunchBone)
+                    )
+                    if clamped < 0.995 {
+                        let band = size.width * 0.16
+                        let start = max(fillW - band, 0)
+                        if fillW > start {
+                            let heatRect = CGRect(x: start, y: padY + inset, width: fillW - start, height: fillH)
+                            context.fill(
+                                Path(roundedRect: heatRect, cornerRadius: 2),
+                                with: .linearGradient(
+                                    Gradient(colors: [
+                                        Color.clear,
+                                        Color.foundryLaunchHeat.opacity(0.55),
+                                        Color.clear,
+                                    ]),
+                                    startPoint: CGPoint(x: start, y: 0),
+                                    endPoint: CGPoint(x: fillW, y: 0)
+                                )
+                            )
+                        }
+                    }
+                    if clamped < 0.999 {
+                        let mW: CGFloat = 2
+                        let mH = trackH + 6
+                        let mLeft = min(max(fillW - mW / 2, 0), size.width - mW)
+                        let mTop = (size.height - mH) / 2
+                        let mRect = CGRect(x: mLeft, y: mTop, width: mW, height: mH)
+                        context.fill(
+                            Path(roundedRect: mRect, cornerRadius: 1),
+                            with: .color(Color.foundryLaunchBone)
+                        )
+                        context.stroke(
+                            Path(roundedRect: mRect, cornerRadius: 1),
+                            with: .color(Color.foundryLaunchMeniscus),
+                            lineWidth: 1
+                        )
+                    }
+                }
+                for t in [0.25, 0.5, 0.75] {
+                    let x = min(max(size.width * t, 0.5), size.width - 0.5)
+                    var path = Path()
+                    path.move(to: CGPoint(x: x, y: padY - 1.5))
+                    path.addLine(to: CGPoint(x: x, y: padY + trackH + 1.5))
+                    context.stroke(
+                        path,
+                        with: .color(Color.foundryLaunchBone.opacity(0.55)),
+                        lineWidth: 1
+                    )
+                }
+            }
+        }
     }
 }
 

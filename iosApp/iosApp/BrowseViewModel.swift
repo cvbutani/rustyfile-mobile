@@ -383,6 +383,9 @@ final class AppViewModel: ObservableObject {
     private var pendingLibraryOpen: String?
 
     @Published private(set) var session: Session?
+    /// True after the persisted session has been restored and observed for the first time.
+    @Published private(set) var startupReady = false
+    private var didFinishStartup = false
     @Published private(set) var loginState: LoginUiState
     @Published private(set) var browseState: BrowseUiState
     @Published private(set) var libraryState: LibraryUiState
@@ -473,6 +476,10 @@ final class AppViewModel: ObservableObject {
                 namePrompt = nil
                 namePromptText = ""
                 deletePrompt = nil
+            }
+            if !didFinishStartup {
+                didFinishStartup = true
+                startupReady = true
             }
         }
     }
