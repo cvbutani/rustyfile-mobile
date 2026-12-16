@@ -11,11 +11,11 @@ The R's 45° sheared leg echoes the plate's cut corner and the Pour Line's found
 **Approved versions**
 - **Primary horizontal:** colour symbol + Ink wordmark on Bone/Ground/white.
 - **Stacked:** square and narrow formats, social avatars, stickers.
-- **Symbol only:** app icon, favicon, avatar.
+- **Symbol only:** app icon, avatar, very small UI.
 - **Wordmark only:** where the brand is already established in context.
 - **Reversed:** Bone symbol/wordmark on Rust, Ink or dark grounds.
 - **Dark-ground colour:** Bright Rust symbol + Charcoal wordmark on near-black.
-- **Small-size cut:** favicon/web icon/SVG favicon omits the rivet hole for clarity below 24 px.
+- **Small-size cut:** favicon and very small UI omit the rivet hole for clarity below 24 px.
 - **Masters:** `masters/` are the editable vector sources; `logo/` contains named usage variants; `app-icons/` contains icon artwork.
 
 ## 2. Clear space
@@ -32,7 +32,7 @@ Define **X = the width of the R's vertical stem** (≈ 14.5% of the plate width;
 | Favicon / small cut (no rivet) | 16 px | 6 mm |
 | Wordmark only | 120 px wide | 25 mm wide |
 
-The primary symbol reads at 24 px; at 16 px use the **small-size cut** (`logo/rustyfiles-symbol-small.svg` / `app-icons/favicon.*`).
+The primary symbol reads at 24 px; at 16 px use the **small-size cut** (`logo/rustyfiles-symbol-small.svg`).
 
 ## 4. Colour
 
@@ -52,7 +52,7 @@ CMYK values are approximate conversions; confirm with printer proofs. Pantone ma
 - **Bone plate + Charcoal/Bone wordmark** on Ink `#1B1916` or `#141210`: Bone on `#141210` 17.02:1. (`logo/...-reversed.svg`)
 - **Bright Rust plate + Charcoal wordmark** on `#141210`: Bright Rust on dark 6.59:1. (`logo/...-color-dark.svg`)
 - **Bone mark on Rust tile** (app icon): Bone on Rust 4.96:1. (`app-icons/rustyfiles-app-icon.svg`)
-- **Ink/Black or White one-colour** on high-contrast grounds: use `logo/...-ink.svg`, `...-white.svg`, `exports/rustyfiles-black.svg`, `exports/rustyfiles-white.svg`.
+- **Ink/Black or White one-colour** on high-contrast grounds: use `logo/...-ink.svg` or `...-white.svg`.
 - **Rust mono on light** (`logo/rustyfiles-logo-horizontal-mono-rust.svg`) for single-colour brand applications.
 
 The cut-out R and punch hole must stay **transparent** so the approved background shows through. Never fill them with a second ink.
@@ -66,16 +66,13 @@ The cut-out R and punch hole must stay **transparent** so the approved backgroun
 - **Licences:** Barlow & Barlow Condensed and DM Mono are SIL Open Font License; licence files live in the app repository under `iosApp/iosApp/Fonts/`. Fonts are bundled in the app; web fallback: `system-ui, -apple-system, 'Segoe UI', Arial, sans-serif` (condensed display fallback: `'Arial Narrow', sans-serif`).
 - The wordmark paths were generated from the bundled Barlow Condensed Bold font and must not be reconstructed from another typeface.
 
-## 6. App icon and web icons
+## 6. App icons
 
-- **Primary app icon:** `app-icons/rustyfiles-app-icon.svg` — full-bleed Rust `#B8431C` tile with Bone Cast Plate (rivet included); platform applies its own rounded mask. PNGs: `rustyfiles-app-icon-1024.png`, `-512.png`, `-180.png`.
-- **Rounded preview:** `app-icons/rustyfiles-app-icon-rounded.svg` (not for iOS full-bleed submissions; for web/PWA preview).
-- **Android adaptive:** use `app-icons/android-adaptive-foreground.xml` (Bone vector, 108 dp, 50 dp plate inside the 66 dp safe zone) with a `#B8431C` background layer. Preview: `app-icons/android-adaptive-preview.svg`.
+- **Primary app icon:** `app-icons/rustyfiles-app-icon.svg` — full-bleed Rust `#B8431C` tile with Bone Cast Plate (rivet included); platform applies its own rounded mask. Native wiring: Android adaptive layers in `androidApp/src/main/res/`; iOS `AppIcon-1024.png` in `iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/`.
+- **Android adaptive:** use `app-icons/android-adaptive-foreground.xml` (Bone vector, 108 dp, 50 dp plate inside the 66 dp safe zone) with a `#B8431C` background layer.
 - **Android themed / monochrome:** add `app-icons/android-adaptive-monochrome.xml` as the `<monochrome>` layer (wired as `drawable/ic_launcher_monochrome.xml` in the app). It is a single-colour Cast Plate mask whose R and rivet are true transparent cut-outs (`fillType="evenOdd"`), so Android 13+ can tint it from the user's wallpaper/theme in light or dark. Do not bake colour, gradients or white knock-outs into this layer.
-- **iOS appearances:** `AppIcon.appiconset` carries Light (default: Rust `#B8431C` tile + Bone plate), Dark (`rustyfiles-app-icon-dark.png`: transparent canvas with Bright Rust `#F27545` plate, system supplies the dark backdrop) and Tinted (`rustyfiles-app-icon-tinted.png`: opaque grayscale, light plate on black so the system maps its luminance to the user's tint). Keep the same Cast Plate geometry in all three.
-- **Maskable:** `app-icons/rustyfiles-app-icon-maskable.svg` / `-512.png` (plate 50% of tile to respect the 80% safe circle).
-- **Favicon and web/PWA:** `exports/favicon.ico`, `exports/favicon.svg`, `exports/favicon-16/32/48.png`, `exports/apple-touch-icon.png`, `exports/icon-192.png`, `exports/icon-512.png`, `exports/maskable-512.png`, `exports/site.webmanifest`, `exports/head-snippet.html`. These use the simplified small-size cut (no rivet hole) for clearer 16–48 px rendering.
-- `exports/rustyfiles-app-icon*.svg/png` is the small-cut version generated from the symbol master; use `app-icons/rustyfiles-app-icon*` when you want the full rivet detail.
+- **iOS appearances:** `AppIcon.appiconset` carries Light (default: Rust `#B8431C` tile + Bone plate), Dark (`app-icons/rustyfiles-app-icon-dark.svg` → `AppIcon-1024-Dark.png`: transparent canvas with Bright Rust `#F27545` plate, system supplies the dark backdrop) and Tinted (`app-icons/rustyfiles-app-icon-tinted.svg` → `AppIcon-1024-Tinted.png`: opaque grayscale, light plate on black so the system maps its luminance to the user's tint). Keep the same Cast Plate geometry in all three.
+- **Raster exports:** PNG/ICO/web/PWA exports are intentionally not kept in the repo; regenerate them from the vector masters or icon sources when a store listing or web surface needs them. Native iOS PNGs live only in `iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/`.
 
 ## 7. Don'ts
 
@@ -90,4 +87,4 @@ The cut-out R and punch hole must stay **transparent** so the approved backgroun
 
 ## 8. Contact
 
-Brand design owner: **Sonic Star Solutions**. For usage questions, open an issue in the RustyFile Mobile repository or contact the maintainer. Master files live in `masters/`; production exports in `logo/`, `app-icons/` and `exports/`.
+Brand design owner: **Sonic Star Solutions**. For usage questions, open an issue in the RustyFile Mobile repository or contact the maintainer. Master files live in `masters/`; vector variants in `logo/`; icon sources in `app-icons/`.
