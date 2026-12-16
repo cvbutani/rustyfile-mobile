@@ -15,6 +15,7 @@ import com.sonicstarsolutions.rustyfiles.shared.network.dto.SystemStatsDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.TrashListDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.VersionListDto
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.head
@@ -64,10 +65,12 @@ class ApiClient(
         ignoreUnknownKeys = true
         explicitNulls = false
     },
+    /** Called with the rejected token whenever an authenticated request returns HTTP 401. */
+    private val onUnauthorized: suspend (String) -> Unit = {},
 ) {
     /** Verifies that `token` is accepted by the server at `serverUrl`. */
     suspend fun validateToken(serverUrl: String, token: String): AppResult<Unit> =
-        when (val result = getText(url(serverUrl, "/api/fs"), token)) {
+        when (val result = getText(url(serverUrl, "/api/fs"), token, notifyUnauthorized = false)) {
             is AppResult.Failure -> result
             is AppResult.Success -> AppResult.Success(Unit)
         }
@@ -186,7 +189,7 @@ class ApiClient(
                 ?: return AppResult.Failure(AppError.Unexpected("Missing Location header"))
             AppResult.Success(location.substringAfterLast('/'))
         } else {
-            AppResult.Failure(response.toApiError())
+            AppResult.Failure(response.toApiError(token))
         }
     } catch (e: CancellationException) {
         throw e
@@ -222,7 +225,7 @@ class ApiClient(
         } else if (response.status.value == 460) {
             AppResult.Failure(AppError.Unexpected("Chunk checksum mismatch"))
         } else {
-            AppResult.Failure(response.toApiError())
+            AppResult.Failure(response.toApiError(token))
         }
     } catch (e: CancellationException) {
         throw e
@@ -243,7 +246,7 @@ class ApiClient(
         if (response.status.isSuccess()) {
             AppResult.Success(response.headers["Upload-Offset"]?.toLongOrNull() ?: 0L)
         } else {
-            AppResult.Failure(response.toApiError())
+            AppResult.Failure(response.toApiError(token))
         }
     } catch (e: CancellationException) {
         throw e
@@ -260,7 +263,7 @@ class ApiClient(
             bearer(token)
             header("Tus-Resumable", "1.0.0")
         }
-        if (response.status.isSuccess()) AppResult.Success(Unit) else AppResult.Failure(response.toApiError())
+        if (response.status.isSuccess()) AppResult.Success(Unit) else AppResult.Failure(response.toApiError(token))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -284,7 +287,7 @@ class ApiClient(
         if (response.status.isSuccess()) {
             AppResult.Success(response.headers[HttpHeaders.ETag])
         } else {
-            AppResult.Failure(response.toApiError())
+            AppResult.Failure(response.toApiError(token))
         }
     } catch (e: CancellationException) {
         throw e
@@ -333,7 +336,11 @@ class ApiClient(
         url(serverUrl, "/api/archive/download"),
         token,
         targetPath,
-    ) { parameter("path", path) }
+        configure = {
+            parameter("path", path)
+            timeout { requestTimeoutMillis = ARCHIVE_REQUEST_TIMEOUT_MS }
+        },
+    )
 
     /** Extracts an archive on the server (default destination: sibling directory). */
     suspend fun extractArchive(
@@ -344,6 +351,7 @@ class ApiClient(
     ): AppResult<Unit> = send(HttpMethod.Post, url(serverUrl, "/api/archive/extract"), token) {
         contentType(ContentType.Application.Json)
         setBody(ExtractBody(path, destination))
+        timeout { requestTimeoutMillis = ARCHIVE_REQUEST_TIMEOUT_MS }
     }.mapUnit()
 
     /** Storage usage of the served root and internal directories. */
@@ -505,7 +513,7 @@ class ApiClient(
             configure()
         }
         if (!response.status.isSuccess()) {
-            AppResult.Failure(response.toApiError())
+            AppResult.Failure(response.toApiError(token))
         } else {
             val target = targetPath.toPath()
             target.parent?.let { fileSystem.createDirectories(it) }
@@ -537,7 +545,7 @@ class ApiClient(
         if (response.status.isSuccess()) {
             AppResult.Success(response)
         } else {
-            AppResult.Failure(response.toApiError())
+            AppResult.Failure(response.toApiError(token))
         }
     } catch (e: CancellationException) {
         throw e
@@ -563,6 +571,7 @@ class ApiClient(
         url: String,
         token: String,
         configure: HttpRequestBuilder.() -> Unit = {},
+        notifyUnauthorized: Boolean = true,
     ): AppResult<String> = try {
         val response = httpClient.get(url) {
             bearer(token)
@@ -571,7 +580,7 @@ class ApiClient(
         if (response.status.isSuccess()) {
             AppResult.Success(response.bodyAsText())
         } else {
-            AppResult.Failure(response.toApiError())
+            AppResult.Failure(response.toApiError(if (notifyUnauthorized) token else null))
         }
     } catch (e: CancellationException) {
         throw e
@@ -583,8 +592,11 @@ class ApiClient(
         url: String,
         token: String,
         configure: HttpRequestBuilder.() -> Unit = {},
+        notifyUnauthorized: Boolean = true,
         decode: (String) -> T,
-    ): AppResult<T> = when (val result = getText(url, token, configure)) {
+    ): AppResult<T> = when (
+        val result = getText(url, token, configure, notifyUnauthorized = notifyUnauthorized)
+    ) {
         is AppResult.Failure -> result
         is AppResult.Success -> try {
             AppResult.Success(decode(result.value))
@@ -608,7 +620,7 @@ class ApiClient(
             copyChannel(channel, buffer)
             AppResult.Success(buffer.readByteArray())
         } else {
-            AppResult.Failure(response.toApiError())
+            AppResult.Failure(response.toApiError(token))
         }
     } catch (e: CancellationException) {
         throw e
@@ -616,10 +628,17 @@ class ApiClient(
         AppResult.Failure(AppError.Network(e.message ?: "Network request failed"))
     }
 
-    private suspend fun HttpResponse.toApiError(): AppError {
+    private suspend fun HttpResponse.toApiError(bearerToken: String? = null): AppError {
         val message = runCatching {
             json.decodeFromString<ErrorBody>(bodyAsText()).error
         }.getOrElse { status.description }
+        if (bearerToken != null && status.value == 401) {
+            try {
+                onUnauthorized(bearerToken)
+            } catch (_: Exception) {
+                // The error response is still returned to the caller.
+            }
+        }
         return AppError.Http(status.value, message)
     }
 
@@ -645,6 +664,9 @@ class ApiClient(
 }
 
 private const val STREAM_BUFFER_BYTES = 64 * 1024
+
+/** Archive extraction/download can queue behind the server's archive semaphore (up to 5 min). */
+private const val ARCHIVE_REQUEST_TIMEOUT_MS = 300_000L
 
 /** Session length requested for signed media URLs: long enough for a full movie. */
 private const val MEDIA_PLAYBACK_TTL_SECS = 6 * 60 * 60L

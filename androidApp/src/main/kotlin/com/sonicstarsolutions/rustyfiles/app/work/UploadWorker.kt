@@ -4,13 +4,17 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.sonicstarsolutions.rustyfiles.app.RustyFileApplication
+import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.core.isUnauthorized
+import java.util.concurrent.TimeUnit
 
 /**
  * Drains the persisted TUS upload queue as a foreground WorkManager job, so
@@ -22,9 +26,16 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         setForeground(createForegroundInfo())
 
         val container = (applicationContext as RustyFileApplication).container
-        return when (container.uploadManager.processQueue()) {
+        return when (val result = container.uploadManager.processQueue()) {
             is AppResult.Success -> Result.success()
-            is AppResult.Failure -> Result.retry()
+            is AppResult.Failure ->
+                if (result.error.isUnauthorized || result.error is AppError.Validation) {
+                    // Signed out (revoked token or disconnected); wait for the user to reconnect.
+                    Result.failure()
+                } else {
+                    // 429s stay QUEUED and retry with exponential backoff.
+                    Result.retry()
+                }
         }
     }
 
@@ -50,7 +61,9 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     companion object {
         fun enqueue(context: Context) {
             WorkManager.getInstance(context).enqueue(
-                OneTimeWorkRequestBuilder<UploadWorker>().build(),
+                OneTimeWorkRequestBuilder<UploadWorker>()
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .build(),
             )
         }
     }

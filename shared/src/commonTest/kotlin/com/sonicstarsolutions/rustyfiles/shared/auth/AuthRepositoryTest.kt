@@ -113,5 +113,65 @@ class AuthRepositoryTest {
         assertNull(tokenStore.token)
         assertNull(settingsStore.serverUrl)
         assertNull(repository.session.value)
+        assertNull(repository.sessionEndedReason.value)
+    }
+
+    @Test
+    fun invalidateWipesStorageAndPublishesReason() = runTest {
+        val tokenStore = FakeTokenStore("rf_stored")
+        val settingsStore = FakeSettingsStore("http://srv")
+        val repository = StoredAuthRepository(tokenStore, settingsStore, successValidator)
+        repository.restore()
+
+        repository.invalidate(expiredToken = "rf_stored")
+
+        assertNull(tokenStore.token)
+        assertNull(settingsStore.serverUrl)
+        assertNull(repository.session.value)
+        assertEquals(SESSION_REVOKED_MESSAGE, repository.sessionEndedReason.value)
+    }
+
+    @Test
+    fun invalidateIgnoresStaleRejectionForAnOlderToken() = runTest {
+        val tokenStore = FakeTokenStore("rf_new")
+        val settingsStore = FakeSettingsStore("http://srv")
+        val repository = StoredAuthRepository(tokenStore, settingsStore, successValidator)
+        repository.restore()
+
+        repository.invalidate(expiredToken = "rf_old")
+
+        assertEquals("rf_new", tokenStore.token)
+        assertEquals("http://srv", settingsStore.serverUrl)
+        assertTrue(repository.session.value != null)
+        assertNull(repository.sessionEndedReason.value)
+    }
+
+    @Test
+    fun invalidateIgnoredAfterManualClearDoesNotShowAnEndedNotice() = runTest {
+        val tokenStore = FakeTokenStore("rf_old")
+        val settingsStore = FakeSettingsStore("http://srv")
+        val repository = StoredAuthRepository(tokenStore, settingsStore, successValidator)
+        repository.restore()
+        repository.clear()
+
+        repository.invalidate(expiredToken = "rf_old")
+
+        assertNull(repository.session.value)
+        assertNull(repository.sessionEndedReason.value)
+    }
+
+    @Test
+    fun saveSessionClearsAnEarlierEndedNotice() = runTest {
+        val tokenStore = FakeTokenStore("rf_old")
+        val settingsStore = FakeSettingsStore("http://srv")
+        val repository = StoredAuthRepository(tokenStore, settingsStore, successValidator)
+        repository.restore()
+        repository.invalidate(expiredToken = "rf_old")
+        assertTrue(repository.sessionEndedReason.value != null)
+
+        val result = repository.saveSession("http://srv", "rf_new")
+
+        assertIs<AppResult.Success<Session>>(result)
+        assertNull(repository.sessionEndedReason.value)
     }
 }

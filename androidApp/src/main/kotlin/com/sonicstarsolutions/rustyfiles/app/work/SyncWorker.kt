@@ -1,6 +1,7 @@
 package com.sonicstarsolutions.rustyfiles.app.work
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -10,21 +11,30 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.sonicstarsolutions.rustyfiles.app.RustyFileApplication
+import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.core.isUnauthorized
 import java.util.concurrent.TimeUnit
 
 /** Runs a delta sync in the background via WorkManager. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as RustyFileApplication).container
-        return when (container.syncEngine.sync()) {
+        return when (val result = container.syncEngine.sync()) {
             is AppResult.Success -> Result.success()
-            is AppResult.Failure -> Result.retry()
+            is AppResult.Failure ->
+                if (result.error.isUnauthorized || result.error is AppError.Validation) {
+                    // The shared API layer already signed out on 401; do not spin on it.
+                    Result.failure()
+                } else {
+                    Result.retry()
+                }
         }
     }
 
     companion object {
         private const val UNIQUE_PERIODIC = "rustyfile-sync-periodic"
+        private const val BACKOFF_SECONDS = 30L
 
         private fun constraints(): Constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -34,6 +44,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(constraints())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_PERIODIC,
@@ -46,6 +57,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         fun syncNow(context: Context) {
             val request = OneTimeWorkRequestBuilder<SyncWorker>()
                 .setConstraints(constraints())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context).enqueue(request)
         }

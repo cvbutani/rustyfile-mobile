@@ -269,6 +269,15 @@ private fun ConnectForm(
         )
     }
 
+    state.notice?.let { notice ->
+        Banner(
+            kind = BannerKind.Warning,
+            title = "Session ended.",
+            body = notice,
+            modifier = Modifier.padding(bottom = 14.dp),
+        )
+    }
+
     SectionLabel("Server URL")
     Spacer(Modifier.height(4.dp))
     FoundryTextField(

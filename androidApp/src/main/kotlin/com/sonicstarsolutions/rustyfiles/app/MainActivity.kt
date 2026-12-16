@@ -102,6 +102,15 @@ class MainActivity : ComponentActivity() {
                         val current = session
                         if (current != null) {
                             SyncWorker.syncNow(this@MainActivity)
+                            if (container.uploadManager.uploads.value.any {
+                                    it.state == UploadState.QUEUED ||
+                                        it.state == UploadState.UPLOADING ||
+                                        it.state == UploadState.PAUSED
+                                }
+                            ) {
+                                // Resume uploads left QUEUED after a revoked token was replaced.
+                                UploadWorker.enqueue(this@MainActivity)
+                            }
                             if (wasSignedOut) {
                                 wasSignedOut = false
                                 snackbarHostState.showSnackbar("Connected to ${serverHost(current.serverUrl)}")
@@ -189,6 +198,7 @@ private fun SignedInRoot(
             container.fileRepository,
             container.uploadManager,
             container.libraryStateHolder,
+            container.authRepository,
             downloadDir,
             onUploadQueued = { UploadWorker.enqueue(context) },
         ),

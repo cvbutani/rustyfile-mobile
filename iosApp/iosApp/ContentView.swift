@@ -344,6 +344,14 @@ private struct LoginView: View {
 
     @ViewBuilder
     private var connectForm: some View {
+        if let notice = loginState.notice, !notice.isEmpty {
+            FoundryBanner(
+                tone: .warning,
+                title: "Session ended.",
+                message: notice
+            )
+            .padding(.bottom, 14)
+        }
         if let error = loginState.error, !error.isEmpty {
             FoundryBanner(
                 tone: .error,
@@ -536,7 +544,7 @@ private struct TokenHelpSheet: View {
                     .foregroundStyle(Color.foundryInk)
                     .padding(.top, 26)
                     .accessibilityAddTraits(.isHeader)
-                Text("Tokens are created on the server, not in the mobile app. It takes about a minute.")
+                Text("Tokens are created on the server. They are revoked if the password or two-factor settings change.")
                     .font(.subheadline)
                     .foregroundStyle(Color.foundryInkSecondary)
                     .lineSpacing(2)

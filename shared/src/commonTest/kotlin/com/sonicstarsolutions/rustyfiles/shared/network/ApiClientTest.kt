@@ -2,6 +2,8 @@ package com.sonicstarsolutions.rustyfiles.shared.network
 
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.core.isRateLimited
+import com.sonicstarsolutions.rustyfiles.shared.core.message
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.DirListingDto
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
@@ -17,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class ApiClientTest {
     private fun MockRequestHandleScope.json(body: String) =
@@ -63,6 +66,76 @@ class ApiClientTest {
         val error = assertIs<AppError.Http>(failure.error)
         assertEquals(401, error.status)
         assertEquals("Invalid or expired API token", error.message)
+    }
+
+    @Test
+    fun unauthorizedOnAuthenticatedCallNotifiesWithTheRejectedToken() = runTest {
+        val rejected = mutableListOf<String>()
+        val api = ApiClient(
+            HttpClientFactory().create(
+                MockEngine {
+                    respond(
+                        content = """{"error":"Invalid or expired API token"}""",
+                        status = HttpStatusCode.Unauthorized,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                },
+            ),
+            onUnauthorized = { rejected += it },
+        )
+
+        val result = api.listDirectory("http://srv", "rf_stale")
+
+        assertIs<AppResult.Failure>(result)
+        assertEquals(listOf("rf_stale"), rejected)
+    }
+
+    @Test
+    fun tokenValidationAloneDoesNotTriggerSessionInvalidation() = runTest {
+        val rejected = mutableListOf<String>()
+        val api = ApiClient(
+            HttpClientFactory().create(
+                MockEngine {
+                    respond(
+                        content = """{"error":"Invalid or expired API token"}""",
+                        status = HttpStatusCode.Unauthorized,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                },
+            ),
+            onUnauthorized = { rejected += it },
+        )
+
+        assertIs<AppResult.Failure>(api.validateToken("http://srv", "rf_bad"))
+        assertTrue(rejected.isEmpty())
+    }
+
+    @Test
+    fun unauthorizedOnTusRequestNotifiesWithTheRejectedToken() = runTest {
+        val rejected = mutableListOf<String>()
+        val api = ApiClient(
+            HttpClientFactory().create(
+                MockEngine {
+                    respond(
+                        content = """{"error":"Invalid or expired API token"}""",
+                        status = HttpStatusCode.Unauthorized,
+                    )
+                },
+            ),
+            onUnauthorized = { rejected += it },
+        )
+
+        val result = api.createUpload("http://srv", "rf_stale", "a.bin", "", 4)
+
+        assertIs<AppResult.Failure>(result)
+        assertEquals(listOf("rf_stale"), rejected)
+    }
+
+    @Test
+    fun rateLimitedErrorSuggestsRetryingLater() {
+        val error = AppError.Http(429, "Rate limit exceeded. Please slow down.")
+        assertTrue(error.isRateLimited)
+        assertTrue(error.message().contains("Try again", ignoreCase = true))
     }
 
     @Test

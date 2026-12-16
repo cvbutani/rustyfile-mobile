@@ -605,7 +605,7 @@ fun FoundryHelpSheet(onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Tokens are created on the server, not in the mobile app. It takes about a minute.",
+                text = "Tokens are created on the server. They are revoked if the password or two-factor settings change.",
                 style = type.body.copy(color = colors.inkSecondary),
             )
             Spacer(Modifier.height(18.dp))
