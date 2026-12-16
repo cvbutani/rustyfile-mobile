@@ -7,13 +7,13 @@ plugins {
 }
 
 android {
-    namespace = "app.rustyfile.android"
+    namespace = "com.sonicstarsolutions.rustyfiles.app"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     // Compose 1.13 / Material3 1.5 AARs require compileSdk 37.1+.
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "app.rustyfile.android"
+        applicationId = "com.sonicstarsolutions.rustyfiles.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1

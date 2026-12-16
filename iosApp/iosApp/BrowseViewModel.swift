@@ -9,7 +9,7 @@ import Shared
 /// Implemented in Swift because the Keychain API is far safer to express here than through
 /// Kotlin/Native cinterop.
 final class KeychainTokenStore: TokenStore {
-    private let service = "app.rustyfile.token"
+    private let service = "com.sonicstarsolutions.rustyfiles.app.token"
     private let account = "api-token"
 
     private var baseQuery: [String: Any] {
@@ -221,7 +221,7 @@ private extension KotlinByteArray {
 /// call from `AppViewModel.init`.
 final class SyncScheduler {
     static let shared = SyncScheduler()
-    private static let taskIdentifier = "app.rustyfile.refresh"
+    private static let taskIdentifier = "com.sonicstarsolutions.rustyfiles.app.refresh"
 
     private var container: AppContainer?
 
@@ -261,7 +261,7 @@ final class SyncScheduler {
     }
 }
 
-/// Runs pending uploads from a `BGProcessingTask` (`app.rustyfile.upload`).
+/// Runs pending uploads from a `BGProcessingTask` (`com.sonicstarsolutions.rustyfiles.app.upload`).
 ///
 /// Background continuation here is best-effort: iOS grants a limited execution
 /// window, and the task drains whatever is queued via `UploadManager.processQueue()`.
@@ -271,7 +271,7 @@ final class SyncScheduler {
 /// `HEAD` before continuing from that offset.
 final class UploadScheduler {
     static let shared = UploadScheduler()
-    private static let taskIdentifier = "app.rustyfile.upload"
+    private static let taskIdentifier = "com.sonicstarsolutions.rustyfiles.app.upload"
 
     private var container: AppContainer?
 

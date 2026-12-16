@@ -12,7 +12,7 @@ kotlin {
     // AGP 9 no longer allows com.android.library together with the KMP plugin, so the Android
     // target is declared with the Android-KMP library plugin (com.android.kotlin.multiplatform.library).
     android {
-        namespace = "app.rustyfile.shared"
+        namespace = "com.sonicstarsolutions.rustyfiles.shared"
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
 
@@ -74,7 +74,7 @@ sqldelight {
     databases {
         // Tables (.sq files) are added under src/commonMain/sqldelight in Phase 3.
         create("RustyFileDatabase") {
-            packageName.set("app.rustyfile.shared.db")
+            packageName.set("com.sonicstarsolutions.rustyfiles.shared.db")
         }
     }
 }

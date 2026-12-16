@@ -1,0 +1,374 @@
+package com.sonicstarsolutions.rustyfiles.app
+
+import android.app.Activity
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sonicstarsolutions.rustyfiles.app.ui.browse.BrowseRoute
+import com.sonicstarsolutions.rustyfiles.app.ui.browse.BrowseViewModel
+import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryBottomBar
+import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryNavigationRail
+import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundrySnackbarHost
+import com.sonicstarsolutions.rustyfiles.app.ui.components.RootTab
+import com.sonicstarsolutions.rustyfiles.app.ui.components.serverHost
+import com.sonicstarsolutions.rustyfiles.app.ui.library.LibraryRoute
+import com.sonicstarsolutions.rustyfiles.app.ui.library.LibraryViewModel
+import com.sonicstarsolutions.rustyfiles.app.ui.library.VersionsRequest
+import com.sonicstarsolutions.rustyfiles.app.ui.login.LoginRoute
+import com.sonicstarsolutions.rustyfiles.app.ui.login.LoginViewModel
+import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
+import com.sonicstarsolutions.rustyfiles.app.ui.theme.RustyFileTheme
+import com.sonicstarsolutions.rustyfiles.app.ui.transfers.TransfersRoute
+import com.sonicstarsolutions.rustyfiles.app.ui.transfers.TransfersViewModel
+import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
+import com.sonicstarsolutions.rustyfiles.app.work.UploadWorker
+import com.sonicstarsolutions.rustyfiles.shared.AppContainer
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val container = (application as RustyFileApplication).container
+        val downloadDir = ((getExternalFilesDir(null) ?: filesDir).absolutePath) + "/downloads"
+
+        setContent {
+            RustyFileTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    val session by container.authRepository.session.collectAsStateWithLifecycle()
+                    val scope = rememberCoroutineScope()
+                    val snackbarHostState = remember { SnackbarHostState() }
+                    var wasSignedOut by remember { mutableStateOf(session == null) }
+                    var detailOpen by remember { mutableStateOf(false) }
+                    var darkMediaOpen by remember { mutableStateOf(false) }
+                    val view = LocalView.current
+                    val systemDark = isSystemInDarkTheme()
+
+                    // The image and media viewers are always dark matte, so their system bars need light icons.
+                    // Read the state during composition so the effect re-runs when a dark viewer opens.
+                    val lightSystemBars = !systemDark && !darkMediaOpen
+                    SideEffect {
+                        val window = view.context.findActivity()?.window ?: return@SideEffect
+                        val controller = WindowCompat.getInsetsController(window, view)
+                        controller.isAppearanceLightStatusBars = lightSystemBars
+                        controller.isAppearanceLightNavigationBars = lightSystemBars
+                    }
+
+                    LaunchedEffect(session) {
+                        val current = session
+                        if (current != null) {
+                            SyncWorker.syncNow(this@MainActivity)
+                            if (wasSignedOut) {
+                                wasSignedOut = false
+                                snackbarHostState.showSnackbar("Connected to ${serverHost(current.serverUrl)}")
+                            }
+                        } else {
+                            wasSignedOut = true
+                            detailOpen = false
+                            darkMediaOpen = false
+                        }
+                    }
+
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val isCompact = maxWidth < 600.dp
+                        val isTablet = !isCompact
+
+                        Box(Modifier.fillMaxSize()) {
+                            if (session == null) {
+                                LoginRoute(
+                                    viewModel = viewModel(
+                                        factory = LoginViewModel.factory(container.loginStateHolder),
+                                    ),
+                                    isTablet = isTablet,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                SignedInRoot(
+                                    container = container,
+                                    downloadDir = downloadDir,
+                                    isCompact = isCompact,
+                                    isTablet = isTablet,
+                                    snackbarHostState = snackbarHostState,
+                                    onDetailVisibilityChanged = { open, darkMedia ->
+                                        detailOpen = open
+                                        darkMediaOpen = darkMedia
+                                    },
+                                    onDisconnect = {
+                                        container.loginStateHolder.reset()
+                                        scope.launch { container.authRepository.clear() }
+                                    },
+                                )
+                            }
+                        }
+
+                        FoundrySnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    bottom = if (session != null && isCompact && !detailOpen) 76.dp else 16.dp,
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+private fun SignedInRoot(
+    container: AppContainer,
+    downloadDir: String,
+    isCompact: Boolean,
+    isTablet: Boolean,
+    snackbarHostState: SnackbarHostState,
+    onDetailVisibilityChanged: (Boolean, Boolean) -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val colors = FoundryTheme.colors
+    val context: Context = LocalContext.current
+
+    val browseViewModel: BrowseViewModel = viewModel(
+        factory = BrowseViewModel.factory(
+            container.browseStateHolder,
+            container.fileRepository,
+            container.uploadManager,
+            container.libraryStateHolder,
+            downloadDir,
+            onUploadQueued = { UploadWorker.enqueue(context) },
+        ),
+    )
+    val libraryViewModel: LibraryViewModel = viewModel(
+        factory = LibraryViewModel.factory(container.libraryStateHolder),
+    )
+    val transfersViewModel: TransfersViewModel = viewModel(
+        factory = TransfersViewModel.factory(
+            container.uploadManager,
+            onUploadQueued = { UploadWorker.enqueue(context) },
+        ),
+    )
+
+    val viewer by browseViewModel.viewer.collectAsStateWithLifecycle()
+    val uploads by browseViewModel.uploads.collectAsStateWithLifecycle()
+    val notice by browseViewModel.notice.collectAsStateWithLifecycle()
+
+    var topLevelName by rememberSaveable { mutableStateOf(RootTab.Files.name) }
+    val topLevel = runCatching { RootTab.valueOf(topLevelName) }.getOrDefault(RootTab.Files)
+    var versionsRequest by remember { mutableStateOf<VersionsRequest?>(null) }
+    var versionsNonce by remember { mutableIntStateOf(0) }
+
+    val badgeCount = uploads.count {
+        it.state == UploadState.UPLOADING || it.state == UploadState.QUEUED || it.state == UploadState.FAILED
+    }
+
+    val darkMedia = viewer is com.sonicstarsolutions.rustyfiles.app.ui.browse.ViewerScreen.Image ||
+        viewer is com.sonicstarsolutions.rustyfiles.app.ui.browse.ViewerScreen.Media
+    LaunchedEffect(viewer != null, darkMedia) {
+        onDetailVisibilityChanged(viewer != null, viewer != null && darkMedia)
+    }
+
+    // Transient confirmations (downloads, saves, uploads) surface as snackbars.
+    LaunchedEffect(notice) {
+        val message = notice ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        browseViewModel.clearNotice()
+    }
+
+    LaunchedEffect(container.uploadManager) {
+        container.uploadManager.completed.collect { filename ->
+            snackbarHostState.showSnackbar("Upload complete · $filename")
+        }
+    }
+
+    // Detail routes (Editor / Image / Media) sit above the root shell.
+    if (viewer != null) {
+        BrowseRoute(
+            viewModel = browseViewModel,
+            isTablet = isTablet,
+            onDisconnect = onDisconnect,
+            onOpenTransfers = { topLevelName = RootTab.Transfers.name },
+            onOpenVersions = { path ->
+                versionsNonce += 1
+                versionsRequest = VersionsRequest(path, versionsNonce)
+                topLevelName = RootTab.Library.name
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+
+    BackHandler(enabled = topLevel != RootTab.Files) {
+        topLevelName = RootTab.Files.name
+    }
+
+    val selectTab: (RootTab) -> Unit = { tab -> topLevelName = tab.name }
+    val openVersions: (String) -> Unit = { path ->
+        versionsNonce += 1
+        versionsRequest = VersionsRequest(path, versionsNonce)
+        topLevelName = RootTab.Library.name
+    }
+    val showMessage: (String) -> Unit = { message ->
+        scope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
+    val content: @Composable (Modifier) -> Unit = { modifier ->
+        TopLevelContent(
+            topLevel = topLevel,
+            browseViewModel = browseViewModel,
+            libraryViewModel = libraryViewModel,
+            transfersViewModel = transfersViewModel,
+            isTablet = isTablet,
+            versionsRequest = versionsRequest,
+            onVersionsRequestConsumed = { versionsRequest = null },
+            onDisconnect = onDisconnect,
+            onOpenTransfers = { selectTab(RootTab.Transfers) },
+            onOpenVersions = openVersions,
+            onOpenPath = { path ->
+                browseViewModel.open(path)
+                selectTab(RootTab.Files)
+            },
+            onBrowseFiles = { selectTab(RootTab.Files) },
+            onShowMessage = showMessage,
+            modifier = modifier,
+        )
+    }
+
+    if (isCompact) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = colors.ground,
+            contentWindowInsets = WindowInsets.statusBars,
+            bottomBar = {
+                FoundryBottomBar(
+                    selected = topLevel,
+                    badgeCount = badgeCount,
+                    onSelect = selectTab,
+                )
+            },
+        ) { padding ->
+            content(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.ground)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            FoundryNavigationRail(
+                selected = topLevel,
+                badgeCount = badgeCount,
+                onSelect = selectTab,
+            )
+            content(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopLevelContent(
+    topLevel: RootTab,
+    browseViewModel: BrowseViewModel,
+    libraryViewModel: LibraryViewModel,
+    transfersViewModel: TransfersViewModel,
+    isTablet: Boolean,
+    versionsRequest: VersionsRequest?,
+    onVersionsRequestConsumed: () -> Unit,
+    onDisconnect: () -> Unit,
+    onOpenTransfers: () -> Unit,
+    onOpenVersions: (String) -> Unit,
+    onOpenPath: (String) -> Unit,
+    onBrowseFiles: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (topLevel) {
+        RootTab.Files -> BrowseRoute(
+            viewModel = browseViewModel,
+            isTablet = isTablet,
+            onDisconnect = onDisconnect,
+            onOpenTransfers = onOpenTransfers,
+            onOpenVersions = onOpenVersions,
+            modifier = modifier,
+        )
+        RootTab.Library -> LibraryRoute(
+            viewModel = libraryViewModel,
+            isTablet = isTablet,
+            versionsRequest = versionsRequest,
+            onVersionsRequestConsumed = onVersionsRequestConsumed,
+            onOpenPath = onOpenPath,
+            onBrowseFiles = onBrowseFiles,
+            onShowMessage = onShowMessage,
+            modifier = modifier,
+        )
+        RootTab.Transfers -> TransfersRoute(
+            viewModel = transfersViewModel,
+            isTablet = isTablet,
+            onBrowseFiles = onBrowseFiles,
+            modifier = modifier,
+        )
+    }
+}
