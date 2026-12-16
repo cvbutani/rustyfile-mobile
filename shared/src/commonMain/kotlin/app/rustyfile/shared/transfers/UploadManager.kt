@@ -157,7 +157,8 @@ class UploadManager(
         queue.setProgress(task.id, offset, tusId)
         refresh()
 
-        fileSystem.source(task.localPath.toPath()).buffer().use { source ->
+        val source = fileSystem.source(task.localPath.toPath()).buffer()
+        try {
             var toSkip = offset
             val discard = ByteArray(DISCARD_BUFFER_BYTES)
             while (toSkip > 0) {
@@ -181,6 +182,8 @@ class UploadManager(
                 queue.setProgress(task.id, offset, tusId)
                 refresh()
             }
+        } finally {
+            source.close()
         }
 
         queue.setState(task.id, UploadState.COMPLETED, null)

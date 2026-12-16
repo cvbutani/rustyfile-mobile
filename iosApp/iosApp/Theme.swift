@@ -293,6 +293,36 @@ enum FoundryAppearance {
     }
 }
 
+// MARK: - Screen title presentation
+
+extension View {
+    /// The design puts the screen title and trailing tools in one row. Native large titles
+    /// reserve an empty 44pt bar row above the title, which leaves a large gap at the top of
+    /// Library/Transfers and pushes every title down on iPhone. `inlineLarge` keeps the
+    /// large Barlow title on the leading edge of that same toolbar row on compact screens.
+    @ViewBuilder
+    func foundryScreenTitle() -> some View {
+        modifier(FoundryScreenTitleModifier())
+    }
+}
+
+private struct FoundryScreenTitleModifier: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if horizontalSizeClass == .compact {
+            if #available(iOS 17.0, *) {
+                content.toolbarTitleDisplayMode(.inlineLarge)
+            } else {
+                content.navigationBarTitleDisplayMode(.large)
+            }
+        } else {
+            content.navigationBarTitleDisplayMode(.large)
+        }
+    }
+}
+
 // MARK: - Haptics (DESIGN.md §8)
 
 enum FoundryHaptics {

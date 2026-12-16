@@ -50,7 +50,7 @@ struct LibraryView: View {
         }
         .background(Color.foundryGround.ignoresSafeArea())
         .navigationTitle("Library")
-        .navigationBarTitleDisplayMode(.large)
+        .foundryScreenTitle()
         .task {
             viewModel.refreshLibrary()
         }
@@ -130,7 +130,7 @@ struct LibraryView: View {
                 title: "Nothing pinned yet",
                 message: "Star a file or folder from its actions sheet and it will wait here.",
                 primaryTitle: "Browse files",
-                primaryAction: { viewModel.selectedTab = .files }
+                primaryAction: { viewModel.browseFilesFromEmptyState() }
             )
         } else {
             FoundryLedgerHeader(
@@ -177,7 +177,7 @@ struct LibraryView: View {
                 title: "No recent activity",
                 message: "Files you open or edit appear here so you can get back to them quickly.",
                 primaryTitle: "Browse files",
-                primaryAction: { viewModel.selectedTab = .files }
+                primaryAction: { viewModel.browseFilesFromEmptyState() }
             )
         } else {
             FoundryLedgerHeader(
@@ -232,7 +232,7 @@ struct LibraryView: View {
                 title: "Trash is empty",
                 message: "Files deleted from the web UI wait here until you restore them or remove them for good.",
                 primaryTitle: "Browse files",
-                primaryAction: { viewModel.selectedTab = .files }
+                primaryAction: { viewModel.browseFilesFromEmptyState() }
             )
         } else {
             FoundryLedgerHeader(
@@ -404,7 +404,7 @@ struct LibraryView: View {
                 title: "See what changed",
                 message: "Pick a file from Files or enter its path above to load earlier versions. The current file is never replaced without a restore step.",
                 primaryTitle: "Pick from Files",
-                primaryAction: { viewModel.selectedTab = .files }
+                primaryAction: { viewModel.browseFilesFromEmptyState() }
             )
         }
     }
