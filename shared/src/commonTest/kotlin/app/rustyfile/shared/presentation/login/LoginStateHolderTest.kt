@@ -64,6 +64,33 @@ class LoginStateHolderTest {
     }
 
     @Test
+    fun resetClearsTokenAndErrorButKeepsServerUrl() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dispatchers = TestDispatchers(dispatcher)
+        val repository = StoredAuthRepository(
+            FakeTokenStore(),
+            FakeSettingsStore(),
+            TokenValidator { _, _ -> AppResult.Failure(AppError.Http(401, "Invalid token")) },
+            dispatchers,
+        )
+        val holder = LoginStateHolder(repository, "http://srv", dispatchers)
+
+        holder.onServerUrlChange("http://srv:8081")
+        holder.onTokenChange("rf_secret")
+        holder.connect()
+        advanceUntilIdle()
+        assertNotNull(holder.state.value.error)
+
+        holder.reset()
+
+        assertEquals("http://srv:8081", holder.state.value.serverUrl)
+        assertEquals("", holder.state.value.token)
+        assertNull(holder.state.value.error)
+        assertFalse(holder.state.value.connecting)
+        holder.clear()
+    }
+
+    @Test
     fun connectDoesNothingWithoutToken() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val dispatchers = TestDispatchers(dispatcher)

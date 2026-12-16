@@ -41,12 +41,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rustyfile.android.ui.components.ActionSheetAction
 import app.rustyfile.android.ui.components.Banner
@@ -87,6 +91,9 @@ import app.rustyfile.shared.network.dto.SearchHitDto
 import app.rustyfile.shared.presentation.browse.Breadcrumb
 import app.rustyfile.shared.presentation.browse.BrowseUiState
 import kotlinx.coroutines.launch
+
+/** Bottom clearance so the Android Upload FAB never covers the final ledger row's actions. */
+private val fabListClearance = 88.dp
 
 @Composable
 fun BrowseRoute(
@@ -212,7 +219,17 @@ fun BrowseScreen(
     val overlayOpen = overflowOpen || showNewFolder || renameTarget != null || deleteTarget != null ||
         sheetTarget != null || showDisconnectConfirm
 
-    BackHandler(enabled = inSearch) { onClearSearch() }
+    val view = LocalView.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    BackHandler(enabled = inSearch) {
+        val imeVisible = ViewCompat.getRootWindowInsets(view)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        if (imeVisible) {
+            keyboardController?.hide()
+        } else {
+            onClearSearch()
+        }
+    }
 
     // Ticker: only when there is active/failed work and the list or search has results.
     val uploadingNow = uploads.filter { it.state == UploadState.UPLOADING || it.state == UploadState.QUEUED }
@@ -772,7 +789,12 @@ private fun BrowseBody(
                         )
                     }
                 } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            bottom = if (hasMore) 0.dp else fabListClearance,
+                        ),
+                    ) {
                         if (dirs.isNotEmpty()) {
                             item(key = "hdr-folders") {
                                 LedgerGroupHeader(
@@ -835,7 +857,12 @@ private fun FilesPane(
     onOpenSheet: (FileEntryDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(
+            bottom = if (state.nextCursor == null) fabListClearance else 0.dp,
+        ),
+    ) {
         item(key = "hdr-files") {
             LedgerGroupHeader(
                 label = "FILES · ${files.size}",

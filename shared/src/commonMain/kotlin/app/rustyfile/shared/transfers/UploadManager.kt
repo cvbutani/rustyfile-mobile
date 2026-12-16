@@ -13,8 +13,11 @@ import app.rustyfile.shared.network.ApiClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -43,6 +46,10 @@ class UploadManager(
 
     private val _uploads = MutableStateFlow<List<UploadTask>>(emptyList())
     val uploads: StateFlow<List<UploadTask>> = _uploads.asStateFlow()
+
+    /** Filenames that finished uploading, for one-shot UI confirmation notices. */
+    private val _completed = MutableSharedFlow<String>(extraBufferCapacity = 32)
+    val completed: SharedFlow<String> = _completed.asSharedFlow()
 
     init {
         scope.launch {
@@ -178,6 +185,7 @@ class UploadManager(
 
         queue.setState(task.id, UploadState.COMPLETED, null)
         refresh()
+        _completed.tryEmit(task.filename)
         return AppResult.Success(Unit)
     }
 
