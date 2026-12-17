@@ -3,3 +3,9 @@
 TEAM_ID=
 BUNDLE_ID=com.sonicstarsolutions.rustyfiles.app
 APP_NAME=RustyFile
+
+// Single-sourced version/build number. The file lives at the repository root and is shared with
+// the Android app (androidApp/build.gradle.kts) and the release workflows.
+#include? "../../version.properties"
+MARKETING_VERSION = $(VERSION_NAME)
+CURRENT_PROJECT_VERSION = $(VERSION_CODE)

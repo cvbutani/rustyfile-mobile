@@ -1,10 +1,33 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeCompiler)
     // AGP 9 compiles Kotlin itself (built-in Kotlin); do not apply org.jetbrains.kotlin.android here.
 }
+
+// Single source of truth for versionName/versionCode (also consumed by the iOS app via
+// iosApp/Configuration/Config.xcconfig). Read through providers.fileContents so the Gradle
+// configuration cache is invalidated whenever version.properties changes.
+val versionProperties = providers.fileContents(
+    rootProject.layout.projectDirectory.file("version.properties"),
+).asText.map { text ->
+    Properties().apply { load(text.reader()) }
+}.get()
+
+val appVersionName = versionProperties.getProperty("VERSION_NAME")?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: error("VERSION_NAME is missing from version.properties")
+val appVersionCode = versionProperties.getProperty("VERSION_CODE")?.trim()?.toIntOrNull()
+    ?: error("VERSION_CODE must be an integer in version.properties")
+
+// Release signing is configured only when the CI environment provides the keystore path and
+// credentials. Local builds keep working without any signing secrets.
+val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
+val releaseKeystorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
 
 android {
     namespace = "com.sonicstarsolutions.rustyfiles.app"
@@ -16,8 +39,25 @@ android {
         applicationId = "com.sonicstarsolutions.rustyfiles.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    signingConfigs {
+        if (releaseKeystorePath != null) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     buildFeatures {
