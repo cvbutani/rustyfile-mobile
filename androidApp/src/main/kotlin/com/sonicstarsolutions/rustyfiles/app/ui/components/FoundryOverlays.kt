@@ -596,6 +596,7 @@ fun FoundryHelpSheet(onDismiss: () -> Unit) {
         "Open the RustyFile web UI" to "Sign in to the same server address you entered here.",
         "Go to Settings → API Tokens" to "Create a new token and copy the value that starts with rf_.",
         "Paste it here and connect" to "The app checks the token once, then stores it securely on this device.",
+        "Allow local network access if asked" to "Android 17+ asks for Nearby devices access to reach a server on Wi-Fi or Ethernet. VPN connections do not need it.",
     )
     FoundryBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -605,7 +606,7 @@ fun FoundryHelpSheet(onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Tokens are created on the server, not in the mobile app. It takes about a minute.",
+                text = "Tokens are created on the server. They are revoked if the password or two-factor settings change.",
                 style = type.body.copy(color = colors.inkSecondary),
             )
             Spacer(Modifier.height(18.dp))

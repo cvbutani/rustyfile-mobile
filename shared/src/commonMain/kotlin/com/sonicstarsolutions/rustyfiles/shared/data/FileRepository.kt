@@ -3,6 +3,7 @@ package com.sonicstarsolutions.rustyfiles.shared.data
 import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.core.retryOnRateLimit
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.DirListingDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
@@ -88,7 +89,11 @@ class RemoteFileRepository(
         }
 
     override suspend fun search(query: String, scope: String): AppResult<SearchResultsDto> =
-        withConnection { url, token -> api.search(url, token, query, scope) }
+        withConnection { url, token ->
+            retryOnRateLimit(maxAttempts = 2, initialDelayMs = 750L) {
+                api.search(url, token, query, scope)
+            }
+        }
 
     override suspend fun readText(path: String): AppResult<TextFile> =
         withConnection { url, token ->
@@ -126,10 +131,18 @@ class RemoteFileRepository(
         withConnection { url, token -> api.delete(url, token, path, permanent) }
 
     override suspend fun downloadArchive(path: String, targetPath: String): AppResult<Unit> =
-        withConnection { url, token -> api.downloadArchive(url, token, path, targetPath) }
+        withConnection { url, token ->
+            retryOnRateLimit {
+                api.downloadArchive(url, token, path, targetPath)
+            }
+        }
 
     override suspend fun extractArchive(path: String): AppResult<Unit> =
-        withConnection { url, token -> api.extractArchive(url, token, path) }
+        withConnection { url, token ->
+            retryOnRateLimit {
+                api.extractArchive(url, token, path)
+            }
+        }
 
     override suspend fun mediaUrl(path: String): AppResult<String> =
         withConnection { url, token -> api.signedMediaUrl(url, token, path) }

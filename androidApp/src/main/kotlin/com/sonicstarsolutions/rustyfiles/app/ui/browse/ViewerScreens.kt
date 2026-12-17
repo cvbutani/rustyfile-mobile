@@ -39,6 +39,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +75,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -92,6 +95,8 @@ import com.sonicstarsolutions.rustyfiles.app.ui.theme.formatBytes
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryColors
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryIcons
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.CompositionLocalProvider
@@ -743,12 +748,16 @@ private fun DarkErrorState(
 
 // ── Media player ─────────────────────────────────────────────────────────────────────────
 
+private const val RATE_LIMIT_PLAYBACK_RETRY_MS = 2_000L
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun MediaScreen(
     screen: ViewerScreen.Media,
     onDownload: () -> Unit,
     onRetry: () -> Unit,
+    onRefreshMediaUrl: (positionMs: Long, playWhenReady: Boolean) -> Unit,
+    onPlaybackReady: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     isTablet: Boolean = false,
@@ -847,8 +856,13 @@ fun MediaScreen(
                         }
                         MediaPlayer(
                             url = url,
+                            urlVersion = screen.urlVersion,
                             isVideo = true,
                             attempt = attempt,
+                            startPositionMs = screen.resumePositionMs,
+                            autoPlay = screen.resumePlayWhenReady,
+                            onRefreshUrl = onRefreshMediaUrl,
+                            onReady = onPlaybackReady,
                             onRetry = {
                                 attempt += 1
                                 onRetry()
@@ -903,8 +917,13 @@ fun MediaScreen(
                         }
                         MediaPlayer(
                             url = url,
+                            urlVersion = screen.urlVersion,
                             isVideo = false,
                             attempt = attempt,
+                            startPositionMs = screen.resumePositionMs,
+                            autoPlay = screen.resumePlayWhenReady,
+                            onRefreshUrl = onRefreshMediaUrl,
+                            onReady = onPlaybackReady,
                             onRetry = {
                                 attempt += 1
                                 onRetry()
@@ -921,22 +940,46 @@ fun MediaScreen(
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
+private fun mediaHttpFailureCode(error: Throwable?): Int? {
+    var cause: Throwable? = error
+    while (cause != null) {
+        if (cause is HttpDataSource.InvalidResponseCodeException &&
+            (cause.responseCode == 401 || cause.responseCode == 403 || cause.responseCode == 429)
+        ) {
+            return cause.responseCode
+        }
+        cause = cause.cause
+    }
+    return null
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun MediaPlayer(
     url: String,
+    urlVersion: Int,
     isVideo: Boolean,
     attempt: Int,
+    startPositionMs: Long,
+    autoPlay: Boolean,
+    onRefreshUrl: (positionMs: Long, playWhenReady: Boolean) -> Unit,
+    onReady: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = FoundryTheme.colors
     val type = FoundryTheme.type
     val context = LocalContext.current
-    var disableAudio by remember(url, attempt) { mutableStateOf(false) }
-    var fatalError by remember(url, attempt) { mutableStateOf<String?>(null) }
-    var ready by remember(url, attempt) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var disableAudio by remember(url, urlVersion, attempt) { mutableStateOf(false) }
+    var fatalError by remember(url, urlVersion, attempt) { mutableStateOf<String?>(null) }
+    var ready by remember(url, urlVersion, attempt) { mutableStateOf(false) }
+    val authRefreshAttempted = remember(url, urlVersion, attempt) { mutableStateOf(false) }
+    val rateLimitRetryAttempted = remember(url, urlVersion, attempt) { mutableStateOf(false) }
+    val currentOnRefreshUrl by rememberUpdatedState(onRefreshUrl)
+    val currentOnReady by rememberUpdatedState(onReady)
 
-    val player = remember(url, attempt, disableAudio) {
+    val player = remember(url, urlVersion, attempt, disableAudio) {
         ExoPlayer.Builder(context).build().apply {
             if (disableAudio) {
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -954,11 +997,49 @@ private fun MediaPlayer(
             setMediaSource(source)
 
             addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    // Only reset the re-sign budget once media is actually playing; HLS can
+                    // report READY before a segment request is rejected.
+                    if (isPlaying) currentOnReady()
+                }
+
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY) ready = true
+                    if (playbackState == Player.STATE_READY) {
+                        ready = true
+                    }
                 }
 
                 override fun onPlayerError(playerError: PlaybackException) {
+                    val httpCode = mediaHttpFailureCode(playerError)
+                    if (httpCode == 429) {
+                        if (!rateLimitRetryAttempted.value) {
+                            // HLS playlist/segment routes share the API rate limiter; back off
+                            // briefly and request a fresh signed URL instead of hammering.
+                            rateLimitRetryAttempted.value = true
+                            val positionMs = currentPosition.coerceAtLeast(0L)
+                            val shouldPlay = playWhenReady
+                            scope.launch {
+                                delay(RATE_LIMIT_PLAYBACK_RETRY_MS)
+                                currentOnRefreshUrl(positionMs, shouldPlay)
+                            }
+                        } else {
+                            fatalError = "The server is rate limiting requests. Try again in a moment."
+                        }
+                        return
+                    }
+                    if (httpCode != null) {
+                        if (!authRefreshAttempted.value) {
+                            // The media secret may have rotated (web logout, password/2FA
+                            // change). Re-sign once automatically and resume where we were.
+                            authRefreshAttempted.value = true
+                            val positionMs = currentPosition.coerceAtLeast(0L)
+                            val shouldPlay = playWhenReady
+                            currentOnRefreshUrl(positionMs, shouldPlay)
+                        } else {
+                            fatalError = "Signed media link was rejected (HTTP $httpCode)."
+                        }
+                        return
+                    }
                     if (isVideo && !disableAudio) {
                         // Some devices (notably the emulator) reject HLS audio
                         // timestamps; retry once with video only.
@@ -970,7 +1051,8 @@ private fun MediaPlayer(
             })
 
             prepare()
-            playWhenReady = true
+            if (startPositionMs > 0L) seekTo(startPositionMs)
+            playWhenReady = autoPlay
         }
     }
 

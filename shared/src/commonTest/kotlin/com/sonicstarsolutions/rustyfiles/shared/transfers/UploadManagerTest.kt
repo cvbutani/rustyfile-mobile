@@ -2,7 +2,10 @@ package com.sonicstarsolutions.rustyfiles.shared.transfers
 
 import com.sonicstarsolutions.rustyfiles.shared.FakeAuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.TestDispatchers
+import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.core.isRateLimited
+import com.sonicstarsolutions.rustyfiles.shared.core.isUnauthorized
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
@@ -67,13 +70,18 @@ class UploadManagerTest {
     private fun manager(
         fs: FakeFileSystem,
         dispatcher: TestDispatcher,
+        auth: FakeAuthRepository = FakeAuthRepository(),
         handler: MockRequestHandler,
     ): Pair<UploadManager, InMemoryUploadQueue> {
         val queue = InMemoryUploadQueue()
-        val api = ApiClient(HttpClientFactory().create(MockEngine(handler)), fs)
+        val api = ApiClient(
+            HttpClientFactory().create(MockEngine(handler)),
+            fs,
+            onUnauthorized = { token -> auth.invalidate(expiredToken = token) },
+        )
         val manager = UploadManager(
             api,
-            FakeAuthRepository(),
+            auth,
             queue,
             fs,
             TestDispatchers(dispatcher),
@@ -269,6 +277,70 @@ class UploadManagerTest {
 
         val result = manager.enqueue("/missing/file.bin", "")
         assertIs<AppResult.Failure>(result)
+        manager.clear()
+    }
+
+    @Test
+    fun rateLimitedUploadStaysQueuedForBackoffRetry() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/limited.bin".toPath()) { write(ByteArray(4)) }
+
+        val (manager, queue) = manager(fs, dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond(
+                    """{"error":"Rate limit exceeded. Please slow down."}""",
+                    HttpStatusCode.TooManyRequests,
+                )
+            } else {
+                respond("", HttpStatusCode.NotFound)
+            }
+        }
+
+        val task = assertIs<AppResult.Success<UploadTask>>(
+            manager.enqueue("/data/limited.bin", ""),
+        ).value
+        val result = manager.processQueue()
+        advanceUntilIdle()
+
+        val failure = assertIs<AppResult.Failure>(result)
+        val error = assertIs<AppError.Http>(failure.error)
+        assertTrue(error.isRateLimited)
+        val stored = queue.byId(task.id)!!
+        assertEquals(UploadState.QUEUED, stored.state)
+        assertTrue(stored.error!!.contains("Try again", ignoreCase = true))
+        manager.clear()
+    }
+
+    @Test
+    fun revokedTokenInvalidatesSessionAndKeepsUploadQueued() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/revoked.bin".toPath()) { write(ByteArray(4)) }
+        val auth = FakeAuthRepository(token = "rf_old")
+
+        val (manager, queue) = manager(fs, dispatcher, auth) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond("""{"error":"Invalid or expired API token"}""", HttpStatusCode.Unauthorized)
+            } else {
+                respond("", HttpStatusCode.NotFound)
+            }
+        }
+
+        val task = assertIs<AppResult.Success<UploadTask>>(
+            manager.enqueue("/data/revoked.bin", ""),
+        ).value
+        val result = manager.processQueue()
+        advanceUntilIdle()
+
+        val failure = assertIs<AppResult.Failure>(result)
+        assertTrue(failure.error.isUnauthorized)
+        assertEquals(1, auth.invalidateCount)
+        assertEquals("rf_old", auth.lastInvalidatedToken)
+        assertNull(auth.session.value)
+        assertEquals(UploadState.QUEUED, queue.byId(task.id)!!.state)
         manager.clear()
     }
 }

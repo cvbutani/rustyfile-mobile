@@ -19,6 +19,8 @@ data class LoginUiState(
     val token: String = "",
     val connecting: Boolean = false,
     val error: String? = null,
+    /** Set when the previous session ended because the server revoked or expired its token. */
+    val notice: String? = null,
 ) {
     val canConnect: Boolean
         get() = serverUrl.isNotBlank() && token.isNotBlank() && !connecting
@@ -39,6 +41,25 @@ class LoginStateHolder(
     private val _state = MutableStateFlow(LoginUiState(serverUrl = defaultServerUrl))
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
+    init {
+        scope.launch {
+            authRepository.sessionEndedReason.collect { reason ->
+                _state.update { current ->
+                    if (reason != null) {
+                        current.copy(
+                            token = "",
+                            connecting = false,
+                            error = null,
+                            notice = reason,
+                        )
+                    } else {
+                        current.copy(notice = null)
+                    }
+                }
+            }
+        }
+    }
+
     fun onServerUrlChange(value: String) {
         _state.update { it.copy(serverUrl = value, error = null) }
     }
@@ -49,7 +70,7 @@ class LoginStateHolder(
 
     /** Clears credentials and errors left in the Connect form after a session ends. */
     fun reset() {
-        _state.update { it.copy(token = "", connecting = false, error = null) }
+        _state.update { it.copy(token = "", connecting = false, error = null, notice = null) }
     }
 
     fun connect() {
@@ -57,7 +78,7 @@ class LoginStateHolder(
         if (!current.canConnect) return
 
         scope.launch {
-            _state.update { it.copy(connecting = true, error = null) }
+            _state.update { it.copy(connecting = true, error = null, notice = null) }
 
             when (val result = authRepository.saveSession(current.serverUrl, current.token)) {
                 is AppResult.Success -> _state.update { it.copy(connecting = false) }

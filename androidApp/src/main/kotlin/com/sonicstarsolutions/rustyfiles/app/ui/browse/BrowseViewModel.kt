@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.message
@@ -58,6 +59,7 @@ sealed interface ViewerScreen {
     data class Media(
         override val path: String,
         val url: String? = null,
+        val urlVersion: Int = 0,
         val isVideo: Boolean = true,
         val loading: Boolean = false,
         val error: String? = null,
@@ -65,6 +67,11 @@ sealed interface ViewerScreen {
         val sizeBytes: Long = 0L,
         val mimeType: String? = null,
         val modified: String = "",
+        /** Playback position to resume from after a signed URL refresh. */
+        val resumePositionMs: Long = 0L,
+        val resumePlayWhenReady: Boolean = true,
+        /** Automatic re-sign attempts since playback last became ready. */
+        val authRefreshCount: Int = 0,
     ) : ViewerScreen
 }
 
@@ -74,9 +81,21 @@ class BrowseViewModel(
     private val repository: FileRepository,
     private val uploadManager: UploadManager,
     private val libraryStateHolder: LibraryStateHolder,
+    private val authRepository: AuthRepository,
     private val downloadDir: String,
     private val onUploadQueued: () -> Unit,
 ) : ViewModel() {
+    init {
+        viewModelScope.launch {
+            authRepository.session.collect { session ->
+                if (session == null) {
+                    _viewer.value = null
+                    _notice.value = null
+                }
+            }
+        }
+    }
+
     val state: StateFlow<BrowseUiState> = stateHolder.state
 
     /** Upload queue exposed to the transfers ticker. */
@@ -288,8 +307,47 @@ class BrowseViewModel(
 
     fun retryMedia() {
         val current = _viewer.value as? ViewerScreen.Media ?: return
-        _viewer.value = current.copy(url = null, loading = true, error = null)
+        _viewer.value = current.copy(
+            url = null,
+            loading = true,
+            error = null,
+            authRefreshCount = 0,
+        )
         loadMediaUrl(current.path, current.isVideo)
+    }
+
+    /**
+     * Requests a fresh signed URL after the player was rejected (expired or rotated media secret)
+     * and resumes from the last playback position.
+     */
+    fun refreshMediaUrl(positionMs: Long, playWhenReady: Boolean) {
+        val current = _viewer.value as? ViewerScreen.Media ?: return
+        if (current.loading) return
+        if (current.authRefreshCount >= MAX_AUTO_MEDIA_REAUTH) {
+            _viewer.value = current.copy(
+                url = null,
+                loading = false,
+                error = "Couldn't refresh the playback link. Tap Try again to request a new one.",
+            )
+            return
+        }
+        _viewer.value = current.copy(
+            url = null,
+            loading = true,
+            error = null,
+            resumePositionMs = positionMs.coerceAtLeast(0L),
+            resumePlayWhenReady = playWhenReady,
+            authRefreshCount = current.authRefreshCount + 1,
+        )
+        loadMediaUrl(current.path, current.isVideo)
+    }
+
+    /** Resets the automatic re-sign budget once playback is healthy again. */
+    fun onMediaPlaybackReady() {
+        val current = _viewer.value as? ViewerScreen.Media ?: return
+        if (current.authRefreshCount != 0) {
+            _viewer.value = current.copy(authRefreshCount = 0)
+        }
     }
 
     private fun loadMediaUrl(path: String, isVideo: Boolean) {
@@ -299,7 +357,12 @@ class BrowseViewModel(
             if (latest.path != path) return@launch
             when (result) {
                 is AppResult.Success ->
-                    _viewer.value = latest.copy(url = result.value, loading = false, error = null)
+                    _viewer.value = latest.copy(
+                        url = result.value,
+                        urlVersion = latest.urlVersion + 1,
+                        loading = false,
+                        error = null,
+                    )
                 is AppResult.Failure ->
                     _viewer.value = latest.copy(url = null, loading = false, error = result.error.message())
             }
@@ -366,11 +429,14 @@ class BrowseViewModel(
     }
 
     companion object {
+        private const val MAX_AUTO_MEDIA_REAUTH = 2
+
         fun factory(
             stateHolder: BrowseStateHolder,
             repository: FileRepository,
             uploadManager: UploadManager,
             libraryStateHolder: LibraryStateHolder,
+            authRepository: AuthRepository,
             downloadDir: String,
             onUploadQueued: () -> Unit,
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -380,6 +446,7 @@ class BrowseViewModel(
                     repository,
                     uploadManager,
                     libraryStateHolder,
+                    authRepository,
                     downloadDir,
                     onUploadQueued,
                 )

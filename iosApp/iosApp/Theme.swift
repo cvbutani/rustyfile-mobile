@@ -53,6 +53,12 @@ extension Color {
     static let foundryPourMeniscus = Color("FoundryPourMeniscus")
     static let foundryPourHeat = Color("FoundryPourHeat")
 
+    // Splash — fixed rust foundry ground in both appearances
+    static let foundryLaunchBackground = Color("LaunchBackground")
+    static let foundryLaunchBone = Color(red: 247.0 / 255.0, green: 244.0 / 255.0, blue: 238.0 / 255.0)
+    static let foundryLaunchMeniscus = Color(red: 1.0, green: 0.945, blue: 0.910)
+    static let foundryLaunchHeat = Color(red: 1.0, green: 0.851, blue: 0.776)
+
     // Dark matte family (Image viewer / Media player) — identical in both themes
     static let foundryMatte = Color("FoundryMatte")
     static let foundryMatteInk = Color("FoundryMatteInk")

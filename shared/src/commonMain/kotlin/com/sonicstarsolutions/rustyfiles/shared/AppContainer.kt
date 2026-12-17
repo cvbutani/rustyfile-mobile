@@ -47,8 +47,6 @@ class AppContainer(
     private val httpClientLazy = lazy { HttpClientFactory().create() }
     val httpClient: HttpClient by httpClientLazy
 
-    private val apiClientLazy = lazy { ApiClient(httpClient) }
-
     val authRepository: AuthRepository = StoredAuthRepository(
         tokenStore = tokenStore,
         settingsStore = settingsStore,
@@ -57,6 +55,15 @@ class AppContainer(
         },
         dispatchers = dispatchers,
     )
+
+    private val apiClientLazy = lazy {
+        ApiClient(
+            httpClient = httpClient,
+            onUnauthorized = { rejectedToken ->
+                authRepository.invalidate(expiredToken = rejectedToken)
+            },
+        )
+    }
 
     val loginStateHolder: LoginStateHolder =
         LoginStateHolder(authRepository, defaultServerUrl, dispatchers)

@@ -40,12 +40,21 @@ internal class FakeAuthRepository(
     private val _session = MutableStateFlow(serverUrl?.let(::Session))
     override val session: StateFlow<Session?> = _session
 
+    private val _sessionEndedReason = MutableStateFlow<String?>(null)
+    override val sessionEndedReason: StateFlow<String?> = _sessionEndedReason
+
+    var invalidateCount = 0
+        private set
+    var lastInvalidatedToken: String? = null
+        private set
+
     override suspend fun restore() = Unit
 
     override suspend fun currentToken(): String? = token
 
     override suspend fun saveSession(serverUrl: String, token: String): AppResult<Session> {
         this.token = token
+        _sessionEndedReason.value = null
         val session = Session(serverUrl)
         _session.value = session
         return AppResult.Success(session)
@@ -53,6 +62,15 @@ internal class FakeAuthRepository(
 
     override suspend fun clear() {
         token = null
+        _sessionEndedReason.value = null
+        _session.value = null
+    }
+
+    override suspend fun invalidate(expiredToken: String?, reason: String) {
+        invalidateCount += 1
+        lastInvalidatedToken = expiredToken
+        token = null
+        _sessionEndedReason.value = reason
         _session.value = null
     }
 }

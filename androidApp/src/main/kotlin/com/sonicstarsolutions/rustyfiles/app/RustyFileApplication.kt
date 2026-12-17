@@ -10,6 +10,9 @@ import com.sonicstarsolutions.rustyfiles.app.work.UploadNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class RustyFileApplication : Application() {
@@ -25,6 +28,10 @@ class RustyFileApplication : Application() {
         )
     }
 
+    /** True once the persisted session has been restored at cold start. */
+    private val _startupComplete = MutableStateFlow(false)
+    val startupComplete: StateFlow<Boolean> = _startupComplete.asStateFlow()
+
     override fun onCreate() {
         super.onCreate()
         UploadNotifications.ensureChannel(this)
@@ -32,9 +39,13 @@ class RustyFileApplication : Application() {
         // Restore the persisted session before the first frame settles, then
         // kick off a background sync when already signed in.
         appScope.launch {
-            container.authRepository.restore()
-            if (container.authRepository.session.value != null) {
-                SyncWorker.syncNow(applicationContext)
+            try {
+                container.authRepository.restore()
+                if (container.authRepository.session.value != null) {
+                    SyncWorker.syncNow(applicationContext)
+                }
+            } finally {
+                _startupComplete.value = true
             }
         }
     }

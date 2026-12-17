@@ -3,6 +3,7 @@ package com.sonicstarsolutions.rustyfiles.shared.presentation.login
 import com.sonicstarsolutions.rustyfiles.shared.FakeSettingsStore
 import com.sonicstarsolutions.rustyfiles.shared.FakeTokenStore
 import com.sonicstarsolutions.rustyfiles.shared.TestDispatchers
+import com.sonicstarsolutions.rustyfiles.shared.auth.SESSION_REVOKED_MESSAGE
 import com.sonicstarsolutions.rustyfiles.shared.auth.StoredAuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.auth.TokenValidator
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
@@ -111,6 +112,55 @@ class LoginStateHolderTest {
 
         assertFalse(called)
         assertFalse(holder.state.value.connecting)
+        holder.clear()
+    }
+
+    @Test
+    fun invalidatedSessionSurfacesNoticeOnTheConnectForm() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dispatchers = TestDispatchers(dispatcher)
+        val repository = StoredAuthRepository(
+            FakeTokenStore("rf_old"),
+            FakeSettingsStore("http://srv"),
+            TokenValidator { _, _ -> AppResult.Success(Unit) },
+            dispatchers,
+        )
+        repository.restore()
+        val holder = LoginStateHolder(repository, "http://srv", dispatchers)
+        holder.onTokenChange("rf_old")
+        advanceUntilIdle()
+
+        repository.invalidate(expiredToken = "rf_old")
+        advanceUntilIdle()
+
+        assertEquals(SESSION_REVOKED_MESSAGE, holder.state.value.notice)
+        assertEquals("", holder.state.value.token)
+        assertNull(holder.state.value.error)
+        assertNull(repository.session.value)
+        holder.clear()
+    }
+
+    @Test
+    fun connectingClearsTheSessionEndedNotice() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dispatchers = TestDispatchers(dispatcher)
+        val repository = StoredAuthRepository(
+            FakeTokenStore("rf_old"),
+            FakeSettingsStore("http://srv"),
+            TokenValidator { _, _ -> AppResult.Success(Unit) },
+            dispatchers,
+        )
+        repository.restore()
+        val holder = LoginStateHolder(repository, "http://srv", dispatchers)
+        repository.invalidate(expiredToken = "rf_old")
+        advanceUntilIdle()
+        assertNotNull(holder.state.value.notice)
+
+        holder.onTokenChange("rf_new")
+        holder.connect()
+        advanceUntilIdle()
+        assertNull(holder.state.value.notice)
+        assertNotNull(repository.session.value)
         holder.clear()
     }
 }

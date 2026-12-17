@@ -145,6 +145,8 @@ fun BrowseRoute(
             screen = screen,
             onDownload = { viewModel.downloadPath(screen.path) },
             onRetry = viewModel::retryMedia,
+            onRefreshMediaUrl = viewModel::refreshMediaUrl,
+            onPlaybackReady = viewModel::onMediaPlaybackReady,
             onBack = viewModel::closeViewer,
             modifier = modifier,
             isTablet = isTablet,

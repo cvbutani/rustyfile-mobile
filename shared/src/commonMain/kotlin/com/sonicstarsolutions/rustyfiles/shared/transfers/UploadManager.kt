@@ -5,6 +5,8 @@ import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.DefaultDispatcherProvider
 import com.sonicstarsolutions.rustyfiles.shared.core.DispatcherProvider
+import com.sonicstarsolutions.rustyfiles.shared.core.isRateLimited
+import com.sonicstarsolutions.rustyfiles.shared.core.isUnauthorized
 import com.sonicstarsolutions.rustyfiles.shared.core.message
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
@@ -98,7 +100,15 @@ class UploadManager(
         val (serverUrl, token) = connection
 
         for (task in queue.pending()) {
-            upload(serverUrl, token, task)
+            val result = upload(serverUrl, token, task)
+            if (result is AppResult.Failure &&
+                (result.error.isRateLimited || result.error.isUnauthorized)
+            ) {
+                // Stop the pass instead of hammering the server or using a revoked token.
+                // The task stays QUEUED so the next backoff run resumes it.
+                refresh()
+                return result
+            }
         }
 
         pruneCompleted()
@@ -141,7 +151,7 @@ class UploadManager(
                 task.totalBytes,
             )
         ) {
-            is AppResult.Failure -> return fail(task, created.error.message())
+            is AppResult.Failure -> return fail(task, created.error)
             is AppResult.Success -> {
                 queue.setProgress(task.id, task.uploadedBytes, created.value)
                 created.value
@@ -151,7 +161,7 @@ class UploadManager(
         // The server offset is authoritative (another device or a previous run
         // may have sent more chunks).
         var offset = when (val current = api.uploadOffset(serverUrl, token, tusId)) {
-            is AppResult.Failure -> return fail(task, current.error.message())
+            is AppResult.Failure -> return fail(task, current.error)
             is AppResult.Success -> current.value
         }
         queue.setProgress(task.id, offset, tusId)
@@ -175,7 +185,7 @@ class UploadManager(
                 offset = when (
                     val sent = api.uploadChunk(serverUrl, token, tusId, offset, chunk)
                 ) {
-                    is AppResult.Failure -> return fail(task, sent.error.message())
+                    is AppResult.Failure -> return fail(task, sent.error)
                     is AppResult.Success -> sent.value
                 }
 
@@ -192,10 +202,15 @@ class UploadManager(
         return AppResult.Success(Unit)
     }
 
-    private suspend fun fail(task: UploadTask, message: String): AppResult<Unit> {
-        queue.setState(task.id, UploadState.FAILED, message)
+    private suspend fun fail(task: UploadTask, error: AppError): AppResult<Unit> {
+        val retryable = error.isRateLimited || error.isUnauthorized
+        queue.setState(
+            task.id,
+            if (retryable) UploadState.QUEUED else UploadState.FAILED,
+            error.message(),
+        )
         refresh()
-        return AppResult.Failure(AppError.Unexpected(message))
+        return AppResult.Failure(error)
     }
 
     private suspend fun refresh() {

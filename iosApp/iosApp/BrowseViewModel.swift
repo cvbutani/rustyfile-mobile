@@ -161,13 +161,19 @@ struct MediaScreenState: Identifiable {
     var url: String?
     var loading: Bool
     var error: String?
+    /// Position to resume from after a signed-URL refresh or retry.
+    var resumePosition: Double
+    /// Last play/pause intent, preserved across a signed-URL refresh.
+    var autoPlay: Bool
 
     init(
         path: String,
         isVideo: Bool,
         url: String? = nil,
         loading: Bool = true,
-        error: String? = nil
+        error: String? = nil,
+        resumePosition: Double = 0,
+        autoPlay: Bool = true
     ) {
         self.id = path
         self.path = path
@@ -175,6 +181,8 @@ struct MediaScreenState: Identifiable {
         self.url = url
         self.loading = loading
         self.error = error
+        self.resumePosition = resumePosition
+        self.autoPlay = autoPlay
     }
 
     var filename: String {
@@ -285,11 +293,11 @@ final class UploadScheduler {
     }
 
     /// Requests a processing window; iOS decides when it actually runs.
-    func schedule() {
+    func schedule(after delay: TimeInterval = 1) {
         let request = BGProcessingTaskRequest(identifier: Self.taskIdentifier)
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = false
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 1)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: delay)
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
@@ -306,7 +314,14 @@ final class UploadScheduler {
             // A cold background launch may not have run AppViewModel.start() yet, so restore
             // the persisted session/token before asking the upload manager to drain the queue.
             try? await container.authRepository.restore()
-            _ = try? await container.uploadManager.processQueue()
+            let result = try? await container.uploadManager.processQueue()
+            if let result,
+               let failure = result as? AppResultFailure,
+               let http = failure.error as? AppErrorHttp,
+               http.status == 429 {
+                // Rate limited: stay QUEUED and retry after a cooldown instead of spinning.
+                self.schedule(after: 60)
+            }
             task.setTaskCompleted(success: !Task.isCancelled)
         }
         task.expirationHandler = {
@@ -368,6 +383,9 @@ final class AppViewModel: ObservableObject {
     private var pendingLibraryOpen: String?
 
     @Published private(set) var session: Session?
+    /// True after the persisted session has been restored and observed for the first time.
+    @Published private(set) var startupReady = false
+    private var didFinishStartup = false
     @Published private(set) var loginState: LoginUiState
     @Published private(set) var browseState: BrowseUiState
     @Published private(set) var libraryState: LibraryUiState
@@ -391,6 +409,16 @@ final class AppViewModel: ObservableObject {
     @Published var deletePrompt: BrowseDeletePrompt?
 
     private var playerItemObservation: NSKeyValueObservation?
+    private var playerStatusObservation: NSKeyValueObservation?
+    private var playbackNotificationObservers: [NSObjectProtocol] = []
+    private var playbackRetryTask: Task<Void, Never>?
+    /// Automatic re-sign attempts since playback last started playing.
+    private var authReauthAttempts = 0
+    /// Automatic rate-limit retries since playback last started playing.
+    private var rateLimitPlaybackAttempts = 0
+    private static let maxAutomaticMediaReauth = 2
+    private static let maxAutomaticRateLimitRetries = 2
+    private static let rateLimitPlaybackRetryDelayNs: UInt64 = 2_000_000_000
 
     init() {
         // The iOS simulator reaches a server on the Mac through localhost.
@@ -429,6 +457,9 @@ final class AppViewModel: ObservableObject {
                     notice = "Connected to \(displayHost(session.serverUrl))"
                     selectedTab = .files
                     refresh()
+                    // Resume uploads left QUEUED after a revoked token was replaced.
+                    container.uploadManager.start()
+                    UploadScheduler.shared.schedule()
                 }
                 wasConnected = true
             } else {
@@ -445,6 +476,10 @@ final class AppViewModel: ObservableObject {
                 namePrompt = nil
                 namePromptText = ""
                 deletePrompt = nil
+            }
+            if !didFinishStartup {
+                didFinishStartup = true
+                startupReady = true
             }
         }
     }
@@ -1241,8 +1276,18 @@ final class AppViewModel: ObservableObject {
     private func openMedia(path: String, isVideo: Bool) {
         stopActivePlayer()
         deactivateAudioSession()
+        authReauthAttempts = 0
+        rateLimitPlaybackAttempts = 0
         mediaPlayer = MediaScreenState(path: path, isVideo: isVideo, loading: true)
+        loadMediaAndStart(path: path, isVideo: isVideo, resumeAt: 0, autoPlay: true)
+    }
 
+    private func loadMediaAndStart(
+        path: String,
+        isVideo: Bool,
+        resumeAt: Double,
+        autoPlay: Bool
+    ) {
         Task { @MainActor in
             let result: AppResult
             do {
@@ -1254,34 +1299,51 @@ final class AppViewModel: ObservableObject {
                     isVideo: isVideo,
                     url: nil,
                     loading: false,
-                    error: error.localizedDescription
+                    error: error.localizedDescription,
+                    resumePosition: resumeAt,
+                    autoPlay: autoPlay
                 )
                 return
             }
 
             guard mediaPlayer?.path == path else { return }
             if let urlString = stringValue(result), let url = URL(string: urlString) {
+                stopActivePlayer()
                 let item = AVPlayerItem(url: url)
                 let player = AVPlayer(playerItem: item)
                 player.automaticallyWaitsToMinimizeStalling = true
                 activePlayer = player
-                observePlaybackFailure(item: item, path: path)
+                observePlaybackFailure(item: item, player: player, path: path)
                 mediaPlayer = MediaScreenState(
                     path: path,
                     isVideo: isVideo,
                     url: urlString,
                     loading: false,
-                    error: nil
+                    error: nil,
+                    resumePosition: resumeAt,
+                    autoPlay: autoPlay
                 )
                 configureAudioSession()
-                player.play()
+                if resumeAt > 0 {
+                    let target = CMTime(seconds: resumeAt, preferredTimescale: 600)
+                    player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak player] _ in
+                        Task { @MainActor [weak self, weak player] in
+                            guard let self, let player, self.activePlayer === player else { return }
+                            if autoPlay { player.play() }
+                        }
+                    }
+                } else if autoPlay {
+                    player.play()
+                }
             } else {
                 mediaPlayer = MediaScreenState(
                     path: path,
                     isVideo: isVideo,
                     url: nil,
                     loading: false,
-                    error: failureMessage(result) ?? "Failed to load media"
+                    error: failureMessage(result) ?? "Failed to load media",
+                    resumePosition: resumeAt,
+                    autoPlay: autoPlay
                 )
             }
         }
@@ -1296,12 +1358,30 @@ final class AppViewModel: ObservableObject {
 
     func retryMediaPlayer() {
         guard let media = mediaPlayer else { return }
-        openMedia(path: media.path, isVideo: media.isVideo)
+        authReauthAttempts = 0
+        rateLimitPlaybackAttempts = 0
+        stopActivePlayer()
+        deactivateAudioSession()
+        mediaPlayer = MediaScreenState(
+            path: media.path,
+            isVideo: media.isVideo,
+            loading: true,
+            resumePosition: media.resumePosition,
+            autoPlay: media.autoPlay
+        )
+        loadMediaAndStart(
+            path: media.path,
+            isVideo: media.isVideo,
+            resumeAt: media.resumePosition,
+            autoPlay: media.autoPlay
+        )
     }
 
     func closeMediaPlayer() {
         stopActivePlayer()
         deactivateAudioSession()
+        authReauthAttempts = 0
+        rateLimitPlaybackAttempts = 0
         mediaPlayer = nil
     }
 
@@ -1312,28 +1392,218 @@ final class AppViewModel: ObservableObject {
         deactivateAudioSession()
     }
 
-    private func observePlaybackFailure(item: AVPlayerItem, path: String) {
-        playerItemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-            guard item.status == .failed else { return }
-            let message = item.error?.localizedDescription ?? "Unable to play this media"
-            Task { @MainActor [weak self] in
-                guard let self, let current = self.mediaPlayer, current.path == path else { return }
-                self.stopActivePlayer()
-                self.deactivateAudioSession()
-                self.mediaPlayer = MediaScreenState(
+    private func observePlaybackFailure(
+        item: AVPlayerItem,
+        player: AVPlayer,
+        path: String
+    ) {
+        playerItemObservation = item.observe(\.status, options: [.new]) { [weak self, weak player] observedItem, _ in
+            Task { @MainActor [weak self, weak player] in
+                guard let self, let player, self.activePlayer === player,
+                      self.mediaPlayer?.path == path else { return }
+                if observedItem.status == .readyToPlay {
+                    // Stream became ready; playback success resets the budgets below.
+                } else if observedItem.status == .failed {
+                    let statusCode = Self.mediaHttpFailureCode(
+                        item: observedItem,
+                        error: observedItem.error
+                    )
+                    self.handlePlaybackFailure(
+                        item: observedItem,
+                        player: player,
+                        path: path,
+                        statusCode: statusCode
+                    )
+                }
+            }
+        }
+
+        playerStatusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self, weak player] observedPlayer, _ in
+            Task { @MainActor [weak self, weak player] in
+                guard let self, let player, self.activePlayer === player,
+                      let current = self.mediaPlayer, current.path == path else { return }
+                if observedPlayer.timeControlStatus == .playing {
+                    // Only reset the retry budgets once media is actually playing; HLS can
+                    // become ready before a segment request is rejected.
+                    self.authReauthAttempts = 0
+                    self.rateLimitPlaybackAttempts = 0
+                    self.updateMediaAutoPlay(path: path, value: true)
+                } else if observedPlayer.timeControlStatus == .paused,
+                          observedPlayer.currentItem?.status == .readyToPlay {
+                    self.updateMediaAutoPlay(path: path, value: false)
+                }
+            }
+        }
+
+        // HLS failures often surface as an error-log entry (with the HTTP status) or
+        // FailedToPlayToEndTime instead of changing item.status.
+        let logObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemNewErrorLogEntry,
+            object: item,
+            queue: .main
+        ) { [weak self, weak player] note in
+            let observedItem = note.object as? AVPlayerItem
+            guard let code = Self.mediaHttpFailureCode(item: observedItem, error: nil),
+                  code == 401 || code == 403 || code == 429 else { return }
+            Task { @MainActor [weak self, weak player] in
+                guard let self, let player, self.activePlayer === player else { return }
+                self.handlePlaybackFailure(
+                    item: observedItem,
+                    player: player,
                     path: path,
-                    isVideo: current.isVideo,
-                    url: current.url,
-                    loading: false,
-                    error: message
+                    statusCode: code
                 )
             }
         }
+        let failedObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self, weak player] note in
+            let observedItem = note.object as? AVPlayerItem
+            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            let code = Self.mediaHttpFailureCode(item: observedItem, error: error)
+            Task { @MainActor [weak self, weak player] in
+                guard let self, let player, self.activePlayer === player else { return }
+                self.handlePlaybackFailure(
+                    item: observedItem,
+                    player: player,
+                    path: path,
+                    statusCode: code
+                )
+            }
+        }
+        playbackNotificationObservers = [logObserver, failedObserver]
+    }
+
+    private func handlePlaybackFailure(
+        item: AVPlayerItem?,
+        player: AVPlayer,
+        path: String,
+        statusCode: Int?
+    ) {
+        guard activePlayer === player,
+              let current = mediaPlayer,
+              current.path == path,
+              !current.loading else { return }
+
+        let resumeAt = playbackPosition(of: player)
+        let shouldPlay = current.autoPlay
+        stopActivePlayer()
+        deactivateAudioSession()
+
+        let isAuth = statusCode == 401 || statusCode == 403
+        let isRateLimited = statusCode == 429
+
+        if isAuth, authReauthAttempts < Self.maxAutomaticMediaReauth {
+            authReauthAttempts += 1
+            mediaPlayer = MediaScreenState(
+                path: path,
+                isVideo: current.isVideo,
+                url: nil,
+                loading: true,
+                error: nil,
+                resumePosition: resumeAt,
+                autoPlay: shouldPlay
+            )
+            loadMediaAndStart(
+                path: path,
+                isVideo: current.isVideo,
+                resumeAt: resumeAt,
+                autoPlay: shouldPlay
+            )
+        } else if isRateLimited, rateLimitPlaybackAttempts < Self.maxAutomaticRateLimitRetries {
+            // HLS playlist/segment routes share the server's API rate limiter; back off
+            // briefly and request a fresh signed URL instead of hammering.
+            rateLimitPlaybackAttempts += 1
+            mediaPlayer = MediaScreenState(
+                path: path,
+                isVideo: current.isVideo,
+                url: nil,
+                loading: true,
+                error: nil,
+                resumePosition: resumeAt,
+                autoPlay: shouldPlay
+            )
+            playbackRetryTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: Self.rateLimitPlaybackRetryDelayNs)
+                guard let self, !Task.isCancelled,
+                      let pending = self.mediaPlayer,
+                      pending.path == path, pending.loading else { return }
+                self.loadMediaAndStart(
+                    path: path,
+                    isVideo: current.isVideo,
+                    resumeAt: resumeAt,
+                    autoPlay: shouldPlay
+                )
+            }
+        } else {
+            let failureMessage: String
+            if isAuth {
+                failureMessage = "Signed media link was rejected (HTTP 401/403)."
+            } else if isRateLimited {
+                failureMessage = "The server is rate limiting requests. Try again in a moment."
+            } else {
+                failureMessage = item?.error?.localizedDescription ?? "Unable to play this media"
+            }
+            mediaPlayer = MediaScreenState(
+                path: path,
+                isVideo: current.isVideo,
+                url: current.url,
+                loading: false,
+                error: failureMessage,
+                resumePosition: resumeAt,
+                autoPlay: shouldPlay
+            )
+        }
+    }
+
+    private func updateMediaAutoPlay(path: String, value: Bool) {
+        guard let current = mediaPlayer, current.path == path, current.autoPlay != value else { return }
+        var updated = current
+        updated.autoPlay = value
+        mediaPlayer = updated
+    }
+
+    private func playbackPosition(of player: AVPlayer?) -> Double {
+        guard let player else { return 0 }
+        let seconds = CMTimeGetSeconds(player.currentTime())
+        return seconds.isFinite && seconds > 0 ? seconds : 0
+    }
+
+    private static func mediaHttpFailureCode(item: AVPlayerItem?, error: Error?) -> Int? {
+        if let events = item?.errorLog()?.events {
+            for event in events.reversed() {
+                if event.errorStatusCode == 401 || event.errorStatusCode == 403 || event.errorStatusCode == 429 {
+                    return Int(event.errorStatusCode)
+                }
+            }
+        }
+        if let nsError = error as NSError? {
+            var current: NSError? = nsError
+            var depth = 0
+            while let err = current, depth < 8 {
+                if err.domain == NSURLErrorDomain && (err.code == 401 || err.code == 403 || err.code == 429) {
+                    return err.code
+                }
+                current = err.userInfo[NSUnderlyingErrorKey] as? NSError
+                depth += 1
+            }
+        }
+        return nil
     }
 
     private func stopActivePlayer() {
+        playbackRetryTask?.cancel()
+        playbackRetryTask = nil
         playerItemObservation?.invalidate()
         playerItemObservation = nil
+        playerStatusObservation?.invalidate()
+        playerStatusObservation = nil
+        for observer in playbackNotificationObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        playbackNotificationObservers = []
         activePlayer?.pause()
         activePlayer?.replaceCurrentItem(with: nil)
         activePlayer = nil
@@ -1396,6 +1666,12 @@ final class AppViewModel: ObservableObject {
         if let http = error as? AppErrorHttp {
             if http.status == 412 {
                 return "File changed on the server. Reopen it to load the latest version."
+            }
+            if http.status == 429 {
+                if http.message.localizedCaseInsensitiveContains("try again") {
+                    return http.message
+                }
+                return "\(http.message) Try again in a moment."
             }
             return http.message
         }
