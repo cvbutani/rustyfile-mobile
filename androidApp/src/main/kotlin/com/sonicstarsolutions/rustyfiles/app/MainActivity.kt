@@ -1,13 +1,18 @@
 package com.sonicstarsolutions.rustyfiles.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -44,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,6 +100,26 @@ class MainActivity : ComponentActivity() {
                 val coldStart = remember { savedInstanceState == null }
                 var splashVisible by remember { mutableStateOf(coldStart) }
                 val splashAlpha = remember { Animatable(1f) }
+                val activityContext = LocalContext.current
+                var pendingConnectAfterLocalNetworkPermission by remember { mutableStateOf(false) }
+                var localNetworkPermissionRequested by remember { mutableStateOf(false) }
+                val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    val shouldConnect = pendingConnectAfterLocalNetworkPermission
+                    pendingConnectAfterLocalNetworkPermission = false
+                    if (shouldConnect) {
+                        // Try the connection even when denied: VPN routes do not need this
+                        // permission, while LAN connections will surface the network error.
+                        container.loginStateHolder.connect()
+                    }
+                    if (granted && container.authRepository.session.value != null) {
+                        // A restored session may have raced its first refresh against the prompt.
+                        container.browseStateHolder.refresh()
+                        container.libraryStateHolder.refresh()
+                        SyncWorker.syncNow(this@MainActivity)
+                    }
+                }
                 LaunchedEffect(Unit) {
                     if (!coldStart) {
                         splashVisible = false
@@ -144,6 +170,15 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(session) {
                         val current = session
                         if (current != null) {
+                            if (needsLocalNetworkPermission(activityContext) &&
+                                !localNetworkPermissionRequested
+                            ) {
+                                // Existing/restored sessions on Android 17+ need this for LAN hosts.
+                                localNetworkPermissionRequested = true
+                                localNetworkPermissionLauncher.launch(
+                                    Manifest.permission.ACCESS_LOCAL_NETWORK,
+                                )
+                            }
                             SyncWorker.syncNow(this@MainActivity)
                             if (container.uploadManager.uploads.value.any {
                                     it.state == UploadState.QUEUED ||
@@ -177,6 +212,17 @@ class MainActivity : ComponentActivity() {
                                     ),
                                     isTablet = isTablet,
                                     modifier = Modifier.fillMaxSize(),
+                                    onConnect = {
+                                        if (needsLocalNetworkPermission(activityContext)) {
+                                            pendingConnectAfterLocalNetworkPermission = true
+                                            localNetworkPermissionRequested = true
+                                            localNetworkPermissionLauncher.launch(
+                                                Manifest.permission.ACCESS_LOCAL_NETWORK,
+                                            )
+                                        } else {
+                                            container.loginStateHolder.connect()
+                                        }
+                                    },
                                 )
                             } else {
                                 SignedInRoot(
@@ -236,6 +282,18 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is android.content.ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+/**
+ * Android 17 (API 37)+ blocks LAN sockets for apps targeting 37+ until the
+ * runtime ACCESS_LOCAL_NETWORK permission is granted. VPN routes are exempt,
+ * so callers should still allow the connection attempt if the user denies it.
+ */
+private fun needsLocalNetworkPermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= 37 &&
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_LOCAL_NETWORK,
+        ) != PackageManager.PERMISSION_GRANTED
 
 @Composable
 private fun SignedInRoot(

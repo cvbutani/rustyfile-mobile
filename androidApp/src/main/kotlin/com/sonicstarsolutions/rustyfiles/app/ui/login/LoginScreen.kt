@@ -65,13 +65,14 @@ fun LoginRoute(
     viewModel: LoginViewModel,
     modifier: Modifier = Modifier,
     isTablet: Boolean = false,
+    onConnect: () -> Unit = { viewModel.connect() },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LoginScreen(
         state = state,
         onServerUrlChange = viewModel::onServerUrlChange,
         onTokenChange = viewModel::onTokenChange,
-        onConnect = viewModel::connect,
+        onConnect = onConnect,
         modifier = modifier,
         isTablet = isTablet,
     )
@@ -283,7 +284,7 @@ private fun ConnectForm(
     FoundryTextField(
         value = state.serverUrl,
         onValueChange = onServerUrlChange,
-        placeholder = "https://files.example.com",
+        placeholder = "http://192.168.1.50:8080",
         leadingIcon = FoundryIcons.Dns,
         enabled = !state.connecting,
         height = 54.dp,

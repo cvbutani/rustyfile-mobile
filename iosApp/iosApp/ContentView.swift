@@ -544,7 +544,7 @@ private struct LoginView: View {
             TextField(
                 "",
                 text: serverBinding,
-                prompt: Text("https://files.example.com").foregroundColor(Color.foundryInkTertiary)
+                prompt: Text("http://192.168.1.50:8080").foregroundColor(Color.foundryInkTertiary)
             )
             .font(.callout)
             .foregroundStyle(Color.foundryInk)
@@ -704,7 +704,10 @@ private struct TokenHelpSheet: View {
     private let steps: [(title: String, detail: String)] = [
         ("Open the RustyFile web UI", "Sign in to the same server address you entered here."),
         ("Go to Settings → API Tokens", "Create a new token and copy the value that starts with rf_."),
-        ("Paste it here and connect", "The app checks the token once, then stores it securely on this device."),
+        ("Paste it here and connect",
+         "The app checks the token once, then stores it securely on this device."),
+        ("Allow local network access if asked",
+         "iOS asks the first time you connect to a server on Wi-Fi or Ethernet. VPN connections do not need it."),
     ]
 
     var body: some View {
