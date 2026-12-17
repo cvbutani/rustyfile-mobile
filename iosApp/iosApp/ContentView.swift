@@ -79,7 +79,7 @@ private struct FoundrySplashView: View {
                         .font(Font(FoundryType.monoUIFont(
                             size: 10.5,
                             weight: .medium,
-                            textStyle: .caption,
+                            textStyle: .caption2,
                             maxScale: 1.0
                         )))
                         .tracking(1.8)

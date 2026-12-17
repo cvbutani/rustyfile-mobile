@@ -167,7 +167,13 @@ class UploadManager(
         queue.setProgress(task.id, offset, tusId)
         refresh()
 
-        val source = fileSystem.source(task.localPath.toPath()).buffer()
+        val source = try {
+            fileSystem.source(task.localPath.toPath()).buffer()
+        } catch (e: Exception) {
+            // The local copy can disappear (container move after an update, cleared data).
+            // Mark the task failed instead of crashing the process from this coroutine.
+            return fail(task, AppError.Unexpected("The local file for this upload is no longer on this device."))
+        }
         try {
             var toSkip = offset
             val discard = ByteArray(DISCARD_BUFFER_BYTES)
