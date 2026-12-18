@@ -890,6 +890,25 @@ func foundryUploadPercent(_ task: UploadTask) -> Int {
     max(0, min(100, Int((Double(task.progress) * 100).rounded())))
 }
 
+// MARK: - Download state helpers (derived from `String(describing:)` for SKIE safety)
+
+enum FoundryDownloadPhase: Equatable {
+    case active
+    case failed
+    case completed
+}
+
+func foundryDownloadPhase(_ state: DownloadState) -> FoundryDownloadPhase {
+    let raw = String(describing: state).lowercased()
+    if raw.contains("fail") { return .failed }
+    if raw.contains("complete") { return .completed }
+    return .active
+}
+
+func foundryDownloadIsQueued(_ task: DownloadTask) -> Bool {
+    String(describing: task.state).lowercased().contains("queued")
+}
+
 // MARK: - Upload ticker (compact Pour Line on Files)
 
 struct FoundryUploadTicker: View {
@@ -1028,13 +1047,13 @@ struct FoundryStatsStrip: View {
 }
 
 struct FoundryTransferSummaryStrip: View {
-    let uploading: Int
+    let active: Int
     let attention: Int
     let finished: Int
 
     var body: some View {
         HStack(spacing: 0) {
-            cell(label: "Uploading", value: uploading, color: uploading > 0 ? .foundryAccent : .foundryInkTertiary, showDivider: true)
+            cell(label: "Active", value: active, color: active > 0 ? .foundryAccent : .foundryInkTertiary, showDivider: true)
             cell(label: "Needs attention", value: attention, color: attention > 0 ? .foundryDanger : .foundryInkTertiary, showDivider: true)
             cell(label: "Finished", value: finished, color: finished > 0 ? .foundryOk : .foundryInkTertiary, showDivider: false)
         }

@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct RustyFileApp: App {
     @StateObject private var viewModel = AppViewModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // Barlow Condensed large titles; every bar background / Liquid Glass treatment stays system-owned.
@@ -13,6 +14,11 @@ struct RustyFileApp: App {
         WindowGroup {
             ContentView(viewModel: viewModel)
                 .task { await viewModel.start() }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active {
+                        viewModel.resumeUploads()
+                    }
+                }
         }
     }
 }

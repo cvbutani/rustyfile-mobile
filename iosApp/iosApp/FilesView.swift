@@ -42,6 +42,21 @@ struct FilesView: View {
         }
         .background(Color.foundryGround.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .confirmationDialog(
+            "Open in another app?",
+            isPresented: externalOpenPromptBinding,
+            titleVisibility: .visible,
+            presenting: viewModel.externalOpenPrompt
+        ) { prompt in
+            Button("Open externally") {
+                viewModel.confirmExternalOpen(prompt)
+            }
+            Button("Cancel", role: .cancel) {
+                viewModel.cancelExternalOpen()
+            }
+        } message: { prompt in
+            Text("\(prompt.name) will be downloaded to this device and opened in another app. That app may access the file.")
+        }
         .alert("Disconnect server?", isPresented: $showingDisconnectConfirm) {
             Button("Disconnect", role: .destructive) {
                 viewModel.disconnect()
@@ -303,6 +318,17 @@ struct FilesView: View {
     }
 
     // MARK: - Content
+
+    private var externalOpenPromptBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.externalOpenPrompt != nil },
+            set: { presented in
+                if !presented {
+                    viewModel.cancelExternalOpen()
+                }
+            }
+        )
+    }
 
     private var isInsideFolder: Bool {
         !state.path.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")).isEmpty
@@ -1020,8 +1046,7 @@ struct FileActionSheet: View {
                 title: "Open externally",
                 subtitle: "Download and open in another app"
             ) {
-                onDismiss()
-                viewModel.openExternally(path: target.path, name: target.name)
+                dismissThen { viewModel.requestExternalOpen(path: target.path, name: target.name) }
             }
             if target.isExtractable {
                 FoundryActionRow(
