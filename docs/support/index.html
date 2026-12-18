@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; form-action 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#EFEAE1">
+  <meta name="description" content="Support for RustyFiles on Android and iOS: quick start, data and privacy answers, troubleshooting and contact.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="RustyFiles">
+  <meta property="og:title" content="Support — RustyFiles">
+  <meta property="og:description" content="Setup help, quick answers and contact for RustyFiles on Android and iOS.">
+  <meta property="og:url" content="https://cvbutani.github.io/rustyfile-mobile/support/">
+  <meta property="og:image" content="https://cvbutani.github.io/rustyfile-mobile/assets/og-image.png">
+  <title>Support — RustyFiles</title>
+  <link rel="canonical" href="https://cvbutani.github.io/rustyfile-mobile/support/">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../" aria-label="RustyFiles home">
+        <img src="../assets/rustyfiles-logo.svg" alt="RustyFiles" width="229" height="46">
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="../privacy/">Privacy</a>
+        <a href="./" aria-current="page">Support</a>
+        <a href="https://github.com/cvbutani/rustyfile-mobile">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="page-main">
+    <div class="wrap">
+      <div class="page-head">
+        <p class="eyebrow">Help · Support</p>
+        <h1>Support</h1>
+        <p class="lede">Setup help, quick answers and a way to reach us for RustyFiles on Android and iOS.</p>
+        <div class="meta-row">
+          <span><strong>App</strong> RustyFiles for Android and iOS</span>
+          <span><strong>Backend</strong> Your own RustyFile server</span>
+          <span><strong>Contact</strong> GitHub issue tracker</span>
+        </div>
+      </div>
+
+      <article class="article">
+        <h2>Get connected</h2>
+        <p>RustyFiles is a client, not a hosted service. It connects directly to a RustyFile server that you run.</p>
+        <ol>
+          <li>Make sure your RustyFile server is reachable from your phone or tablet &mdash; a public <code>https://</code> address is recommended; <code>http://</code> is supported for trusted LAN or VPN servers.</li>
+          <li>In the RustyFile web UI, open <strong>Settings &rarr; API Tokens</strong> and create a personal token. It starts with <code>rf_</code> and is shown once.</li>
+          <li>Open RustyFiles, enter your server URL and token on the Connect screen, and tap <strong>Connect</strong>.</li>
+          <li>If Android asks for local network access or notification permission, allow it so the App can reach a LAN host and report upload progress.</li>
+        </ol>
+        <p class="subtle">The token is verified once, then stored on-device in Android Keystore (encrypted with AES-GCM) or the iOS Keychain. It is never stored while the check fails.</p>
+
+        <h2>Common questions</h2>
+        <div class="faq">
+          <details open>
+            <summary>Where are my files stored?</summary>
+            <div class="faq-body">
+              <p>On the RustyFile server you configure. RustyFiles sends requests and the files you choose directly to that server; we do not operate a cloud relay and do not receive your files or token. See the <a href="../privacy/">Privacy Policy</a> for details.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Why does the App ask for local network access?</summary>
+            <div class="faq-body">
+              <p>If your server is on your home or office network, the App needs local network permission to reach it. On Android 17 and later this is a runtime prompt; on iOS it appears the first time you connect to a LAN address. A server at a public <code>https://</code> hostname does not need LAN access.</p>
+            </div>
+          </details>
+          <details>
+            <summary>How do uploads work?</summary>
+            <div class="faq-body">
+              <p>Uploads use resumable 8&nbsp;MB chunks (TUS) with progress shown on the Foundry Pour Line and a compact ticker on Files. Interrupted uploads resume from the last completed chunk, and failed uploads can be retried or removed from Transfers. On Android an upload runs in a foreground worker with a progress notification.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Why will a video not play?</summary>
+            <div class="faq-body">
+              <p>Video playback uses an HLS stream transcoded by your RustyFile server. Make sure <code>ffmpeg</code> is installed on the server and that the file is a supported video format. Audio playback uses a short-lived signed URL and does not require transcoding.</p>
+            </div>
+          </details>
+          <details>
+            <summary>How do I disconnect or remove local data?</summary>
+            <div class="faq-body">
+              <p>Open <strong>Files &rarr; overflow menu &rarr; Disconnect server</strong> to remove the stored server URL and token from the device. Uninstalling the App removes local caches, the upload queue and temporary upload copies. Files on your server are not changed.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Does RustyFiles collect analytics or require an account?</summary>
+            <div class="faq-body">
+              <p>No. There is no sign-up or password login in the App, and no third-party analytics, advertising, tracking or crash-reporting SDK is included. The App connects only to the server you configure.</p>
+            </div>
+          </details>
+        </div>
+
+        <div class="contact-box">
+          <h2>Still need help?</h2>
+          <p>Open an issue in the public GitHub repository and describe what you were trying to do, what happened, and which device and App version you are using.</p>
+          <p>Please do not post API tokens, server credentials or private file contents in a public issue.</p>
+          <a class="btn btn-primary" href="https://github.com/cvbutani/rustyfile-mobile/issues">Open an issue on GitHub</a>
+        </div>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-brand">
+        <img src="../assets/rustyfiles-symbol.svg" alt="" width="22" height="22">
+        <span>RustyFiles</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="../">Home</a>
+        <a href="../privacy/">Privacy</a>
+        <a href="../support/" aria-current="page">Support</a>
+        <a href="https://github.com/cvbutani/rustyfile-mobile">GitHub</a>
+      </nav>
+      <p class="footer-note">&copy; 2026 Sonic Star Solutions. RustyFiles is a client for the self-hosted RustyFile server software; your files stay on the server you configure.</p>
+    </div>
+  </footer>
+</body>
+</html>

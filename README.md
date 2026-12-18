@@ -21,6 +21,22 @@ Windows/Android verification: `:shared:testAndroidHostTest` passes the shared te
 Xcode, which are not available on the development machine. Treat the Swift side as unverified until
 built there.
 
+## Privacy, support and store pages
+
+The public RustyFiles pages are static HTML in `docs/` and are published with GitHub Pages (project site):
+
+- Home: https://cvbutani.github.io/rustyfile-mobile/
+- Privacy Policy: https://cvbutani.github.io/rustyfile-mobile/privacy/
+- Support: https://cvbutani.github.io/rustyfile-mobile/support/
+
+To publish: merge the `docs/` folder to `main`, then open **Settings → Pages → Build and deployment → Deploy from a branch**, choose `main` and `/docs`, and save. `docs/.nojekyll` disables Jekyll processing. The pages are self-contained (local fonts, local SVG logo and favicon, strict Content-Security-Policy, no third-party requests or analytics). Preview locally with:
+
+```bash
+python -m http.server 8099 --directory docs
+```
+
+The published URLs are already filled into the local store listing kit (`listing/play-console.md` and `listing/app-store.md`).
+
 ## Repository layout
 
 ```
