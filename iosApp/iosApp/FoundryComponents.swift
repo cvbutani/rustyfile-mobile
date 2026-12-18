@@ -165,6 +165,19 @@ struct FileActionTarget: Identifiable, Equatable {
         !isDir && FoundryFileKind.isExtractableArchiveName(name)
     }
 
+    /// Office/PDF documents that Quick Look can preview (or another app can open).
+    var isDocument: Bool {
+        guard !isDir else { return false }
+        guard let dot = name.lastIndex(of: "."), dot < name.index(before: name.endIndex) else {
+            return false
+        }
+        let ext = String(name[name.index(after: dot)...]).lowercased()
+        return [
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+            "odt", "ods", "odp", "rtf", "pages", "numbers", "key",
+        ].contains(ext)
+    }
+
     var typeLabel: String { kind.typeLabel }
 
     /// `size · type · modified` for files, `Folder · modified` (or `Empty folder`) for folders.
@@ -862,7 +875,7 @@ enum FoundryUploadPhase: Equatable {
 func foundryUploadPhase(_ state: UploadState) -> FoundryUploadPhase {
     let raw = String(describing: state).lowercased()
     if raw.contains("uploading") || raw.contains("queued") { return .uploading }
-    if raw.contains("failed") { return .failed }
+    if raw.contains("fail") { return .failed }
     if raw.contains("completed") { return .completed }
     if raw.contains("paused") { return .other("Paused") }
     if raw.contains("cancel") { return .other("Canceled") }

@@ -17,6 +17,8 @@ import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseStateH
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseUiState
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.transfers.UploadManager
+import com.sonicstarsolutions.rustyfiles.app.util.resolveMimeType
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -83,6 +85,8 @@ class BrowseViewModel(
     private val libraryStateHolder: LibraryStateHolder,
     private val authRepository: AuthRepository,
     private val downloadDir: String,
+    private val openCacheDir: String,
+    private val launchExternalApp: (File, String) -> String?,
     private val onUploadQueued: () -> Unit,
 ) : ViewModel() {
     init {
@@ -146,7 +150,31 @@ class BrowseViewModel(
             FileKinds.isText(entry) -> openEditor(entry.path)
             FileKinds.isImage(entry) -> openImage(entry)
             FileKinds.isVideo(entry) || FileKinds.isAudio(entry) -> openMedia(entry)
+            FileKinds.isDocument(entry) -> openExternally(entry)
             else -> downloadPath(entry.path)
+        }
+    }
+
+    // ── External document viewer ────────────────────────────────────────────────────────
+
+    /** Downloads a document into cache and hands it to an installed viewer app. */
+    fun openExternally(entry: FileEntryDto) {
+        val safeName = File(entry.name).name.ifBlank { "file" }
+        _notice.value = "Preparing $safeName…"
+        viewModelScope.launch {
+            val directory = File(openCacheDir)
+            if (!directory.exists()) directory.mkdirs()
+            val target = File(directory, safeName)
+            if (target.exists()) target.delete()
+            when (val result = repository.download(entry.path, target.absolutePath)) {
+                is AppResult.Success -> {
+                    val mime = resolveMimeType(safeName, entry.mimeType)
+                    val error = launchExternalApp(target, mime)
+                    _notice.value = error ?: "Opening $safeName…"
+                }
+                is AppResult.Failure ->
+                    _notice.value = "Couldn't open $safeName: ${result.error.message()}"
+            }
         }
     }
 
@@ -438,6 +466,8 @@ class BrowseViewModel(
             libraryStateHolder: LibraryStateHolder,
             authRepository: AuthRepository,
             downloadDir: String,
+            openCacheDir: String,
+            launchExternalApp: (File, String) -> String?,
             onUploadQueued: () -> Unit,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -448,6 +478,8 @@ class BrowseViewModel(
                     libraryStateHolder,
                     authRepository,
                     downloadDir,
+                    openCacheDir,
+                    launchExternalApp,
                     onUploadQueued,
                 )
             }

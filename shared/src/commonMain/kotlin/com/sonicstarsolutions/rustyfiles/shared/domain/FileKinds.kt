@@ -22,4 +22,17 @@ object FileKinds {
         val name = entry.name.lowercase()
         return name.endsWith(".zip") || name.endsWith(".tar.gz") || name.endsWith(".tgz")
     }
+
+    private val DOCUMENT_EXTENSIONS = setOf(
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "odt", "ods", "odp", "rtf", "pages", "numbers", "key",
+    )
+
+    /** Office/PDF documents that the app hands to an external viewer/previewer. */
+    fun isDocument(entry: FileEntryDto): Boolean {
+        if (entry.isDir) return false
+        val ext = entry.extension?.lowercase()
+            ?: entry.name.substringAfterLast('.', "").lowercase()
+        return ext in DOCUMENT_EXTENSIONS
+    }
 }

@@ -1,9 +1,85 @@
 import AVKit
 import Combine
 import Foundation
+import QuickLook
 import Shared
 import SwiftUI
 import UIKit
+
+// MARK: - Document preview and external open (Quick Look / share sheet)
+
+private final class FoundryPreviewItem: NSObject, QLPreviewItem {
+    let previewItemURL: URL?
+    let previewItemTitle: String?
+
+    init(url: URL, title: String) {
+        self.previewItemURL = url
+        self.previewItemTitle = title
+    }
+}
+
+final class FoundryDocumentPreviewController: QLPreviewController, QLPreviewControllerDataSource {
+    private let item: FoundryPreviewItem
+
+    init(url: URL, title: String) {
+        self.item = FoundryPreviewItem(url: url, title: title)
+        super.init(nibName: nil, bundle: nil)
+        self.dataSource = self
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+        item
+    }
+}
+
+@MainActor
+private func foundryTopViewController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let window = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
+        ?? scenes.first?.windows.first
+    var top = window?.rootViewController
+    while let presented = top?.presentedViewController, !presented.isBeingDismissed {
+        top = presented
+    }
+    return top
+}
+
+@MainActor
+func foundryPresentDocumentPreview(url: URL, title: String) {
+    Task { @MainActor in
+        // Give a dismissing file-action sheet time to leave the hierarchy before presenting.
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        guard let top = foundryTopViewController() else { return }
+        let preview = FoundryDocumentPreviewController(url: url, title: title)
+        top.present(preview, animated: true)
+    }
+}
+
+@MainActor
+func foundryPresentShareSheet(url: URL) {
+    Task { @MainActor in
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        guard let top = foundryTopViewController() else { return }
+        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = top.view
+            popover.sourceRect = CGRect(
+                x: top.view.bounds.midX,
+                y: top.view.bounds.midY,
+                width: 0,
+                height: 0
+            )
+            popover.permittedArrowDirections = []
+        }
+        top.present(activity, animated: true)
+    }
+}
 
 // MARK: - Editor
 
