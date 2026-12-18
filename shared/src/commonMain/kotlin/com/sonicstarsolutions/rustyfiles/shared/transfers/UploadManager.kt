@@ -202,12 +202,29 @@ class UploadManager(
             }
 
             while (offset < task.totalBytes) {
+                val chunkOffset = offset
                 val remaining = task.totalBytes - offset
                 val chunk = source.readByteArray(minOf(CHUNK_SIZE, remaining))
                 if (chunk.isEmpty()) break
 
+                var lastReportedBytes = chunkOffset
                 offset = when (
-                    val sent = api.uploadChunk(serverUrl, token, tusId, offset, chunk)
+                    val sent = api.uploadChunk(
+                        serverUrl,
+                        token,
+                        tusId,
+                        chunkOffset,
+                        chunk,
+                        onProgress = { bytesSent ->
+                            val uploaded = (chunkOffset + bytesSent).coerceAtMost(task.totalBytes)
+                            if (uploaded - lastReportedBytes >= PROGRESS_STEP_BYTES ||
+                                uploaded >= task.totalBytes
+                            ) {
+                                lastReportedBytes = uploaded
+                                reportTransientProgress(task.id, uploaded)
+                            }
+                        },
+                    )
                 ) {
                     is AppResult.Failure -> return fail(task, sent.error)
                     is AppResult.Success -> sent.value
@@ -235,6 +252,22 @@ class UploadManager(
         )
         refresh()
         return AppResult.Failure(error)
+    }
+
+    /**
+     * Emits smooth in-chunk progress to the UI without writing the database for every network
+     * event. Chunk boundaries still persist the authoritative offset via [refresh].
+     */
+    private fun reportTransientProgress(taskId: String, uploadedBytes: Long) {
+        val current = _uploads.value
+        if (current.none { it.id == taskId }) return
+        _uploads.value = current.map { task ->
+            if (task.id == taskId) {
+                task.copy(uploadedBytes = maxOf(task.uploadedBytes, uploadedBytes))
+            } else {
+                task
+            }
+        }
     }
 
     private suspend fun refresh() {
@@ -268,5 +301,6 @@ class UploadManager(
         /** 8 MiB balances per-request overhead against resume granularity. */
         const val CHUNK_SIZE = 8L * 1024 * 1024
         const val DISCARD_BUFFER_BYTES = 64 * 1024
+        const val PROGRESS_STEP_BYTES = 64L * 1024
     }
 }

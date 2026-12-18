@@ -15,6 +15,9 @@ import com.sonicstarsolutions.rustyfiles.shared.network.dto.SystemStatsDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.TrashListDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.VersionListDto
 import io.ktor.client.HttpClient
+import io.ktor.client.content.ProgressListener
+import io.ktor.client.plugins.onDownload
+import io.ktor.client.plugins.onUpload
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
@@ -205,6 +208,7 @@ class ApiClient(
         offset: Long,
         chunk: ByteArray,
         withChecksum: Boolean = true,
+        onProgress: (suspend (bytesSent: Long) -> Unit)? = null,
     ): AppResult<Long> = try {
         val response = httpClient.patch(url(serverUrl, "/api/tus/$uploadId")) {
             bearer(token)
@@ -214,6 +218,13 @@ class ApiClient(
             if (withChecksum) {
                 val digest = chunk.toByteString().sha256().toByteArray()
                 header("Upload-Checksum", "sha256 " + Base64.Default.encode(digest))
+            }
+            if (onProgress != null) {
+                onUpload(object : ProgressListener {
+                    override suspend fun onProgress(bytesSentTotal: Long, contentLength: Long?) {
+                        onProgress(bytesSentTotal)
+                    }
+                })
             }
             setBody(chunk)
         }
@@ -332,10 +343,12 @@ class ApiClient(
         token: String,
         path: String,
         targetPath: String,
+        onProgress: (suspend (receivedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): AppResult<Unit> = streamToFile(
         url(serverUrl, "/api/archive/download"),
         token,
         targetPath,
+        onProgress = onProgress,
         configure = {
             parameter("path", path)
             timeout { requestTimeoutMillis = ARCHIVE_REQUEST_TIMEOUT_MS }
@@ -429,10 +442,12 @@ class ApiClient(
         token: String,
         path: String,
         targetPath: String,
+        onProgress: (suspend (receivedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): AppResult<Unit> = streamToFile(
         url(serverUrl, "/api/fs/download/${encodePath(path)}"),
         token,
         targetPath,
+        onProgress = onProgress,
     )
 
     // ── Library: trash, versions, favorites, recent ───────────────────────
@@ -506,10 +521,18 @@ class ApiClient(
         url: String,
         token: String,
         targetPath: String,
+        onProgress: (suspend (receivedBytes: Long, totalBytes: Long?) -> Unit)? = null,
         configure: HttpRequestBuilder.() -> Unit = {},
     ): AppResult<Unit> = try {
         val response = httpClient.get(url) {
             bearer(token)
+            if (onProgress != null) {
+                onDownload(object : ProgressListener {
+                    override suspend fun onProgress(bytesSentTotal: Long, contentLength: Long?) {
+                        onProgress(bytesSentTotal, contentLength)
+                    }
+                })
+            }
             configure()
         }
         if (!response.status.isSuccess()) {

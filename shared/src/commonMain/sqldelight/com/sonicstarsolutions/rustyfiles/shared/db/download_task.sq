@@ -1,0 +1,36 @@
+CREATE TABLE download_task (
+    id TEXT NOT NULL PRIMARY KEY,
+    server_path TEXT NOT NULL,
+    target_path TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    destination_label TEXT NOT NULL,
+    total_bytes INTEGER NOT NULL DEFAULT 0,
+    downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL,
+    error TEXT,
+    ephemeral INTEGER NOT NULL DEFAULT 0,
+    preview INTEGER NOT NULL DEFAULT 0,
+    archive INTEGER NOT NULL DEFAULT 0
+);
+
+upsert:
+INSERT OR REPLACE INTO download_task(id, server_path, target_path, filename, destination_label, total_bytes, downloaded_bytes, state, error, ephemeral, preview, archive)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+all:
+SELECT * FROM download_task ORDER BY rowid DESC;
+
+pending:
+SELECT * FROM download_task WHERE state IN ('QUEUED', 'DOWNLOADING') ORDER BY rowid ASC;
+
+byId:
+SELECT * FROM download_task WHERE id = ?;
+
+setProgress:
+UPDATE download_task SET downloaded_bytes = ?, total_bytes = ? WHERE id = ?;
+
+setState:
+UPDATE download_task SET state = ?, error = ? WHERE id = ?;
+
+delete:
+DELETE FROM download_task WHERE id = ?;

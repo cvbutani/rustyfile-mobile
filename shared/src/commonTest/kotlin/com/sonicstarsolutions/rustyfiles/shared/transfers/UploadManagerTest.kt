@@ -14,11 +14,13 @@ import com.sonicstarsolutions.rustyfiles.shared.network.HttpClientFactory
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
+import io.ktor.utils.io.toByteArray
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -36,6 +38,12 @@ import kotlin.io.encoding.Base64
 import okio.ByteString.Companion.toByteString
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
+
+private suspend fun HttpRequestData.bodyBytes(): ByteArray = when (val content = body) {
+    is OutgoingContent.ByteArrayContent -> content.bytes()
+    is OutgoingContent.ReadChannelContent -> content.readFrom().toByteArray()
+    else -> ByteArray(0)
+}
 
 private class InMemoryUploadQueue : UploadQueue {
     val tasks = linkedMapOf<String, UploadTask>()
@@ -106,7 +114,7 @@ class UploadManagerTest {
                     respond("", HttpStatusCode.OK, headersOf("Upload-Offset", "0"))
                 request.method == HttpMethod.Patch -> {
                     patchOffset = request.headers["Upload-Offset"]?.toLong()
-                    val body = (request.body as OutgoingContent.ByteArrayContent).bytes()
+                    val body = request.bodyBytes()
                     val expected = "sha256 " + Base64.Default.encode(body.toByteString().sha256().toByteArray())
                     assertEquals(expected, request.headers["Upload-Checksum"])
                     respond(
@@ -180,7 +188,7 @@ class UploadManagerTest {
                     respond("", HttpStatusCode.OK, headersOf("Upload-Offset", "5"))
                 HttpMethod.Patch -> {
                     patchOffset = request.headers["Upload-Offset"]?.toLong()
-                    patchedBytes = (request.body as OutgoingContent.ByteArrayContent).bytes()
+                    patchedBytes = request.bodyBytes()
                     respond(
                         "",
                         HttpStatusCode.NoContent,
@@ -272,7 +280,7 @@ class UploadManagerTest {
                 }
                 request.method == HttpMethod.Patch -> {
                     patchOffset = request.headers["Upload-Offset"]?.toLong()
-                    val body = (request.body as OutgoingContent.ByteArrayContent).bytes()
+                    val body = request.bodyBytes()
                     respond(
                         "",
                         HttpStatusCode.NoContent,
@@ -308,6 +316,146 @@ class UploadManagerTest {
         val stored = queue.byId("t-stale")
         assertEquals(UploadState.COMPLETED, stored?.state)
         assertEquals("fresh", stored?.tusId)
+        manager.clear()
+    }
+
+    @Test
+    fun interruptedUploadAlreadyOnServerIsReconciledAndCompleted() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/already.bin".toPath()) { write(ByteArray(4)) }
+
+        var patchCount = 0
+        val (manager, queue) = manager(fs, dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Head ->
+                    respond("", HttpStatusCode.OK, headersOf("Upload-Offset", "4"))
+                HttpMethod.Patch -> {
+                    patchCount++
+                    respond("", HttpStatusCode.InternalServerError)
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val completed = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            manager.completed.collect { completed += it }
+        }
+        queue.upsert(
+            UploadTask(
+                id = "t-already",
+                localPath = "/data/already.bin",
+                destination = "",
+                filename = "already.bin",
+                totalBytes = 4,
+                tusId = "up-existing",
+                state = UploadState.UPLOADING,
+            ),
+        )
+
+        val result = manager.processQueue()
+        advanceUntilIdle()
+
+        assertIs<AppResult.Success<Unit>>(result)
+        assertEquals(0, patchCount, "no chunk should be sent when the server already has all bytes")
+        assertEquals(UploadState.COMPLETED, queue.byId("t-already")?.state)
+        assertEquals(listOf("already.bin"), completed)
+        manager.clear()
+    }
+
+    @Test
+    fun reportsInChunkProgressBeforeCompletion() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        val payload = ByteArray(256 * 1024) { (it % 251).toByte() }
+        fs.write("/data/stream.bin".toPath()) { write(payload) }
+
+        val (manager, _) = manager(fs, dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Post ->
+                    respond("", HttpStatusCode.Created, headersOf(HttpHeaders.Location, "/api/tus/upstream"))
+                HttpMethod.Head -> respond("", HttpStatusCode.OK, headersOf("Upload-Offset", "0"))
+                HttpMethod.Patch -> {
+                    val body = request.bodyBytes()
+                    respond(
+                        "",
+                        HttpStatusCode.NoContent,
+                        headersOf("Upload-Offset", body.size.toString()),
+                    )
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val observed = mutableListOf<Long>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            manager.uploads.collect { tasks ->
+                val task = tasks.firstOrNull { it.filename == "stream.bin" }
+                if (task != null && task.state == UploadState.UPLOADING) {
+                    observed += task.uploadedBytes
+                }
+            }
+        }
+
+        manager.enqueue("/data/stream.bin", "")
+        val result = manager.processQueue()
+        advanceUntilIdle()
+
+        assertIs<AppResult.Success<Unit>>(result)
+        assertTrue(
+            observed.any { it > 0L && it < payload.size.toLong() },
+            "expected intermediate upload progress, observed=$observed",
+        )
+        manager.clear()
+    }
+
+    @Test
+    fun severalQueuedUploadsAllReachCompleted() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        for (i in 1..4) {
+            fs.write("/data/file$i.bin".toPath()) { write(ByteArray(4) { i.toByte() }) }
+        }
+
+        var postCount = 0
+        val (manager, queue) = manager(fs, dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Post -> {
+                    postCount++
+                    respond(
+                        "",
+                        HttpStatusCode.Created,
+                        headersOf(HttpHeaders.Location, "/api/tus/up$postCount"),
+                    )
+                }
+                HttpMethod.Head -> respond("", HttpStatusCode.OK, headersOf("Upload-Offset", "0"))
+                HttpMethod.Patch -> {
+                    val body = request.bodyBytes()
+                    respond(
+                        "",
+                        HttpStatusCode.NoContent,
+                        headersOf("Upload-Offset", body.size.toString()),
+                    )
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+
+        val ids = (1..4).map { i ->
+            assertIs<AppResult.Success<UploadTask>>(
+                manager.enqueue("/data/file$i.bin", ""),
+            ).value.id
+        }
+        val result = manager.processQueue()
+        advanceUntilIdle()
+
+        assertIs<AppResult.Success<Unit>>(result)
+        assertEquals(4, postCount)
+        for (id in ids) {
+            assertEquals(UploadState.COMPLETED, queue.byId(id)?.state)
+        }
         manager.clear()
     }
 

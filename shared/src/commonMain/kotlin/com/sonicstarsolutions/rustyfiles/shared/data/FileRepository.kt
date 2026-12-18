@@ -33,6 +33,13 @@ interface FileRepository {
 
     suspend fun download(path: String, targetPath: String): AppResult<Unit>
 
+    /** Streams a file to [targetPath] and reports received bytes plus optional total length. */
+    suspend fun downloadWithProgress(
+        path: String,
+        targetPath: String,
+        onProgress: suspend (receivedBytes: Long, totalBytes: Long?) -> Unit,
+    ): AppResult<Unit> = download(path, targetPath)
+
     /** Creates a directory (parents included). */
     suspend fun createDirectory(path: String): AppResult<Unit>
 
@@ -44,6 +51,13 @@ interface FileRepository {
 
     /** Streams a ZIP of a file or directory to [targetPath]. */
     suspend fun downloadArchive(path: String, targetPath: String): AppResult<Unit>
+
+    /** Streams a ZIP of a file or directory to [targetPath] with progress reporting. */
+    suspend fun downloadArchiveWithProgress(
+        path: String,
+        targetPath: String,
+        onProgress: suspend (receivedBytes: Long, totalBytes: Long?) -> Unit,
+    ): AppResult<Unit> = downloadArchive(path, targetPath)
 
     /** Extracts an archive on the server next to the archive. */
     suspend fun extractArchive(path: String): AppResult<Unit>
@@ -121,6 +135,15 @@ class RemoteFileRepository(
     override suspend fun download(path: String, targetPath: String): AppResult<Unit> =
         withConnection { url, token -> api.downloadTo(url, token, path, targetPath) }
 
+    override suspend fun downloadWithProgress(
+        path: String,
+        targetPath: String,
+        onProgress: suspend (receivedBytes: Long, totalBytes: Long?) -> Unit,
+    ): AppResult<Unit> =
+        withConnection { url, token ->
+            api.downloadTo(url, token, path, targetPath, onProgress = onProgress)
+        }
+
     override suspend fun createDirectory(path: String): AppResult<Unit> =
         withConnection { url, token -> api.createDirectory(url, token, path) }
 
@@ -134,6 +157,17 @@ class RemoteFileRepository(
         withConnection { url, token ->
             retryOnRateLimit {
                 api.downloadArchive(url, token, path, targetPath)
+            }
+        }
+
+    override suspend fun downloadArchiveWithProgress(
+        path: String,
+        targetPath: String,
+        onProgress: suspend (receivedBytes: Long, totalBytes: Long?) -> Unit,
+    ): AppResult<Unit> =
+        withConnection { url, token ->
+            retryOnRateLimit {
+                api.downloadArchive(url, token, path, targetPath, onProgress = onProgress)
             }
         }
 

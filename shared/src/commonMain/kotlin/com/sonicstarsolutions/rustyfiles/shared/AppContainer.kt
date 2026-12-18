@@ -13,7 +13,9 @@ import com.sonicstarsolutions.rustyfiles.shared.data.RemoteLibraryRepository
 import com.sonicstarsolutions.rustyfiles.shared.db.DatabaseDriverFactory
 import com.sonicstarsolutions.rustyfiles.shared.db.RustyFileDatabase
 import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightCache
+import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightDownloadQueue
 import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightUploadQueue
+import com.sonicstarsolutions.rustyfiles.shared.data.DownloadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.HttpClientFactory
@@ -22,6 +24,7 @@ import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStat
 import com.sonicstarsolutions.rustyfiles.shared.presentation.login.LoginStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.settings.SettingsStore
 import com.sonicstarsolutions.rustyfiles.shared.sync.SyncEngine
+import com.sonicstarsolutions.rustyfiles.shared.transfers.DownloadManager
 import com.sonicstarsolutions.rustyfiles.shared.transfers.UploadManager
 import io.ktor.client.HttpClient
 
@@ -79,6 +82,11 @@ class AppContainer(
     val uploadManager: UploadManager =
         UploadManager(apiClientLazy.value, authRepository, uploadQueue, dispatchers = dispatchers)
 
+    val downloadQueue: DownloadQueue = SqlDelightDownloadQueue(database)
+
+    val downloadManager: DownloadManager =
+        DownloadManager.fromRepository(fileRepository, downloadQueue, dispatchers = dispatchers)
+
     val libraryRepository: LibraryRepository =
         RemoteLibraryRepository(apiClientLazy.value, authRepository)
 
@@ -93,6 +101,7 @@ class AppContainer(
         browseStateHolder.clear()
         libraryStateHolder.clear()
         uploadManager.clear()
+        downloadManager.clear()
         if (httpClientLazy.isInitialized()) {
             httpClient.close()
         }
