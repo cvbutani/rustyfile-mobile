@@ -242,12 +242,12 @@ struct FoundryWordmark: View {
     var color: Color = .foundryInk
 
     var body: some View {
-        Text("RUSTYFILE")
+        Text("RUSTYFILES")
             .font(Font(FoundryType.displayUIFont(size: size, weight: .bold, textStyle: .headline, maxScale: 1.2)))
             .tracking(size * 0.045)
             .foregroundStyle(color)
             .lineLimit(1)
-            .accessibilityLabel("RustyFile")
+            .accessibilityLabel("RustyFiles")
     }
 }
 

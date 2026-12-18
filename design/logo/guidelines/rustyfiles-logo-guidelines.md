@@ -1,4 +1,4 @@
-# RustyFile Mobile — Cast Plate Logo Guidelines
+# RustyFiles — Cast Plate Logo Guidelines
 
 > Compact guidelines for product, engineering and partner use. Keep it simple: use the approved files as supplied, don't redraw the mark.
 
@@ -59,7 +59,7 @@ The cut-out R and punch hole must stay **transparent** so the approved backgroun
 
 ## 5. Typography
 
-- **Wordmark:** Barlow Condensed Bold, uppercase `RUSTYFILE`, outlined to vector paths in the supplied SVG. Do not retype and reset the wordmark; use the supplied artwork.
+- **Wordmark:** Barlow Condensed Bold, uppercase `RUSTYFILES`, outlined to vector paths in the supplied SVG. Do not retype and reset the wordmark; use the supplied artwork.
 - **Display / headlines:** Barlow Condensed SemiBold or Bold.
 - **UI / body:** Barlow Regular / Medium / SemiBold.
 - **Data, paths, measurements:** DM Mono Regular / Medium.
@@ -87,4 +87,4 @@ The cut-out R and punch hole must stay **transparent** so the approved backgroun
 
 ## 8. Contact
 
-Brand design owner: **Sonic Star Solutions**. For usage questions, open an issue in the RustyFile Mobile repository or contact the maintainer. Master files live in `masters/`; vector variants in `logo/`; icon sources in `app-icons/`.
+Brand design owner: **Sonic Star Solutions**. For usage questions, open an issue in the RustyFiles repository or contact the maintainer. Master files live in `masters/`; vector variants in `logo/`; icon sources in `app-icons/`.

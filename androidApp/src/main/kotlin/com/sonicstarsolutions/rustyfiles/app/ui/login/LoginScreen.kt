@@ -129,7 +129,7 @@ fun LoginScreen(
                         ConnectTitle(compact = titleCompact)
                         Spacer(Modifier.height(14.dp))
                         Text(
-                            text = "Point RustyFile at the server you run. Your token is checked once, then stored on this device.",
+                            text = "Point RustyFiles at the server you run. Your token is checked once, then stored on this device.",
                             style = type.lead.copy(color = colors.inkSecondary),
                             modifier = Modifier.widthIn(max = 330.dp),
                         )
@@ -172,7 +172,7 @@ fun LoginScreen(
                 ConnectTitle(compact = false)
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "Point RustyFile at the server you run. Your token is checked once, then stored on this device.",
+                    text = "Point RustyFiles at the server you run. Your token is checked once, then stored on this device.",
                     style = type.lead.copy(color = colors.inkSecondary),
                     modifier = Modifier.widthIn(max = 330.dp),
                 )
@@ -206,7 +206,7 @@ private fun BrandRow() {
         FoundryEmblem(size = 46.dp)
         Spacer(Modifier.width(11.dp))
         Text(
-            text = "RUSTYFILE",
+            text = "RUSTYFILES",
             style = FoundryTheme.type.wordmark.copy(color = colors.ink),
         )
     }
@@ -264,7 +264,7 @@ private fun ConnectForm(
         Banner(
             kind = BannerKind.Error,
             title = "Couldn't reach that server.",
-            body = "Check the address and that RustyFile is running, then try again.",
+            body = "Check the address and that RustyFiles is running, then try again.",
             detail = error,
             modifier = Modifier.padding(bottom = 14.dp),
         )

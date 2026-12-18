@@ -100,7 +100,7 @@ fun FoundrySplashScreen(modifier: Modifier = Modifier) {
                     translationY = (1f - enter.value) * 6.dp.toPx()
                 }
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "RustyFile is starting"
+                    contentDescription = "RustyFiles is starting"
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,

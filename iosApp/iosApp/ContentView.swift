@@ -29,7 +29,7 @@ struct ContentView: View {
                     .opacity(splashOpacity)
                     .zIndex(1)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("RustyFile is starting")
+                    .accessibilityLabel("RustyFiles is starting")
             }
         }
         .task { await holdSplash() }
@@ -475,7 +475,7 @@ private struct LoginView: View {
             FoundryWordmark(size: 27)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("RustyFile")
+        .accessibilityLabel("RustyFiles")
     }
 
     private func titleBlock(isTablet: Bool) -> some View {
@@ -487,7 +487,7 @@ private struct LoginView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, isTablet ? 16 : 12)
                 .accessibilityAddTraits(.isHeader)
-            Text("Point RustyFile at the server you run. Your token is checked once, then stored on this device.")
+            Text("Point RustyFiles at the server you run. Your token is checked once, then stored on this device.")
                 .font(isTablet ? .callout : .subheadline)
                 .foregroundStyle(Color.foundryInkSecondary)
                 .lineSpacing(3)
@@ -527,7 +527,7 @@ private struct LoginView: View {
             FoundryBanner(
                 tone: .error,
                 title: "Couldn't reach that server.",
-                message: "\(error)\nCheck the address and that RustyFile is running, then try again."
+                message: "\(error)\nCheck the address and that RustyFiles is running, then try again."
             )
             .padding(.bottom, 14)
         }

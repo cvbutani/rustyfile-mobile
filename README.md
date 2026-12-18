@@ -1,4 +1,4 @@
-# RustyFile Mobile
+# RustyFiles
 
 Kotlin Multiplatform mobile client for the RustyFile backend: **shared Kotlin logic** (networking,
 auth, sync, transfers, storage, state holders) with **native UI** -- Jetpack Compose on Android and
