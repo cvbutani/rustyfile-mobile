@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RustyFile Mobile — Foundry prototype</title>
+<title>RustyFiles — Foundry prototype</title>
 <style>
 @font-face{font-family:'Barlow';font-style:normal;font-weight:400;font-display:swap;src:url('fonts/barlow-400.woff2') format('woff2')}
 @font-face{font-family:'Barlow';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/barlow-500.woff2') format('woff2')}
@@ -831,7 +831,7 @@ mark{background:var(--rust-soft);color:var(--rust);border-radius:2px;padding:0 1
     <div class="brand">
       <span class="stage-mark" aria-hidden="true">R</span>
       <div>
-        <div class="brand-name">RUSTYFILE</div>
+        <div class="brand-name">RUSTYFILES</div>
         <div class="brand-sub">Foundry · mobile mock</div>
       </div>
     </div>
@@ -964,7 +964,7 @@ const TREE = {
 };
 
 const TEXT = {
-  '/README.md': `# RustyFile Mobile
+  '/README.md': `# RustyFiles
 
 Kotlin Multiplatform client for the RustyFile backend.
 Shared logic: networking, auth, sync, transfers, storage.
@@ -984,7 +984,7 @@ Native UI: Jetpack Compose on Android, SwiftUI on iOS.
 - shared/    shared Kotlin logic and state holders
 - androidApp/  Compose UI, WorkManager workers
 - iosApp/    SwiftUI screens and view models`,
-  '/projects/rustyfile/README.md': `# RustyFile Mobile
+  '/projects/rustyfile/README.md': `# RustyFiles
 
 Kotlin Multiplatform client for the RustyFile backend.
 Shared logic: networking, auth, sync, transfers, storage.
@@ -1013,7 +1013,7 @@ session_days = 30
 root = "/srv/rustyfile/data"
 trash_retention_days = 30
 version_retention = 20`,
-  '/projects/roadmap.md': `# RustyFile Mobile — roadmap
+  '/projects/roadmap.md': `# RustyFiles — roadmap
 
 ## Now
 - Foundry visual system across Android and iOS
@@ -1416,7 +1416,7 @@ function tabletNav(active){
     </nav>`;
   }
   return `<aside class="ipad-sidebar" aria-label="Primary">
-    <div class="side-brand"><span class="mark sm" aria-hidden="true">R</span><div><div class="side-name">RUSTYFILE</div><div class="side-sub">Foundry workspace</div></div></div>
+    <div class="side-brand"><span class="mark sm" aria-hidden="true">R</span><div><div class="side-name">RUSTYFILES</div><div class="side-sub">Foundry workspace</div></div></div>
     <div class="side-label">Workspace</div>
     <nav class="side-items" aria-label="Primary">
       ${navDefs().map(([id, ic, label]) => `<button class="side-item ${active===id?'active':''}" type="button" data-action="nav" data-target="${id}" ${active===id?'aria-current="page"':''}>${icon(ic)}<span>${label}</span>${id==='transfers' && badge ? `<span class="side-badge" aria-label="${badge} active or failed uploads">${badge}</span>` : ''}</button>`).join('')}
@@ -1458,7 +1458,7 @@ function connectFormHTML(){
   const err = st === 'error';
   const connecting = st === 'connecting';
   const canConnect = S.connect.serverUrl.trim() && S.connect.token.trim();
-  return `${err ? `<div class="banner banner-error" role="alert" style="margin:0 0 14px">${icon('alert-circle','ic-sm')}<div class="banner-copy"><strong>Couldn't reach that server.</strong><span>Check the address and that RustyFile is running, then try again.</span></div></div>` : ''}
+  return `${err ? `<div class="banner banner-error" role="alert" style="margin:0 0 14px">${icon('alert-circle','ic-sm')}<div class="banner-copy"><strong>Couldn't reach that server.</strong><span>Check the address and that RustyFiles is running, then try again.</span></div></div>` : ''}
     <form class="connect-form" id="connect-form" novalidate>
       <label class="field-label" for="server-url">Server URL</label>
       <div class="field">${icon('server','ic-sm')}<input id="server-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://files.example.com" value="${esc(S.connect.serverUrl)}" aria-label="Server URL"></div>
@@ -1475,9 +1475,9 @@ function connectScreen(){
       ${statusBar()}
       <div class="tablet-connect">
         <div class="tc-left">
-          <div class="connect-top"><div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYFILE</span></div></div>
+          <div class="connect-top"><div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYFILES</span></div></div>
           <h1 class="connect-title">Connect your server</h1>
-          <p class="connect-lead">Point RustyFile at the server you run. Your token is checked once, then stored on this device.</p>
+          <p class="connect-lead">Point RustyFiles at the server you run. Your token is checked once, then stored on this device.</p>
         </div>
         <div class="tc-form">${connectFormHTML()}</div>
       </div>
@@ -1487,10 +1487,10 @@ function connectScreen(){
     ${statusBar()}
     <div class="connect-scroll">
       <div class="connect-top">
-        <div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYFILE</span></div>
+        <div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYFILES</span></div>
       </div>
       <h1 class="connect-title">Connect your server</h1>
-      <p class="connect-lead">Point RustyFile at the server you run. Your token is checked once, then stored on this device.</p>
+      <p class="connect-lead">Point RustyFiles at the server you run. Your token is checked once, then stored on this device.</p>
       ${connectFormHTML()}
       <div class="connect-spacer"></div>
     </div>

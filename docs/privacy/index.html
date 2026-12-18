@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; form-action 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#EFEAE1">
+  <meta name="description" content="Privacy Policy for RustyFiles for Android and iOS. RustyFiles connects directly to the RustyFile server you run and does not collect your files or personal information.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="RustyFiles">
+  <meta property="og:title" content="Privacy Policy — RustyFiles">
+  <meta property="og:description" content="RustyFiles connects directly to the RustyFile server you run. We do not collect, receive or sell your files or personal information.">
+  <meta property="og:url" content="https://cvbutani.github.io/rustyfile-mobile/privacy/">
+  <meta property="og:image" content="https://cvbutani.github.io/rustyfile-mobile/assets/og-image.png">
+  <title>Privacy Policy — RustyFiles</title>
+  <link rel="canonical" href="https://cvbutani.github.io/rustyfile-mobile/privacy/">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../" aria-label="RustyFiles home">
+        <img src="../assets/rustyfiles-logo.svg" alt="RustyFiles" width="229" height="46">
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./" aria-current="page">Privacy</a>
+        <a href="../support/">Support</a>
+        <a href="https://github.com/cvbutani/rustyfile-mobile">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="page-main">
+    <div class="wrap">
+      <div class="page-head">
+        <p class="eyebrow">Legal · Privacy</p>
+        <h1>Privacy Policy</h1>
+        <p class="lede">RustyFiles connects directly to the RustyFile server you run. We do not collect, receive or sell your files or personal information.</p>
+        <div class="meta-row">
+          <span><strong>Effective</strong> 17 December 2026</span>
+          <span><strong>Applies to</strong> RustyFiles for Android and iOS</span>
+          <span><strong>Provided by</strong> Sonic Star Solutions</span>
+        </div>
+        <div class="tldr">
+          <p>In short</p>
+          <ul>
+            <li>RustyFiles has no developer-operated cloud service, account system or analytics service.</li>
+            <li>Your files, server address and API token go only to the RustyFile server you configure.</li>
+            <li>There are no third-party advertising, analytics, tracking or crash-reporting SDKs in the App.</li>
+            <li>We hold no personal data about you; disconnecting or uninstalling clears local App data.</li>
+          </ul>
+        </div>
+      </div>
+
+      <article class="article">
+        <h2>Overview</h2>
+        <p>RustyFiles is a client application for a self-hosted RustyFile server. We do not operate a cloud storage service, user account system, or analytics service for the App. The App connects directly to a RustyFile server that you choose, own or are authorised to use (your &ldquo;Server&rdquo;).</p>
+        <p>Because the App connects directly to your Server, we do not receive, access, store or share your files, API token, server address, usage data or personal information.</p>
+
+        <h2>Information stored on your device</h2>
+        <p>The App stores the following locally so it can work:</p>
+        <ul>
+          <li><strong>Server URL</strong> &mdash; the address of the RustyFile server you enter.</li>
+          <li><strong>API token</strong> &mdash; a personal <code>rf_</code> token that you create in your Server&rsquo;s web interface under Settings &rarr; API Tokens. On Android it is encrypted with Android Keystore (AES-GCM); on iOS it is stored in the platform Keychain.</li>
+          <li><strong>Cached directory listings and metadata</strong> &mdash; folder and file names, sizes and modified times, kept so you can browse cached listings when the Server is unreachable.</li>
+          <li><strong>Upload queue and temporary upload copies</strong> &mdash; file metadata and temporary copies of files you choose to upload, retained so interrupted uploads can resume. Completed or removed uploads are cleaned up according to the App&rsquo;s upload management.</li>
+          <li><strong>App preferences</strong> &mdash; for example, the system-controlled light/dark appearance.</li>
+        </ul>
+        <p>You can remove the Server URL and API token from the device at any time with <strong>Disconnect server</strong> (Files &rarr; overflow menu). Uninstalling the App removes local app data, including caches and queued uploads.</p>
+
+        <h2>Information sent to your Server</h2>
+        <p>When you use the App, it sends requests and content directly to your Server, including:</p>
+        <ul>
+          <li>your API token for authentication;</li>
+          <li>directory listings, search queries and file requests;</li>
+          <li>files and edits you choose to upload or save;</li>
+          <li>requests to create folders, rename items, move items to Trash, restore items, extract archives, download archives, or manage versions.</li>
+        </ul>
+        <p>Your Server processes and stores that data under your control and its own privacy practices. The App does not route this traffic through any server operated by us.</p>
+        <p>The App uses the address you enter. If you enter an <code>https://</code> URL, traffic to your Server is encrypted with HTTPS/TLS. For local or private networks, the App also supports <code>http://</code> (Android and iOS local-network settings permit this by design); use HTTPS when connecting outside a trusted LAN or VPN.</p>
+
+        <h2>Files and permissions</h2>
+        <ul>
+          <li>Files are selected through the platform&rsquo;s system file picker. The App does not request broad access to your photo library, camera, microphone, contacts or precise location.</li>
+          <li>Android permissions declared by the App: Internet access; local network access (Android 17+ runtime permission for LAN hosts); notifications (upload progress/completion); foreground service / data sync (to finish uploads reliably).</li>
+          <li>iOS usage described in the App: local network access (to reach your Server on your network); background audio (for media playback); background fetch/processing (for sync and uploads); system file/photo pickers.</li>
+          <li>The App may play audio or video that you open from your Server. Media URLs are signed by your Server and short-lived.</li>
+        </ul>
+
+        <h2>Analytics, advertising and tracking</h2>
+        <p>The App does not include third-party advertising, analytics, tracking or crash-reporting SDKs. We do not collect usage analytics, advertising identifiers or location data. We do not sell or share personal information.</p>
+
+        <h2>Children&rsquo;s privacy</h2>
+        <p>The App is a utility for people who administer or use a RustyFile server and is not directed to children. We do not knowingly collect personal information from children.</p>
+
+        <h2>Data retention and deletion</h2>
+        <p>We hold no personal data about you. Data on your Server is retained and deleted according to your Server&rsquo;s configuration and your actions. Locally, disconnecting the Server removes the stored URL/token; uninstalling the App removes local caches, upload queue and temporary upload copies.</p>
+
+        <h2>Security</h2>
+        <p>The App protects your API token using platform secure storage (Android Keystore / iOS Keychain). No method of transmission or storage is completely secure; choose a strong token, use HTTPS, and revoke compromised tokens in your Server&rsquo;s web UI under Settings &rarr; API Tokens.</p>
+
+        <h2>Changes to this policy</h2>
+        <p>We may update this policy to reflect changes to the App or legal requirements. We will update the effective date above and, where appropriate, provide notice in the App or store listing.</p>
+
+        <h2>Contact</h2>
+        <p>Questions about this policy can be raised through the public issue tracker at <a href="https://github.com/cvbutani/rustyfile-mobile/issues">github.com/cvbutani/rustyfile-mobile/issues</a>. Please do not include API tokens, server credentials or private file contents in a public issue.</p>
+        <p class="subtle">RustyFiles is published by Sonic Star Solutions. RustyFile is self-hosted server software that you run independently; this policy covers the RustyFiles mobile app only.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-brand">
+        <img src="../assets/rustyfiles-symbol.svg" alt="" width="22" height="22">
+        <span>RustyFiles</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="../">Home</a>
+        <a href="../privacy/" aria-current="page">Privacy</a>
+        <a href="../support/">Support</a>
+        <a href="https://github.com/cvbutani/rustyfile-mobile">GitHub</a>
+      </nav>
+      <p class="footer-note">&copy; 2026 Sonic Star Solutions. RustyFiles is a client for the self-hosted RustyFile server software; your files stay on the server you configure.</p>
+    </div>
+  </footer>
+</body>
+</html>

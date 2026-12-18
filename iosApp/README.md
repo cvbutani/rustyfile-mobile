@@ -56,7 +56,7 @@ using SKIE's generated API (`BrowseViewModel.swift`). Analytics upload is disabl
    simulator.
 4. For a physical device, put your Apple Developer Team ID in `Configuration/Config.xcconfig`
    (`TEAM_ID=...`). The bundle id defaults to `com.sonicstarsolutions.rustyfiles.app` and the product name to
-   `RustyFile`.
+   `RustyFiles`.
 
 `Info.plist` keeps `NSAppTransportSecurity → NSAllowsLocalNetworking = true` so plain-HTTP dev
 servers on `localhost`/the LAN work; production servers should use HTTPS.

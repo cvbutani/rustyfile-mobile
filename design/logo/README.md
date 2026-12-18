@@ -1,6 +1,6 @@
-# RustyFile Mobile — Cast Plate Logo Kit
+# RustyFiles — Cast Plate Logo Kit
 
-Final identity kit for **RustyFile Mobile**, selected from the three logo directions on 2026-12-16.
+Final identity kit for **RustyFiles**, selected from the three logo directions on 2026-12-16.
 
 ## Design rationale
 

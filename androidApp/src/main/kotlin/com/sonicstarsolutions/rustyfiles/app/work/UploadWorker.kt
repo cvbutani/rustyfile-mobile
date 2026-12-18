@@ -41,7 +41,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     private fun createForegroundInfo(): ForegroundInfo {
         val notification = NotificationCompat.Builder(applicationContext, UploadNotifications.CHANNEL_ID)
-            .setContentTitle("RustyFile upload")
+            .setContentTitle("RustyFiles upload")
             .setContentText("Uploading files…")
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setOngoing(true)

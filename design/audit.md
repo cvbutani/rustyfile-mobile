@@ -1,4 +1,4 @@
-# RustyFile Mobile — Design Audit of the Incumbent UI
+# RustyFiles — Design Audit of the Incumbent UI
 
 Evidence: source review of `androidApp/src/main/kotlin/app/rustyfile/android/ui/`, `shared/src/commonMain/kotlin/app/rustyfile/shared/` and `iosApp/iosApp/ContentView.swift` after commits `3bfdb50`, `f2ac99b`, `08deceb` (file actions, archives, media playback, stats, iOS parity status). No Android emulator or macOS Simulator was available on this machine, so findings come from code and Material/HIG defaults, not captured device screenshots. No app source was modified by this design phase.
 

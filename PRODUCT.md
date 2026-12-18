@@ -12,7 +12,7 @@ People who run or use a self-hosted RustyFile server and want to reach their fil
 
 ## Product Purpose
 
-RustyFile Mobile is the native mobile and tablet client for the RustyFile backend. It lets a signed-in user browse directories, search, read and edit text files, preview images, play audio and video, download files and folders, extract archives, create folders, rename and move items to trash, queue resumable uploads, and manage favourites, recent files, trash, version history and server storage stats. Success means the common file task takes one or two obvious taps, works offline with cached listings, scales to tablet layouts, and never loses an edit or an upload.
+RustyFiles is the native mobile and tablet client for the RustyFile backend. It lets a signed-in user browse directories, search, read and edit text files, preview images, play audio and video, download files and folders, extract archives, create folders, rename and move items to trash, queue resumable uploads, and manage favourites, recent files, trash, version history and server storage stats. Success means the common file task takes one or two obvious taps, works offline with cached listings, scales to tablet layouts, and never loses an edit or an upload.
 
 ## Positioning
 
@@ -49,7 +49,7 @@ Current mobile capabilities the mock and native port must preserve:
 
 ## Brand Commitments
 
-- Name: RustyFile Mobile.
+- Name: RustyFiles.
 - User-approved visual direction: **Foundry** — warm graphite, oxidized rust-orange accent, pale zinc ground; industrial archive / workshop field-manual mood; Barlow Condensed display, Barlow UI, DM Mono paths and metadata.
 - User-approved platform stance: **adaptive native in one shared visual world** — Material 3 structure on Android, HIG/SwiftUI structure on iOS. On iOS 26/27, Liquid Glass belongs to the system functional layer only; Foundry stays in the content layer. iOS 16 remains the minimum deployment target.
 - User-approved device scope: phones **and** tablets (Android tablets, iPad), with size-class-driven layouts rather than stretched phone UI.
