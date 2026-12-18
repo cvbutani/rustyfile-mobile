@@ -31,3 +31,6 @@ UPDATE upload_task SET state = ?, error = ? WHERE id = ?;
 
 delete:
 DELETE FROM upload_task WHERE id = ?;
+
+deleteAll:
+DELETE FROM upload_task;

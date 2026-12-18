@@ -13,6 +13,7 @@ struct RustyFileApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(viewModel: viewModel)
+                .preferredColorScheme(viewModel.preferredColorScheme)
                 .task { await viewModel.start() }
                 .onChange(of: scenePhase) { phase in
                     if phase == .active {

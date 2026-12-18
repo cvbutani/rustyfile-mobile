@@ -75,6 +75,7 @@ servers on `localhost`/the LAN work; production servers should use HTTPS.
 | `iosApp/iosApp/ContentView.swift` | Auth gate, Connect screen + token help sheet, and the authenticated `TabView` shell (Files / Library / Transfers) with root sheets and alerts. |
 | `iosApp/iosApp/FilesView.swift` | Files tab: toolbar, breadcrumbs, solid search, ticker, phone ledger and iPad two-pane ledger, search results, pagination, states, and the file action sheet/popover. |
 | `iosApp/iosApp/LibraryView.swift` | Library tab: segmented picker, stats strip, Favourites / Recent / Trash / Versions with restore, delete-forever and version-restore alerts. |
+| `iosApp/iosApp/SettingsView.swift` | Settings pushed from the Files toolbar gear with the same chevron back header as Files: server URL + copy + disconnect confirm, appearance override (System / Light / Dark), cache size + clear cache confirm, app version. |
 | `iosApp/iosApp/TransfersView.swift` | Transfers tab: summary strip, Uploading / Needs attention / Finished sections, Pour Line rows, Retry/Remove/Dismiss, empty queue. |
 | `iosApp/iosApp/ViewerViews.swift` | Editor (DM Mono code surface + line-number gutter, conflict banner, discard guard, status strip), dark matte Image viewer, `AVPlayerViewController` Media player. |
 | `iosApp/iosApp/Fonts/` | Bundled Barlow Condensed (600/700) and DM Mono (400/500) OFL TTFs with licence files; registered via `UIAppFonts` in `Info.plist`. |

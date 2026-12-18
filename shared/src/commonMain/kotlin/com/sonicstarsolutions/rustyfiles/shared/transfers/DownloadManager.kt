@@ -59,7 +59,8 @@ class DownloadManager(
 
     init {
         scope.launch {
-            pruneCompleted()
+            // Restore the persisted queue, including finished rows; history survives restarts
+            // until the user dismisses it or clears cache.
             refresh()
         }
     }
@@ -135,6 +136,26 @@ class DownloadManager(
 
     /** Re-reads the persisted queue so the Transfers screen is never stale. */
     suspend fun reload() {
+        refresh()
+    }
+
+    /** Drops finished tasks from the persisted queue (Settings → Clear cache). */
+    suspend fun clearCompleted() = mutex.withLock {
+        pruneCompleted()
+        refresh()
+    }
+
+    /**
+     * Empties the persisted queue; used by the explicit disconnect wipe. Completed files are
+     * kept on disk; partial targets are removed like [remove].
+     */
+    suspend fun clearAll() = mutex.withLock {
+        queue.all()
+            .filter { it.state != DownloadState.COMPLETED }
+            .forEach { task ->
+                runCatching { fileSystem.delete(task.targetPath.toPath(), mustExist = false) }
+            }
+        queue.deleteAll()
         refresh()
     }
 
@@ -218,7 +239,7 @@ class DownloadManager(
         _downloads.value = queue.all()
     }
 
-    /** Drops finished rows left over from a previous process. */
+    /** Drops finished rows (Dismiss / Settings → Clear cache). */
     private suspend fun pruneCompleted() {
         queue.all()
             .filter { it.state == DownloadState.COMPLETED }

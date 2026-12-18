@@ -4,6 +4,7 @@ import Combine
 import Foundation
 import Security
 import Shared
+import SwiftUI
 
 /// Keychain-backed `TokenStore`. The token never leaves the device and survives restarts.
 /// Implemented in Swift because the Keychain API is far safer to express here than through
@@ -260,6 +261,12 @@ final class SyncScheduler {
         }
     }
 
+    /// Drops the pending refresh request on explicit disconnect; `schedule()` is called
+    /// again when a session is established so reconnecting resumes background sync.
+    func cancel() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskIdentifier)
+    }
+
     private func handle(task: BGTask) {
         schedule()
         guard let container else {
@@ -404,6 +411,14 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var activePlayer: AVPlayer?
     @Published private(set) var notice: String?
 
+    // Appearance and Settings state
+    /// Selected appearance override, mirrored from `ThemeSettings`; device-local and kept
+    /// across disconnect.
+    @Published private(set) var themeMode: ThemeMode
+    /// Removable cache usage shared via `CacheMaintenance`; nil while measuring.
+    @Published private(set) var cacheUsage: CacheUsage?
+    @Published private(set) var clearingCache = false
+
     // UI-only navigation state
     @Published var selectedTab: AppTab = .files
     @Published var librarySection: LibrarySection = .favourites
@@ -431,18 +446,27 @@ final class AppViewModel: ObservableObject {
 
     init() {
         // The iOS simulator reaches a server on the Mac through localhost.
+        let temp = FileManager.default.temporaryDirectory
         let container = AppContainer(
             tokenStore: KeychainTokenStore(),
             settingsStore: UserDefaultsSettingsStore(defaults: UserDefaults.standard),
             databaseDriverFactory: IosDatabaseDriverFactory(),
             defaultServerUrl: "http://localhost:8080",
-            dispatchers: DefaultDispatcherProvider.shared
+            dispatchers: DefaultDispatcherProvider.shared,
+            cachePaths: CachePaths(
+                tempRoots: [
+                    temp.appendingPathComponent("preview", isDirectory: true).path,
+                    temp.appendingPathComponent("external", isDirectory: true).path,
+                ],
+                uploadStagingRoot: (try? uploadSandboxDirectory())?.path
+            )
         )
         self.container = container
         self.loginStateHolder = container.loginStateHolder
         self.loginState = container.loginStateHolder.state.value
         self.browseState = container.browseStateHolder.state.value
         self.libraryState = container.libraryStateHolder.state.value
+        self.themeMode = container.settingsStore.themeMode
 
         SyncScheduler.shared.register(container: container)
         SyncScheduler.shared.schedule()
@@ -454,9 +478,16 @@ final class AppViewModel: ObservableObject {
         try? await container.authRepository.restore()
         // Keep transfer observation alive for the app's lifetime, not just while the signed-in
         // shell is on screen: failed uploads/downloads and ephemeral hand-offs must surface.
+        Task { await self.observeThemeMode() }
         Task { await self.observeUploads() }
         Task { await self.observeDownloads() }
         await observeSession()
+    }
+
+    private func observeThemeMode() async {
+        for await mode in container.themeSettings.themeMode {
+            self.themeMode = mode
+        }
     }
 
     private func observeSession() async {
@@ -474,6 +505,8 @@ final class AppViewModel: ObservableObject {
                     container.uploadManager.start()
                     container.downloadManager.start()
                     UploadScheduler.shared.schedule()
+                    // Re-arms the refresh task after an explicit disconnect cancelled it.
+                    SyncScheduler.shared.schedule()
                 }
                 wasConnected = true
             } else {
@@ -570,9 +603,20 @@ final class AppViewModel: ObservableObject {
     }
 
     func observeDownloads() async {
+        // Seed from the first persisted snapshot so restored finished rows stay history and do
+        // not re-trigger previews/share sheets/notices on launch.
+        var isFirstSnapshot = true
         var announcedCompleted = Set<String>()
         for await tasks in container.downloadManager.downloads {
             self.downloads = tasks
+            if isFirstSnapshot {
+                announcedCompleted = tasks
+                    .filter { foundryDownloadPhase($0.state) == .completed }
+                    .map { $0.id }
+                    .toSet()
+                isFirstSnapshot = false
+                continue
+            }
             let newlyCompleted = tasks.filter {
                 foundryDownloadPhase($0.state) == .completed && !announcedCompleted.contains($0.id)
             }
@@ -591,9 +635,7 @@ final class AppViewModel: ObservableObject {
             } else {
                 foundryPresentShareSheet(url: url)
             }
-            Task { @MainActor in
-                _ = try? await container.downloadManager.remove(id: task.id)
-            }
+            // Keep the completed row in Transfers under Finished (Previewed / Opened).
             notice = nil
         } else {
             notice = "Downloaded \(task.filename) to \(task.destinationLabel)"
@@ -614,9 +656,20 @@ final class AppViewModel: ObservableObject {
     }
 
     func observeUploads() async {
+        // Seed from the first persisted snapshot so restored finished uploads do not replay
+        // completion notices/refreshes on launch.
+        var isFirstSnapshot = true
         var announcedCompleted = Set<String>()
         for await tasks in container.uploadManager.uploads {
             self.uploads = tasks
+            if isFirstSnapshot {
+                announcedCompleted = tasks
+                    .filter { foundryUploadPhase($0.state) == .completed }
+                    .map { $0.id }
+                    .toSet()
+                isFirstSnapshot = false
+                continue
+            }
             let newlyCompleted = tasks.filter {
                 foundryUploadPhase($0.state) == .completed && !announcedCompleted.contains($0.id)
             }
@@ -857,12 +910,73 @@ final class AppViewModel: ObservableObject {
         versionsLookupPath = ""
         pendingLibraryOpen = nil
         container.browseStateHolder.clearSearch()
-        let repository = container.authRepository
-        Task { try? await repository.clear() }
+        // Clears credentials/error state left in the Connect form, including the raw token.
+        loginStateHolder.reset()
+        SyncScheduler.shared.cancel()
+        Task { @MainActor in
+            try? await container.disconnectAndWipe()
+            cacheUsage = nil
+        }
     }
 
     func postNotice(_ message: String) {
         notice = message
+    }
+
+    // MARK: - Settings (theme, cache, server info)
+
+    /// Current server address for Settings; `session` is authoritative while signed in.
+    var serverURL: String {
+        if let url = session?.serverUrl, !url.isEmpty { return url }
+        return container.settingsStore.serverUrl ?? ""
+    }
+
+    /// Root SwiftUI color scheme override: `nil` follows the device.
+    var preferredColorScheme: ColorScheme? {
+        if themeMode == .light { return .light }
+        if themeMode == .dark { return .dark }
+        return nil
+    }
+
+    func setThemeMode(_ mode: ThemeMode) {
+        themeMode = mode
+        container.themeSettings.setThemeMode(mode: mode)
+    }
+
+    /// Measures removable temporary/staging files and cached index rows off the main thread.
+    func refreshCacheUsage() async {
+        if let usage = try? await container.cacheUsage() {
+            cacheUsage = usage
+        }
+    }
+
+    /// Clears shared cached listings/queues and temporary files, then reports the outcome.
+    /// Pending uploads/downloads are protected; Documents downloads are untouched.
+    func clearCache() async {
+        guard !clearingCache else { return }
+        clearingCache = true
+        defer { clearingCache = false }
+
+        guard let result = try? await container.clearCache() else {
+            notice = "Couldn't clear cache"
+            return
+        }
+        cacheUsage = result.usage
+        if result.success {
+            notice = "Cache cleared"
+            rebuildCacheAfterClear()
+        } else {
+            notice = result.errorMessage ?? "Couldn't clear cache"
+        }
+    }
+
+    /// Rebuilds offline browsing from the server after the cache/cursor was reset.
+    private func rebuildCacheAfterClear() {
+        Task { @MainActor in
+            _ = try? await container.syncEngine.sync()
+            refresh()
+            refreshLibrary()
+        }
     }
 
     // MARK: - Uploads

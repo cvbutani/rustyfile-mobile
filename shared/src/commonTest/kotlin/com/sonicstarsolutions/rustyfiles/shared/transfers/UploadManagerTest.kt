@@ -71,6 +71,10 @@ private class InMemoryUploadQueue : UploadQueue {
     override suspend fun delete(id: String) {
         tasks.remove(id)
     }
+
+    override suspend fun deleteAll() {
+        tasks.clear()
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -79,9 +83,9 @@ class UploadManagerTest {
         fs: FakeFileSystem,
         dispatcher: TestDispatcher,
         auth: FakeAuthRepository = FakeAuthRepository(),
+        queue: InMemoryUploadQueue = InMemoryUploadQueue(),
         handler: MockRequestHandler,
     ): Pair<UploadManager, InMemoryUploadQueue> {
-        val queue = InMemoryUploadQueue()
         val api = ApiClient(
             HttpClientFactory().create(MockEngine(handler)),
             fs,
@@ -552,5 +556,83 @@ class UploadManagerTest {
         assertNull(auth.session.value)
         assertEquals(UploadState.QUEUED, queue.byId(task.id)!!.state)
         manager.clear()
+    }
+
+    @Test
+    fun clearAllEmptiesThePersistedQueue() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/keep.bin".toPath()) { write(ByteArray(4)) }
+        val (manager, queue) = manager(fs, dispatcher) {
+            respond("", HttpStatusCode.NotFound)
+        }
+
+        manager.enqueue("/data/keep.bin", "")
+        assertEquals(1, queue.tasks.size)
+
+        manager.clearAll()
+
+        assertTrue(queue.tasks.isEmpty())
+        assertTrue(manager.uploads.value.isEmpty())
+        manager.clear()
+    }
+
+    @Test
+    fun clearAllCancelsPendingServerUploads() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/keep.bin".toPath()) { write(ByteArray(4)) }
+        val cancelled = mutableListOf<String>()
+        val (manager, queue) = manager(fs, dispatcher) { request ->
+            if (request.method == HttpMethod.Delete) {
+                cancelled += request.url.encodedPath
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond("", HttpStatusCode.NotFound)
+            }
+        }
+
+        val task = assertIs<AppResult.Success<UploadTask>>(manager.enqueue("/data/keep.bin", "")).value
+        queue.tasks[task.id] = queue.tasks.getValue(task.id).copy(
+            state = UploadState.UPLOADING,
+            tusId = "tus-123",
+        )
+
+        manager.clearAll()
+        advanceUntilIdle()
+
+        assertEquals(listOf("/api/tus/tus-123"), cancelled)
+        assertTrue(queue.tasks.isEmpty())
+        manager.clear()
+    }
+
+    @Test
+    fun completedUploadsSurviveManagerRestart() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/done.bin".toPath()) { write(ByteArray(4)) }
+        val queue = InMemoryUploadQueue().apply {
+            tasks["done"] = UploadTask(
+                id = "done",
+                localPath = "/data/done.bin",
+                destination = "docs",
+                filename = "done.bin",
+                totalBytes = 4,
+                uploadedBytes = 4,
+                state = UploadState.COMPLETED,
+            )
+        }
+        val (restarted, _) = manager(fs, dispatcher, queue = queue) {
+            respond("", HttpStatusCode.NotFound)
+        }
+        advanceUntilIdle()
+
+        assertEquals("done", queue.byId("done")?.id)
+        assertEquals(listOf("done"), restarted.uploads.value.map { it.id })
+        assertEquals(UploadState.COMPLETED, restarted.uploads.value.single().state)
+        restarted.clear()
     }
 }

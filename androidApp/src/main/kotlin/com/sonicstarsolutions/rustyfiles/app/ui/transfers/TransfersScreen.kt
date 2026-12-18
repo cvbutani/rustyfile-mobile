@@ -549,10 +549,16 @@ private fun DownloadRow(
             }
         }
         Spacer(Modifier.height(9.dp))
+        val pourDescription = when {
+            state == PourState.Completed && task.ephemeral -> "Opened ${task.filename}"
+            state == PourState.Completed -> "Downloaded ${task.filename}"
+            state == PourState.Failed -> "Download failed for ${task.filename}"
+            else -> "Download progress for ${task.filename}"
+        }
         PourLine(
             progress = if (state == PourState.Completed) 1f else task.progress,
             state = state,
-            contentDescription = "Download progress for ${task.filename}",
+            contentDescription = pourDescription,
         )
         Spacer(Modifier.height(8.dp))
 
@@ -617,6 +623,11 @@ private fun DownloadRow(
                 }
             }
             PourState.Completed -> {
+                val status = when {
+                    task.preview -> "PREVIEWED"
+                    task.ephemeral -> "OPENED"
+                    else -> "DOWNLOADED"
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = FoundryIcons.CheckCircle,
@@ -626,11 +637,11 @@ private fun DownloadRow(
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "DOWNLOADED · ${task.destinationLabel.uppercase()}",
+                        text = "$status · ${task.destinationLabel.uppercase()}",
                         style = type.monoLabel.copy(color = colors.ok, fontSize = 10.sp, letterSpacing = 0.6.sp),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Stamp("SAVED")
+                    Stamp(if (task.ephemeral) "DONE" else "SAVED")
                 }
             }
         }

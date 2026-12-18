@@ -4,7 +4,9 @@ import android.app.Application
 import com.sonicstarsolutions.rustyfiles.shared.AppContainer
 import com.sonicstarsolutions.rustyfiles.shared.auth.AndroidTokenStore
 import com.sonicstarsolutions.rustyfiles.shared.db.AndroidDatabaseDriverFactory
+import com.sonicstarsolutions.rustyfiles.shared.settings.CachePaths
 import com.sonicstarsolutions.rustyfiles.shared.settings.SharedPreferencesSettingsStore
+import java.io.File
 import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
 import com.sonicstarsolutions.rustyfiles.app.work.UploadNotifications
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,10 @@ class RustyFileApplication : Application() {
             settingsStore = SharedPreferencesSettingsStore(applicationContext),
             databaseDriverFactory = AndroidDatabaseDriverFactory(applicationContext),
             defaultServerUrl = DEFAULT_BASE_URL,
+            cachePaths = CachePaths(
+                tempRoots = listOf(File(applicationContext.cacheDir, "open").absolutePath),
+                uploadStagingRoot = File(applicationContext.cacheDir, "uploads").absolutePath,
+            ),
         )
     }
 

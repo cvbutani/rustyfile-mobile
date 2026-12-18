@@ -53,6 +53,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             )
         }
 
+        /** Stops the periodic sync, e.g. when the server is disconnected. */
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_PERIODIC)
+        }
+
         /** One-off sync, e.g. right after login or app start. */
         fun syncNow(context: Context) {
             val request = OneTimeWorkRequestBuilder<SyncWorker>()

@@ -131,7 +131,13 @@ struct TransfersView: View {
         let pourLabel: String
         switch phase {
         case .completed:
-            pourLabel = "Downloaded \(task.filename)"
+            if task.preview {
+                pourLabel = "Previewed \(task.filename)"
+            } else if task.ephemeral {
+                pourLabel = "Opened \(task.filename)"
+            } else {
+                pourLabel = "Downloaded \(task.filename)"
+            }
         case .failed:
             pourLabel = "Download failed \(task.filename)"
         case .uploading:
@@ -275,20 +281,30 @@ struct TransfersView: View {
             }
 
         case .completed:
+            let status = task.preview ? "Previewed" : (task.ephemeral ? "Opened" : "Downloaded")
+            let stamp = task.preview ? "VIEWED" : (task.ephemeral ? "DONE" : "SAVED")
+            let spoken: String
+            if task.preview {
+                spoken = "Previewed in Quick Look"
+            } else if task.ephemeral {
+                spoken = "Opened in another app"
+            } else {
+                spoken = "Downloaded to \(task.destinationLabel)"
+            }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.circle")
                         .font(.system(size: 11, weight: .semibold))
                         .accessibilityHidden(true)
-                    Text("Downloaded · \(task.destinationLabel)")
+                    Text("\(status) · \(task.destinationLabel)")
                         .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
                         .tracking(0.2)
                         .textCase(.uppercase)
-                    FoundryCastStamp(text: "SAVED")
+                    FoundryCastStamp(text: stamp)
                 }
                 .foregroundStyle(Color.foundryOk)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Downloaded to \(task.destinationLabel)")
+                .accessibilityLabel(spoken)
 
                 Button {
                     viewModel.removeDownload(id: task.id)

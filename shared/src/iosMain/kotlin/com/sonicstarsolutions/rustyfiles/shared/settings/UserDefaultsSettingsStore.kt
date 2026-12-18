@@ -16,7 +16,16 @@ class UserDefaultsSettingsStore(
             }
         }
 
+    override var themeMode: ThemeMode
+        get() = defaults.stringForKey(KEY_THEME_MODE)
+            ?.let { stored -> runCatching { ThemeMode.valueOf(stored) }.getOrNull() }
+            ?: ThemeMode.SYSTEM
+        set(value) {
+            defaults.setObject(value.name, forKey = KEY_THEME_MODE)
+        }
+
     private companion object {
         const val KEY_SERVER_URL = "rustyfile.serverUrl"
+        const val KEY_THEME_MODE = "rustyfile.themeMode"
     }
 }

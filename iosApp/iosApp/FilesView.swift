@@ -5,8 +5,6 @@ import UniformTypeIdentifiers
 
 struct FilesView: View {
     @ObservedObject var viewModel: AppViewModel
-    @Binding var showingOverflow: Bool
-    @Binding var showingDisconnectConfirm: Bool
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -15,6 +13,7 @@ struct FilesView: View {
     @State private var actionTarget: FileActionTarget?
     /// Phone / compact sheet presentation of the file actions.
     @State private var sheetTarget: FileActionTarget?
+    @State private var showingSettings = false
     @State private var didInitialRefresh = false
     @FocusState private var searchFocused: Bool
 
@@ -57,13 +56,8 @@ struct FilesView: View {
         } message: { prompt in
             Text("\(prompt.name) will be downloaded to this device and opened in another app. That app may access the file.")
         }
-        .alert("Disconnect server?", isPresented: $showingDisconnectConfirm) {
-            Button("Disconnect", role: .destructive) {
-                viewModel.disconnect()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The stored token will be removed from this device. Your files on the server are not changed.")
+        .navigationDestination(isPresented: $showingSettings) {
+            SettingsView(viewModel: viewModel)
         }
         .sheet(item: $sheetTarget) { target in
             FileActionSheet(
@@ -100,7 +94,6 @@ struct FilesView: View {
         .onChange(of: horizontalSizeClass) { _ in
             actionTarget = nil
             sheetTarget = nil
-            showingOverflow = false
         }
         .onChange(of: viewModel.browseState.path) { _ in
             actionTarget = nil
@@ -177,8 +170,8 @@ struct FilesView: View {
             headerActionButton(systemName: "folder.badge.plus", label: "New folder") {
                 viewModel.requestNewFolder()
             }
-            headerActionButton(systemName: "ellipsis.circle", label: "More options") {
-                showingOverflow = true
+            headerActionButton(systemName: "gearshape", label: "Settings") {
+                showingSettings = true
             }
         }
         .background(Capsule(style: .continuous).fill(Color.foundrySurface))
@@ -768,173 +761,6 @@ struct FilesView: View {
         let rowHeight: CGFloat = 64
         let total = header + CGFloat(rows) * rowHeight + cancel + 20
         return min(max(total, 340), 640)
-    }
-}
-
-// MARK: - Files overflow menu (iPad top-right popup) + native iPhone sheet
-
-struct FilesOverflowMenu: View {
-    let onRefresh: () -> Void
-    let onDisconnect: () -> Void
-    let onDismiss: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black
-                .opacity(0.001)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { onDismiss() }
-                .accessibilityHidden(true)
-
-            regularPopup
-                .padding(.top, 48)
-                .padding(.trailing, 10)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    /// Matches the design's anchored `.popup` under the top-right toolbar: no scrim tint,
-    /// 214pt surface card, 46pt rows, divider before the danger action.
-    private var regularPopup: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            FoundryOverflowButton(title: "Refresh folder", systemImage: "arrow.clockwise", action: onRefresh)
-            Rectangle()
-                .fill(Color.foundryRule)
-                .frame(height: 1)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 5)
-            FoundryOverflowButton(
-                title: "Disconnect server",
-                systemImage: "wifi.slash",
-                destructive: true,
-                action: onDisconnect
-            )
-        }
-        .padding(6)
-        .frame(width: 214, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.foundrySurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.foundryRule, lineWidth: 1)
-        )
-        .shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8)
-        .accessibilityElement(children: .contain)
-    }
-}
-
-/// Phone overflow menu presented in a native `.sheet`, matching the row action sheet.
-struct FilesOverflowSheet: View {
-    let onNewFolder: () -> Void
-    let onRefresh: () -> Void
-    let onDisconnect: () -> Void
-    let onDismiss: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                FoundrySheetActionButton(title: "New folder", systemImage: "folder.badge.plus", action: onNewFolder)
-                FoundrySheetActionButton(title: "Refresh folder", systemImage: "arrow.clockwise", action: onRefresh)
-                FoundrySheetActionButton(
-                    title: "Disconnect server",
-                    systemImage: "wifi.slash",
-                    destructive: true,
-                    action: onDisconnect
-                )
-            }
-            .padding(.horizontal, 8)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
-
-            cancelRow
-        }
-        .background(Color.foundrySurface.ignoresSafeArea())
-    }
-
-    private var cancelRow: some View {
-        VStack(spacing: 0) {
-            FoundryRule()
-                .padding(.top, 6)
-            Button(action: onDismiss) {
-                Text("Cancel")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(Color.foundryInk)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 54)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(Color.foundrySurfaceRaised)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-            }
-            .buttonStyle(FoundryTactileButtonStyle())
-            .padding(.horizontal, 8)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
-        }
-    }
-}
-
-private struct FoundryOverflowButton: View {
-    let title: String
-    let systemImage: String
-    var destructive: Bool = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.system(size: 14.5, weight: .medium))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(destructive ? Color.foundryDanger : Color.foundryInk)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 46)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(FoundryPressStyle(pressedBackground: .foundrySurfaceRaised, cornerRadius: 8))
-    }
-}
-
-private struct FoundrySheetActionButton: View {
-    let title: String
-    let systemImage: String
-    var destructive: Bool = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 13) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(destructive ? Color.foundryDanger : Color.foundryInkSecondary)
-                    .frame(width: 38, height: 38)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(destructive ? Color.foundryDangerTint : Color.foundrySurfaceRaised)
-                    )
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.system(size: 15.5, weight: .medium))
-                    .foregroundStyle(destructive ? Color.foundryDanger : Color.foundryInk)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 58)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(FoundryPressStyle(pressedBackground: .foundrySurfaceRaised, cornerRadius: 11))
     }
 }
 

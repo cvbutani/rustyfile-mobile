@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -55,8 +56,8 @@ class UploadManager(
 
     init {
         scope.launch {
-            // Drop finished uploads left over from a previous process.
-            pruneCompleted()
+            // Restore the persisted queue, including finished rows; history survives restarts
+            // until the user dismisses it or clears cache.
             refresh()
         }
     }
@@ -136,6 +137,35 @@ class UploadManager(
         }
         queue.delete(id)
         refresh()
+    }
+
+    /** Drops finished tasks from the persisted queue (Settings → Clear cache). */
+    suspend fun clearCompleted() = mutex.withLock {
+        pruneCompleted()
+        refresh()
+    }
+
+    /**
+     * Empties the persisted queue; used by the explicit disconnect wipe. Server-side TUS
+     * uploads are best-effort cancelled in the background with [cancelWith] (or the current
+     * session) so sign-out and local cleanup are never blocked by the network.
+     */
+    suspend fun clearAll(cancelWith: Pair<String, String>? = null) = mutex.withLock {
+        val tasks = queue.all()
+        val credentials = cancelWith ?: connection()
+        val tusIds = tasks.mapNotNull { it.tusId }
+        queue.deleteAll()
+        refresh()
+        if (credentials != null && tusIds.isNotEmpty()) {
+            val (serverUrl, token) = credentials
+            scope.launch {
+                for (tusId in tusIds) {
+                    withTimeoutOrNull(CANCEL_TIMEOUT_MS) {
+                        api.cancelUpload(serverUrl, token, tusId)
+                    }
+                }
+            }
+        }
     }
 
     fun clear() {
@@ -274,10 +304,7 @@ class UploadManager(
         _uploads.value = queue.all()
     }
 
-    /**
-     * Drops finished rows left over from a previous process. Completed rows are kept during the
-     * current session so Transfers can show them in the Finished section until dismissed.
-     */
+    /** Drops finished rows (Dismiss all / Settings → Clear cache). */
     private suspend fun pruneCompleted() {
         queue.all()
             .filter { it.state == UploadState.COMPLETED }
@@ -301,6 +328,7 @@ class UploadManager(
         /** 8 MiB balances per-request overhead against resume granularity. */
         const val CHUNK_SIZE = 8L * 1024 * 1024
         const val DISCARD_BUFFER_BYTES = 64 * 1024
+        const val CANCEL_TIMEOUT_MS = 5_000L
         const val PROGRESS_STEP_BYTES = 64L * 1024
     }
 }

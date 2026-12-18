@@ -62,6 +62,11 @@ class SqlDelightDownloadQueue(
         Unit
     }
 
+    override suspend fun deleteAll() = withContext(io) {
+        queries.deleteAll()
+        Unit
+    }
+
     private fun Download_task.toTask() = DownloadTask(
         id = id,
         serverPath = server_path,

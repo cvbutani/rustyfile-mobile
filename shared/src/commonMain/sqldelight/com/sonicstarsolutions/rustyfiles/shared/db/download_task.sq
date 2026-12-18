@@ -34,3 +34,6 @@ UPDATE download_task SET state = ?, error = ? WHERE id = ?;
 
 delete:
 DELETE FROM download_task WHERE id = ?;
+
+deleteAll:
+DELETE FROM download_task;

@@ -45,4 +45,7 @@ interface DownloadQueue {
     suspend fun setState(id: String, state: DownloadState, error: String?)
 
     suspend fun delete(id: String)
+
+    /** Removes every persisted task; used by the explicit disconnect wipe. */
+    suspend fun deleteAll()
 }

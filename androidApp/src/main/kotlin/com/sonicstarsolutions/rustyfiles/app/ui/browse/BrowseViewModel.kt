@@ -21,7 +21,6 @@ import com.sonicstarsolutions.rustyfiles.shared.transfers.DownloadManager
 import com.sonicstarsolutions.rustyfiles.shared.transfers.UploadManager
 import com.sonicstarsolutions.rustyfiles.app.util.resolveMimeType
 import java.io.File
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -466,9 +465,7 @@ class BrowseViewModel(
                 resolveMimeType(task.filename, null),
             )
             _notice.value = error ?: "Opening ${task.filename}…"
-            viewModelScope.launch(Dispatchers.IO) {
-                downloadManager.remove(task.id)
-            }
+            // Keep the completed row visible in Transfers (Finished → Opened externally).
         } else {
             _notice.value = "Downloaded ${task.filename} to ${task.destinationLabel}"
         }

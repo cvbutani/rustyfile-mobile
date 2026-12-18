@@ -15,8 +15,17 @@ class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
             }.apply()
         }
 
+    override var themeMode: ThemeMode
+        get() = prefs.getString(KEY_THEME_MODE, null)
+            ?.let { stored -> runCatching { ThemeMode.valueOf(stored) }.getOrNull() }
+            ?: ThemeMode.SYSTEM
+        set(value) {
+            prefs.edit().putString(KEY_THEME_MODE, value.name).apply()
+        }
+
     private companion object {
         const val PREFS_NAME = "rustyfile_settings"
         const val KEY_SERVER_URL = "server_url"
+        const val KEY_THEME_MODE = "theme_mode"
     }
 }

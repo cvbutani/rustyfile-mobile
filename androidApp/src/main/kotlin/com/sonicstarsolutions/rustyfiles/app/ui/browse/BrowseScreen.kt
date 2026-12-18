@@ -70,7 +70,6 @@ import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryTextField
 import com.sonicstarsolutions.rustyfiles.app.ui.components.LedgerGroupHeader
 import com.sonicstarsolutions.rustyfiles.app.ui.components.LedgerRow
 import com.sonicstarsolutions.rustyfiles.app.ui.components.LoadMoreFooter
-import com.sonicstarsolutions.rustyfiles.app.ui.components.OverflowMenuItem
 import com.sonicstarsolutions.rustyfiles.app.ui.components.PourLine
 import com.sonicstarsolutions.rustyfiles.app.ui.components.PourSpinner
 import com.sonicstarsolutions.rustyfiles.app.ui.components.PourState
@@ -102,7 +101,7 @@ private val fabListClearance = 88.dp
 fun BrowseRoute(
     viewModel: BrowseViewModel,
     isTablet: Boolean,
-    onDisconnect: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenTransfers: () -> Unit,
     onOpenVersions: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -170,7 +169,7 @@ fun BrowseRoute(
             onClearSearch = viewModel::clearSearch,
             onRetrySearch = viewModel::retrySearch,
             onOpenTransfers = onOpenTransfers,
-            onDisconnect = onDisconnect,
+            onOpenSettings = onOpenSettings,
             onCreateDirectory = viewModel::createDirectory,
             onRename = viewModel::rename,
             onDelete = viewModel::delete,
@@ -202,7 +201,7 @@ fun BrowseScreen(
     onClearSearch: () -> Unit,
     onRetrySearch: () -> Unit,
     onOpenTransfers: () -> Unit,
-    onDisconnect: () -> Unit,
+    onOpenSettings: () -> Unit,
     onCreateDirectory: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
@@ -218,12 +217,10 @@ fun BrowseScreen(
     val horizontal = if (isTablet) 28.dp else 16.dp
     val favouriteSet = remember(favorites) { favorites.toSet() }
 
-    var overflowOpen by remember { mutableStateOf(false) }
     var showNewFolder by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<FileEntryDto?>(null) }
     var deleteTarget by remember { mutableStateOf<FileEntryDto?>(null) }
     var sheetTarget by remember { mutableStateOf<FileEntryDto?>(null) }
-    var showDisconnectConfirm by remember { mutableStateOf(false) }
     var externalOpenTarget by remember { mutableStateOf<FileEntryDto?>(null) }
 
     val query = state.searchQuery.trim()
@@ -235,8 +232,8 @@ fun BrowseScreen(
             onEntryClick(entry)
         }
     }
-    val overlayOpen = overflowOpen || showNewFolder || renameTarget != null || deleteTarget != null ||
-        sheetTarget != null || showDisconnectConfirm
+    val overlayOpen = showNewFolder || renameTarget != null || deleteTarget != null ||
+        sheetTarget != null
 
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -286,28 +283,12 @@ fun BrowseScreen(
                 title = "Files",
                 isTablet = isTablet,
                 onNewFolder = { showNewFolder = true },
-                overflowExpanded = overflowOpen,
-                onOverflowClick = { overflowOpen = true },
-                onOverflowDismiss = { overflowOpen = false },
+                onSettings = onOpenSettings,
                 backVisible = state.path.isNotBlank(),
                 onBack = {
                     if (inSearch) onClearSearch() else onUp()
                 },
                 backContentDescription = if (inSearch) "Clear search" else "Go up one folder",
-                overflowItems = listOf(
-                    OverflowMenuItem(
-                        label = "Refresh folder",
-                        icon = FoundryIcons.Refresh,
-                        onClick = onRefresh,
-                    ),
-                    OverflowMenuItem(
-                        label = "Disconnect server",
-                        icon = FoundryIcons.LinkOff,
-                        danger = true,
-                        dividerBefore = true,
-                        onClick = { showDisconnectConfirm = true },
-                    ),
-                ),
             )
 
             // Breadcrumb rail
@@ -405,21 +386,6 @@ fun BrowseScreen(
                     .padding(end = 20.dp, bottom = 18.dp),
             )
         }
-    }
-
-    // Overflow's Disconnect confirm
-    if (showDisconnectConfirm) {
-        FoundryConfirmDialog(
-            title = "Disconnect server?",
-            body = "The stored token will be removed from this device. Your files on the server are not changed.",
-            confirmLabel = "Disconnect",
-            danger = true,
-            onConfirm = {
-                showDisconnectConfirm = false
-                onDisconnect()
-            },
-            onDismiss = { showDisconnectConfirm = false },
-        )
     }
 
     // External viewer confirmation

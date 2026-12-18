@@ -47,6 +47,10 @@ private class InMemoryDownloadQueue : DownloadQueue {
     override suspend fun delete(id: String) {
         tasks.remove(id)
     }
+
+    override suspend fun deleteAll() {
+        tasks.clear()
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -188,6 +192,128 @@ class DownloadManagerTest {
         assertTrue(event.ephemeral)
         assertTrue(event.preview)
         assertEquals(DownloadState.COMPLETED, event.state)
+        manager.clear()
+    }
+
+    @Test
+    fun clearAllRemovesPartialTargetsButKeepsCompletedFiles() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        val queue = InMemoryDownloadQueue()
+        val manager = DownloadManager(
+            queue = queue,
+            downloadFile = { _, _, _ -> AppResult.Success(Unit) },
+            downloadArchive = { _, _, _ -> AppResult.Success(Unit) },
+            fileSystem = fs,
+            dispatchers = TestDispatchers(dispatcher),
+        )
+        advanceUntilIdle()
+
+        fs.createDirectories("/downloads".toPath())
+        fs.write("/downloads/done.pdf".toPath()) { write(ByteArray(4)) }
+        fs.write("/downloads/partial.bin".toPath()) { write(ByteArray(2)) }
+        queue.upsert(
+            DownloadTask(
+                id = "done",
+                serverPath = "docs/done.pdf",
+                targetPath = "/downloads/done.pdf",
+                filename = "done.pdf",
+                destinationLabel = "Downloads",
+                state = DownloadState.COMPLETED,
+            ),
+        )
+        queue.upsert(
+            DownloadTask(
+                id = "partial",
+                serverPath = "docs/partial.bin",
+                targetPath = "/downloads/partial.bin",
+                filename = "partial.bin",
+                destinationLabel = "Downloads",
+                state = DownloadState.FAILED,
+            ),
+        )
+
+        manager.clearAll()
+
+        assertTrue(queue.tasks.isEmpty())
+        assertTrue(fs.exists("/downloads/done.pdf".toPath()))
+        assertTrue(!fs.exists("/downloads/partial.bin".toPath()))
+        manager.clear()
+    }
+
+    @Test
+    fun clearCompletedDropsFinishedRowsButKeepsFilesAndPendingTasks() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        val queue = InMemoryDownloadQueue()
+        val manager = DownloadManager(
+            queue = queue,
+            downloadFile = { _, _, _ -> AppResult.Success(Unit) },
+            downloadArchive = { _, _, _ -> AppResult.Success(Unit) },
+            fileSystem = fs,
+            dispatchers = TestDispatchers(dispatcher),
+        )
+        advanceUntilIdle()
+
+        fs.createDirectories("/downloads".toPath())
+        fs.write("/downloads/done.pdf".toPath()) { write(ByteArray(4)) }
+        queue.upsert(
+            DownloadTask(
+                id = "done",
+                serverPath = "docs/done.pdf",
+                targetPath = "/downloads/done.pdf",
+                filename = "done.pdf",
+                destinationLabel = "Downloads",
+                state = DownloadState.COMPLETED,
+            ),
+        )
+        queue.upsert(
+            DownloadTask(
+                id = "pending",
+                serverPath = "docs/pending.pdf",
+                targetPath = "/downloads/pending.pdf",
+                filename = "pending.pdf",
+                destinationLabel = "Downloads",
+                state = DownloadState.QUEUED,
+            ),
+        )
+        manager.reload()
+
+        manager.clearCompleted()
+
+        assertEquals(setOf("pending"), queue.tasks.keys)
+        assertTrue(fs.exists("/downloads/done.pdf".toPath()))
+        manager.clear()
+    }
+
+    @Test
+    fun completedDownloadsSurviveManagerRestart() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        val queue = InMemoryDownloadQueue().apply {
+            tasks["done"] = DownloadTask(
+                id = "done",
+                serverPath = "docs/done.pdf",
+                targetPath = "/downloads/done.pdf",
+                filename = "done.pdf",
+                destinationLabel = "Downloads",
+                totalBytes = 4,
+                downloadedBytes = 4,
+                state = DownloadState.COMPLETED,
+            )
+        }
+        val manager = DownloadManager(
+            queue = queue,
+            downloadFile = { _, _, _ -> AppResult.Success(Unit) },
+            downloadArchive = { _, _, _ -> AppResult.Success(Unit) },
+            fileSystem = fs,
+            dispatchers = TestDispatchers(dispatcher),
+        )
+        advanceUntilIdle()
+
+        assertEquals("done", queue.byId("done")?.id)
+        assertEquals(listOf("done"), manager.downloads.value.map { it.id })
+        assertEquals(DownloadState.COMPLETED, manager.downloads.value.single().state)
         manager.clear()
     }
 }
