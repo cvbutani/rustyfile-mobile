@@ -610,10 +610,9 @@ final class AppViewModel: ObservableObject {
         for await tasks in container.downloadManager.downloads {
             self.downloads = tasks
             if isFirstSnapshot {
-                announcedCompleted = tasks
+                announcedCompleted = Set(tasks
                     .filter { foundryDownloadPhase($0.state) == .completed }
-                    .map { $0.id }
-                    .toSet()
+                    .map { $0.id })
                 isFirstSnapshot = false
                 continue
             }
@@ -663,10 +662,9 @@ final class AppViewModel: ObservableObject {
         for await tasks in container.uploadManager.uploads {
             self.uploads = tasks
             if isFirstSnapshot {
-                announcedCompleted = tasks
+                announcedCompleted = Set(tasks
                     .filter { foundryUploadPhase($0.state) == .completed }
-                    .map { $0.id }
-                    .toSet()
+                    .map { $0.id })
                 isFirstSnapshot = false
                 continue
             }

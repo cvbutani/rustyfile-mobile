@@ -283,14 +283,9 @@ struct TransfersView: View {
         case .completed:
             let status = task.preview ? "Previewed" : (task.ephemeral ? "Opened" : "Downloaded")
             let stamp = task.preview ? "VIEWED" : (task.ephemeral ? "DONE" : "SAVED")
-            let spoken: String
-            if task.preview {
-                spoken = "Previewed in Quick Look"
-            } else if task.ephemeral {
-                spoken = "Opened in another app"
-            } else {
-                spoken = "Downloaded to \(task.destinationLabel)"
-            }
+            let spoken = task.preview
+                ? "Previewed in Quick Look"
+                : (task.ephemeral ? "Opened in another app" : "Downloaded to \(task.destinationLabel)")
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.circle")
