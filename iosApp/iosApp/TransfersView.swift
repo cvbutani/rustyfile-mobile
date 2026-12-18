@@ -84,6 +84,7 @@ struct TransfersView: View {
         .background(Color.foundryGround.ignoresSafeArea())
         .navigationTitle("Transfers")
         .foundryScreenTitle()
+        .onAppear { viewModel.refreshUploads() }
     }
 
     // MARK: - Transfer row

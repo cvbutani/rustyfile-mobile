@@ -443,6 +443,9 @@ final class AppViewModel: ObservableObject {
     /// Restores the persisted session and starts observing shared state.
     func start() async {
         try? await container.authRepository.restore()
+        // Keep upload observation alive for the app's lifetime, not just while the signed-in
+        // shell is on screen: a failed background/foreground upload must surface immediately.
+        Task { await self.observeUploads() }
         await observeSession()
     }
 
@@ -542,8 +545,29 @@ final class AppViewModel: ObservableObject {
     }
 
     func observeUploads() async {
+        var announcedCompleted = Set<String>()
         for await tasks in container.uploadManager.uploads {
             self.uploads = tasks
+            let newlyCompleted = tasks.filter {
+                foundryUploadPhase($0.state) == .completed && !announcedCompleted.contains($0.id)
+            }
+            if !newlyCompleted.isEmpty {
+                for task in newlyCompleted {
+                    announcedCompleted.insert(task.id)
+                }
+                if let last = newlyCompleted.last {
+                    notice = "Uploaded \(last.filename)"
+                }
+                refresh()
+                refreshLibrary()
+            }
+        }
+    }
+
+    /// Re-reads the persisted upload queue (used when the Transfers tab appears).
+    func refreshUploads() {
+        Task { @MainActor in
+            _ = try? await container.uploadManager.reload()
         }
     }
 
@@ -1028,6 +1052,10 @@ final class AppViewModel: ObservableObject {
             open(path: target.path)
             return
         }
+        if target.isDocument {
+            previewDocument(path: target.path, name: target.name)
+            return
+        }
         switch target.kind {
         case .text:
             openEditor(path: target.path)
@@ -1246,6 +1274,55 @@ final class AppViewModel: ObservableObject {
             mimeType: current.mimeType,
             modified: current.modified
         )
+    }
+
+    // MARK: - Documents (Quick Look preview / external open)
+
+    /// Downloads a supported document to a temporary file and opens it in Quick Look.
+    func previewDocument(path: String, name: String) {
+        downloadToTemporary(path: path, name: name, folder: "preview") { url, safeName in
+            foundryPresentDocumentPreview(url: url, title: safeName)
+        }
+    }
+
+    /// Downloads a file and presents the system share sheet so another app can open it.
+    func openExternally(path: String, name: String) {
+        downloadToTemporary(path: path, name: name, folder: "external") { url, _ in
+            foundryPresentShareSheet(url: url)
+        }
+    }
+
+    private func downloadToTemporary(
+        path: String,
+        name: String,
+        folder: String,
+        onReady: @escaping @MainActor (URL, String) -> Void
+    ) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeName = (trimmed as NSString).lastPathComponent
+        let resolvedName = safeName.isEmpty ? "file" : safeName
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(folder, isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = directory.appendingPathComponent(resolvedName)
+        try? FileManager.default.removeItem(at: target)
+        notice = "Preparing \(resolvedName)…"
+
+        Task { @MainActor in
+            do {
+                let result = try await container.fileRepository.download(
+                    path: path,
+                    targetPath: target.path
+                )
+                if isSuccess(result) {
+                    notice = nil
+                    onReady(target, resolvedName)
+                } else {
+                    notice = "Couldn't open \(resolvedName): \(failureMessage(result) ?? "Unknown error")"
+                }
+            } catch {
+                notice = "Couldn't open \(resolvedName): \(error.localizedDescription)"
+            }
+        }
     }
 
     func download(path: String) {

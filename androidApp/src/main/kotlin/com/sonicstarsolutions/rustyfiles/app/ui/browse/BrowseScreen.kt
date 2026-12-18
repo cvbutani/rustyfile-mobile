@@ -26,8 +26,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -159,6 +162,7 @@ fun BrowseRoute(
             onPickUpload = { picker.launch(arrayOf("*/*")) },
             onEntryClick = viewModel::onEntryClick,
             onOpen = viewModel::open,
+            onUp = viewModel::up,
             onRefresh = viewModel::refresh,
             onLoadMore = viewModel::loadMore,
             onSearchQueryChange = viewModel::onSearchQueryChange,
@@ -172,6 +176,7 @@ fun BrowseRoute(
             onDownload = viewModel::download,
             onDownloadArchive = viewModel::downloadArchive,
             onExtract = viewModel::extractArchive,
+            onOpenExternally = viewModel::openExternally,
             onToggleFavorite = viewModel::toggleFavorite,
             onOpenVersions = onOpenVersions,
             modifier = modifier,
@@ -179,6 +184,7 @@ fun BrowseRoute(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowseScreen(
     state: BrowseUiState,
@@ -188,6 +194,7 @@ fun BrowseScreen(
     onPickUpload: () -> Unit,
     onEntryClick: (FileEntryDto) -> Unit,
     onOpen: (String) -> Unit,
+    onUp: () -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -201,6 +208,7 @@ fun BrowseScreen(
     onDownload: (FileEntryDto) -> Unit,
     onDownloadArchive: (FileEntryDto) -> Unit,
     onExtract: (FileEntryDto) -> Unit,
+    onOpenExternally: (FileEntryDto) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenVersions: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -230,6 +238,15 @@ fun BrowseScreen(
             keyboardController?.hide()
         } else {
             onClearSearch()
+        }
+    }
+    BackHandler(enabled = !inSearch && state.path.isNotBlank()) {
+        val imeVisible = ViewCompat.getRootWindowInsets(view)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        if (imeVisible) {
+            keyboardController?.hide()
+        } else {
+            onUp()
         }
     }
 
@@ -263,6 +280,11 @@ fun BrowseScreen(
                 overflowExpanded = overflowOpen,
                 onOverflowClick = { overflowOpen = true },
                 onOverflowDismiss = { overflowOpen = false },
+                backVisible = state.path.isNotBlank(),
+                onBack = {
+                    if (inSearch) onClearSearch() else onUp()
+                },
+                backContentDescription = if (inSearch) "Clear search" else "Go up one folder",
                 overflowItems = listOf(
                     OverflowMenuItem(
                         label = "Refresh folder",
@@ -346,16 +368,22 @@ fun BrowseScreen(
                         onOpenSheet = { sheetTarget = it },
                     )
                 } else {
-                    BrowseBody(
-                        state = state,
-                        isTablet = isTablet,
-                        favourites = favouriteSet,
-                        onEntryClick = onEntryClick,
-                        onLoadMore = onLoadMore,
+                    PullToRefreshBox(
+                        isRefreshing = state.loading && state.items.isNotEmpty(),
                         onRefresh = onRefresh,
-                        onPickUpload = onPickUpload,
-                        onOpenSheet = { sheetTarget = it },
-                    )
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        BrowseBody(
+                            state = state,
+                            isTablet = isTablet,
+                            favourites = favouriteSet,
+                            onEntryClick = onEntryClick,
+                            onLoadMore = onLoadMore,
+                            onRefresh = onRefresh,
+                            onPickUpload = onPickUpload,
+                            onOpenSheet = { sheetTarget = it },
+                        )
+                    }
                 }
             }
         }
@@ -463,6 +491,7 @@ fun BrowseScreen(
             onDownload = { onDownload(entry) },
             onDownloadArchive = { onDownloadArchive(entry) },
             onExtract = { onExtract(entry) },
+            onOpenExternally = { onOpenExternally(entry) },
             onRename = { renameTarget = entry },
             onToggleFavourite = { onToggleFavorite(entry.path) },
             onOpenVersions = { onOpenVersions(entry.path) },
@@ -485,6 +514,7 @@ private fun buildActionSheetActions(
     onDownload: () -> Unit,
     onDownloadArchive: () -> Unit,
     onExtract: () -> Unit,
+    onOpenExternally: () -> Unit,
     onRename: () -> Unit,
     onToggleFavourite: () -> Unit,
     onOpenVersions: () -> Unit,
@@ -527,6 +557,13 @@ private fun buildActionSheetActions(
             primary = true,
             onClick = onOpen,
         )
+        FileKinds.isDocument(entry) -> actions += ActionSheetAction(
+            label = "Open externally",
+            icon = FoundryIcons.ArrowForward,
+            sublabel = "Download and open in a document app",
+            primary = true,
+            onClick = onOpenExternally,
+        )
     }
     // 2. Transfer / archive
     if (entry.isDir) {
@@ -543,6 +580,14 @@ private fun buildActionSheetActions(
             sublabel = "Save a copy to this device",
             onClick = onDownload,
         )
+        if (!FileKinds.isDocument(entry)) {
+            actions += ActionSheetAction(
+                label = "Open externally",
+                icon = FoundryIcons.ArrowForward,
+                sublabel = "Download a copy and open it in another app",
+                onClick = onOpenExternally,
+            )
+        }
         if (FileKinds.isExtractableArchive(entry)) {
             actions += ActionSheetAction(
                 label = "Extract here",
@@ -690,26 +735,30 @@ private fun BrowseBody(
         }
         state.error != null && state.items.isEmpty() -> {
             val error = state.error
-            FoundryEmptyState(
-                icon = FoundryIcons.Error,
-                title = "Couldn't load this folder",
-                body = "$error Check your connection or server, then try again.",
-                actionLabel = "Try again",
-                onAction = onRefresh,
-                iconTint = colors.danger,
-                iconBackground = colors.danger.copy(alpha = if (colors.isDark) 0.15f else 0.10f),
-                modifier = Modifier.padding(top = 24.dp),
-            )
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                FoundryEmptyState(
+                    icon = FoundryIcons.Error,
+                    title = "Couldn't load this folder",
+                    body = "$error Check your connection or server, then try again.",
+                    actionLabel = "Try again",
+                    onAction = onRefresh,
+                    iconTint = colors.danger,
+                    iconBackground = colors.danger.copy(alpha = if (colors.isDark) 0.15f else 0.10f),
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            }
         }
         state.items.isEmpty() -> {
-            FoundryEmptyState(
-                icon = FoundryIcons.FolderOpen,
-                title = "This folder is empty",
-                body = "Upload a file here and it will show up in this list. Subfolders appear after they are created on the server.",
-                actionLabel = "Upload a file",
-                onAction = onPickUpload,
-                modifier = Modifier.padding(top = 24.dp),
-            )
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                FoundryEmptyState(
+                    icon = FoundryIcons.FolderOpen,
+                    title = "This folder is empty",
+                    body = "Upload a file here and it will show up in this list. Subfolders appear after they are created on the server.",
+                    actionLabel = "Upload a file",
+                    onAction = onPickUpload,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            }
         }
         else -> {
             val dirs = state.items.filter { it.isDir }

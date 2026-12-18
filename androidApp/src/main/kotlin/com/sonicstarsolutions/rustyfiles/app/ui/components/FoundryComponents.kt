@@ -1,5 +1,11 @@
 package com.sonicstarsolutions.rustyfiles.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -23,6 +29,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -228,11 +235,11 @@ fun FoundryIconButton(
     size: Dp = 48.dp,
     iconSize: Dp = 22.dp,
     background: Color? = null,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val shape = CircleShape
     val bg = when {
         background != null -> if (pressed) background.copy(alpha = 0.82f) else background
         pressed -> FoundryTheme.colors.surfaceRaised.copy(alpha = 0.7f)
@@ -1481,6 +1488,9 @@ fun FilesTopBar(
     onOverflowClick: () -> Unit,
     onOverflowDismiss: () -> Unit,
     overflowItems: List<OverflowMenuItem>,
+    backVisible: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    backContentDescription: String = "Go up one folder",
     modifier: Modifier = Modifier,
 ) {
     val colors = FoundryTheme.colors
@@ -1492,10 +1502,34 @@ fun FilesTopBar(
             .padding(start = if (isTablet) 28.dp else 16.dp, end = 4.dp, top = if (isTablet) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!isTablet) {
-            FoundryEmblem(size = 26.dp)
-            Spacer(Modifier.width(9.dp))
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            AnimatedContent(
+                targetState = backVisible && onBack != null,
+                transitionSpec = {
+                    (fadeIn(tween(200)) + scaleIn(initialScale = 0.72f, animationSpec = tween(200))) togetherWith
+                        (fadeOut(tween(130)) + scaleOut(targetScale = 0.72f, animationSpec = tween(130)))
+                },
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+                label = "filesLeadingSlot",
+            ) { showBack ->
+                if (showBack && onBack != null) {
+                    FoundryIconButton(
+                        icon = FoundryIcons.ArrowBack,
+                        contentDescription = backContentDescription,
+                        onClick = onBack,
+                        tint = colors.accent,
+                        size = 48.dp,
+                        iconSize = 23.dp,
+                        background = colors.accentTint,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                } else {
+                    FoundryEmblem(size = if (isTablet) 30.dp else 26.dp)
+                }
+            }
         }
+        Spacer(Modifier.width(4.dp))
         Text(
             text = title,
             style = (if (isTablet) type.screenTitle else type.topBarTitle).copy(color = colors.ink),

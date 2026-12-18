@@ -126,7 +126,9 @@ class UploadManagerTest {
         advanceUntilIdle()
 
         assertIs<AppResult.Success<Unit>>(result)
-        assertNull(queue.byId(task.id), "completed uploads are pruned from the queue")
+        val stored = queue.byId(task.id)
+        assertEquals(UploadState.COMPLETED, stored?.state, "completed uploads stay visible until dismissed")
+        assertEquals(20L, stored?.uploadedBytes)
         assertEquals(0, patchOffset)
         manager.clear()
     }
@@ -207,7 +209,7 @@ class UploadManagerTest {
         assertIs<AppResult.Success<Unit>>(result)
         assertEquals(5, patchOffset, "chunk must start at the server offset")
         assertEquals(payload.copyOfRange(5, 20).toList(), patchedBytes?.toList())
-        assertNull(queue.byId("t1"), "completed uploads are pruned from the queue")
+        assertEquals(UploadState.COMPLETED, queue.byId("t1")?.state)
         manager.clear()
     }
 
@@ -245,7 +247,67 @@ class UploadManagerTest {
         manager.processQueue()
         advanceUntilIdle()
 
-        assertNull(queue.byId(task.id), "the retried upload completed and was pruned")
+        val stored = queue.byId(task.id)
+        assertEquals(UploadState.COMPLETED, stored?.state)
+        assertNull(stored?.error)
+        manager.clear()
+    }
+
+    @Test
+    fun retryAfterServerLostUploadCreatesFreshTusUpload() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/stale.bin".toPath()) { write(ByteArray(8)) }
+
+        var postCount = 0
+        var patchOffset: Long? = null
+        val (manager, queue) = manager(fs, dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Head && request.url.encodedPath == "/api/tus/gone" ->
+                    respond("""{"error":"Upload not found"}""", HttpStatusCode.NotFound)
+                request.method == HttpMethod.Post && request.url.encodedPath == "/api/tus" -> {
+                    postCount++
+                    respond("", HttpStatusCode.Created, headersOf(HttpHeaders.Location, "/api/tus/fresh"))
+                }
+                request.method == HttpMethod.Patch -> {
+                    patchOffset = request.headers["Upload-Offset"]?.toLong()
+                    val body = (request.body as OutgoingContent.ByteArrayContent).bytes()
+                    respond(
+                        "",
+                        HttpStatusCode.NoContent,
+                        headersOf("Upload-Offset", ((patchOffset ?: 0) + body.size).toString()),
+                    )
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+
+        queue.upsert(
+            UploadTask(
+                id = "t-stale",
+                localPath = "/data/stale.bin",
+                destination = "",
+                filename = "stale.bin",
+                totalBytes = 8,
+                uploadedBytes = 4,
+                tusId = "gone",
+                state = UploadState.FAILED,
+                error = "Upload not found",
+            ),
+        )
+
+        manager.retry("t-stale")
+        advanceUntilIdle()
+        val result = manager.processQueue()
+        advanceUntilIdle()
+
+        assertIs<AppResult.Success<Unit>>(result)
+        assertEquals(1, postCount, "a missing server upload must be recreated")
+        assertEquals(0L, patchOffset, "fresh upload starts from byte zero")
+        val stored = queue.byId("t-stale")
+        assertEquals(UploadState.COMPLETED, stored?.state)
+        assertEquals("fresh", stored?.tusId)
         manager.clear()
     }
 

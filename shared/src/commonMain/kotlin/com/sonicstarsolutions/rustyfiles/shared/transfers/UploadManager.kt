@@ -111,7 +111,6 @@ class UploadManager(
             }
         }
 
-        pruneCompleted()
         refresh()
         AppResult.Success(Unit)
     }
@@ -119,6 +118,11 @@ class UploadManager(
     /** Re-queues a failed upload; the caller (UI or worker) triggers processing. */
     suspend fun retry(id: String) {
         queue.setState(id, UploadState.QUEUED, null)
+        refresh()
+    }
+
+    /** Re-reads the persisted queue so a freshly opened Transfers screen is never stale. */
+    suspend fun reload() {
         refresh()
     }
 
@@ -142,29 +146,43 @@ class UploadManager(
         queue.setState(task.id, UploadState.UPLOADING, null)
         refresh()
 
-        val tusId = task.tusId ?: when (
-            val created = api.createUpload(
-                serverUrl,
-                token,
-                task.filename,
-                task.destination,
-                task.totalBytes,
-            )
-        ) {
-            is AppResult.Failure -> return fail(task, created.error)
-            is AppResult.Success -> {
-                queue.setProgress(task.id, task.uploadedBytes, created.value)
-                created.value
+        var resumeId: String? = task.tusId
+        var offset = 0L
+        if (resumeId != null) {
+            // The server offset is authoritative (another device or a previous run
+            // may have sent more chunks).
+            when (val current = api.uploadOffset(serverUrl, token, resumeId)) {
+                is AppResult.Failure -> {
+                    val stale = (current.error as? AppError.Http)?.status == 404
+                    if (!stale) return fail(task, current.error)
+                    // The server expired or discarded the TUS upload. Retry from scratch.
+                    resumeId = null
+                }
+                is AppResult.Success -> offset = current.value
             }
         }
 
-        // The server offset is authoritative (another device or a previous run
-        // may have sent more chunks).
-        var offset = when (val current = api.uploadOffset(serverUrl, token, tusId)) {
-            is AppResult.Failure -> return fail(task, current.error)
-            is AppResult.Success -> current.value
+        if (resumeId == null) {
+            when (
+                val created = api.createUpload(
+                    serverUrl,
+                    token,
+                    task.filename,
+                    task.destination,
+                    task.totalBytes,
+                )
+            ) {
+                is AppResult.Failure -> return fail(task, created.error)
+                is AppResult.Success -> {
+                    resumeId = created.value
+                    offset = 0L
+                    queue.setProgress(task.id, offset, resumeId)
+                }
+            }
+        } else {
+            queue.setProgress(task.id, offset, resumeId)
         }
-        queue.setProgress(task.id, offset, tusId)
+        val tusId: String = resumeId
         refresh()
 
         val source = try {
@@ -223,7 +241,10 @@ class UploadManager(
         _uploads.value = queue.all()
     }
 
-    /** Finished uploads are not useful in the queue (the file is in the listing now). */
+    /**
+     * Drops finished rows left over from a previous process. Completed rows are kept during the
+     * current session so Transfers can show them in the Finished section until dismissed.
+     */
     private suspend fun pruneCompleted() {
         queue.all()
             .filter { it.state == UploadState.COMPLETED }

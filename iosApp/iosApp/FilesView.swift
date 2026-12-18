@@ -9,6 +9,7 @@ struct FilesView: View {
     @Binding var showingDisconnectConfirm: Bool
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Anchors the iPad popover to the tapped row (regular width).
     @State private var actionTarget: FileActionTarget?
@@ -23,41 +24,24 @@ struct FilesView: View {
     private var gutter: CGFloat { isRegular ? FoundryMetrics.tabletGutter : FoundryMetrics.gutter }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                breadcrumbRail
-                searchField
-                    .padding(.bottom, 10)
-                content
+        VStack(spacing: 0) {
+            filesHeader
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    breadcrumbRail
+                    searchField
+                        .padding(.bottom, 10)
+                    content
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable {
+                viewModel.refresh()
+            }
         }
         .background(Color.foundryGround.ignoresSafeArea())
-        .scrollDismissesKeyboard(.interactively)
-        .refreshable {
-            viewModel.refresh()
-        }
-        .navigationTitle("Files")
-        .foundryScreenTitle()
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button {
-                    viewModel.presentUploadImporter()
-                } label: {
-                    Label("Upload", systemImage: "plus")
-                }
-                Button {
-                    viewModel.requestNewFolder()
-                } label: {
-                    Label("New folder", systemImage: "folder.badge.plus")
-                }
-                Button {
-                    showingOverflow = true
-                } label: {
-                    Label("More options", systemImage: "ellipsis.circle")
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .alert("Disconnect server?", isPresented: $showingDisconnectConfirm) {
             Button("Disconnect", role: .destructive) {
                 viewModel.disconnect()
@@ -107,6 +91,103 @@ struct FilesView: View {
             actionTarget = nil
             sheetTarget = nil
         }
+    }
+
+    // MARK: - Header (custom so the R emblem / back button share one animated leading slot)
+
+    private var filesHeader: some View {
+        HStack(spacing: 6) {
+            leadingSlot
+            Text("Files")
+                .font(FoundryType.display(40, weight: .semibold, relativeTo: .largeTitle, maxScale: 1.12))
+                .foregroundStyle(Color.foundryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            headerActions
+        }
+        .padding(.leading, gutter)
+        .padding(.trailing, gutter)
+        .padding(.top, isRegular ? 4 : 0)
+        .padding(.bottom, 2)
+    }
+
+    private var leadingSlot: some View {
+        ZStack {
+            if isInsideFolder {
+                Button {
+                    if hasActiveSearchQuery {
+                        viewModel.clearSearch()
+                    } else {
+                        viewModel.up()
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Color.foundryAccent)
+                        .frame(width: 44, height: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .fill(Color.foundryAccentTint)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                }
+                .buttonStyle(
+                    FoundryPressStyle(
+                        pressedBackground: Color.foundryAccentTint.opacity(0.75),
+                        cornerRadius: 13
+                    )
+                )
+                .accessibilityLabel(hasActiveSearchQuery ? "Clear search and return to folder" : "Go up one folder")
+                .transition(.scale(scale: 0.72).combined(with: .opacity))
+            } else {
+                FoundryEmblem(size: 28)
+                    .frame(width: 44, height: 44)
+                    .transition(.scale(scale: 0.72).combined(with: .opacity))
+            }
+        }
+        .frame(width: 44, height: 44)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.76),
+            value: isInsideFolder
+        )
+    }
+
+    private var headerActions: some View {
+        HStack(spacing: 0) {
+            headerActionButton(systemName: "plus", label: "Upload") {
+                viewModel.presentUploadImporter()
+            }
+            headerActionButton(systemName: "folder.badge.plus", label: "New folder") {
+                viewModel.requestNewFolder()
+            }
+            headerActionButton(systemName: "ellipsis.circle", label: "More options") {
+                showingOverflow = true
+            }
+        }
+        .background(Capsule(style: .continuous).fill(Color.foundrySurface))
+        .overlay(
+            Capsule(style: .continuous)
+                .stroke(Color.foundryRule.opacity(0.55), lineWidth: 0.8)
+        )
+        .shadow(color: Color.black.opacity(0.10), radius: 10, x: 0, y: 4)
+    }
+
+    private func headerActionButton(
+        systemName: String,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Color.foundryAccent)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(FoundryPressStyle(pressedBackground: .foundryAccentTint, cornerRadius: 22))
+        .accessibilityLabel(label)
     }
 
     // MARK: - Breadcrumb rail
@@ -223,8 +304,16 @@ struct FilesView: View {
 
     // MARK: - Content
 
+    private var isInsideFolder: Bool {
+        !state.path.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")).isEmpty
+    }
+
+    private var hasActiveSearchQuery: Bool {
+        !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var isSearchMode: Bool {
-        state.searchResults != nil || !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        state.searchResults != nil || hasActiveSearchQuery
     }
 
     private var activeUploads: [UploadTask] {
@@ -644,7 +733,8 @@ struct FilesView: View {
         if target.isDir {
             rows += 2 // Open folder, Download ZIP
         } else {
-            rows += 2 // Download, Version history
+            rows += 3 // Download, Open externally, Version history
+            if target.isDocument { rows += 1 } // Preview document
             if target.isExtractable { rows += 1 }
         }
         let header: CGFloat = 104
@@ -925,6 +1015,14 @@ struct FileActionSheet: View {
                 onDismiss()
                 viewModel.download(path: target.path)
             }
+            FoundryActionRow(
+                systemImage: "square.and.arrow.up",
+                title: "Open externally",
+                subtitle: "Download and open in another app"
+            ) {
+                onDismiss()
+                viewModel.openExternally(path: target.path, name: target.name)
+            }
             if target.isExtractable {
                 FoundryActionRow(
                     systemImage: "archivebox",
@@ -980,6 +1078,23 @@ struct FileActionSheet: View {
 
     @ViewBuilder
     private var primaryOpenAction: some View {
+        if target.isDocument {
+            FoundryActionRow(
+                systemImage: "doc.richtext",
+                title: "Preview document",
+                subtitle: "Open in Quick Look",
+                tone: .primary,
+                showsChevron: true
+            ) {
+                dismissThen { viewModel.performPrimaryAction(on: target) }
+            }
+        } else {
+            primaryOpenActionForKind
+        }
+    }
+
+    @ViewBuilder
+    private var primaryOpenActionForKind: some View {
         switch target.kind {
         case .text:
             FoundryActionRow(

@@ -73,8 +73,10 @@ import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.RustyFileTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.transfers.TransfersRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.transfers.TransfersViewModel
+import com.sonicstarsolutions.rustyfiles.app.util.openFileExternally
 import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
 import com.sonicstarsolutions.rustyfiles.app.work.UploadWorker
+import java.io.File
 import com.sonicstarsolutions.rustyfiles.shared.AppContainer
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
 import kotlinx.coroutines.delay
@@ -308,6 +310,8 @@ private fun SignedInRoot(
     val scope = rememberCoroutineScope()
     val colors = FoundryTheme.colors
     val context: Context = LocalContext.current
+    val appContext = context.applicationContext
+    val openCacheDir = remember(appContext) { File(appContext.cacheDir, "open").absolutePath }
 
     val browseViewModel: BrowseViewModel = viewModel(
         factory = BrowseViewModel.factory(
@@ -317,6 +321,8 @@ private fun SignedInRoot(
             container.libraryStateHolder,
             container.authRepository,
             downloadDir,
+            openCacheDir,
+            launchExternalApp = { file, mime -> openFileExternally(appContext, file, mime) },
             onUploadQueued = { UploadWorker.enqueue(context) },
         ),
     )
@@ -358,7 +364,11 @@ private fun SignedInRoot(
 
     LaunchedEffect(container.uploadManager) {
         container.uploadManager.completed.collect { filename ->
-            snackbarHostState.showSnackbar("Upload complete · $filename")
+            // Completion arrives from the foreground queue or the background worker; refresh the
+            // current folder and library stats before surfacing the confirmation snackbar.
+            container.browseStateHolder.refresh()
+            container.libraryStateHolder.refresh()
+            launch { snackbarHostState.showSnackbar("Upload complete · $filename") }
         }
     }
 

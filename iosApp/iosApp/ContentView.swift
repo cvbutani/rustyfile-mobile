@@ -208,7 +208,6 @@ private struct MainShellView: View {
                         .padding(.bottom, horizontalSizeClass == .compact ? 118 : 24)
                 }
                 .task { await viewModel.observeBrowseState() }
-                .task { await viewModel.observeUploads() }
                 .task { await viewModel.observeLibraryState() }
                 .sheet(item: $viewModel.editor) { _ in
                     EditorView(viewModel: viewModel)
