@@ -9,6 +9,7 @@ import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.message
+import com.sonicstarsolutions.rustyfiles.shared.data.DownloadTask
 import com.sonicstarsolutions.rustyfiles.shared.data.FileRepository
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
 import com.sonicstarsolutions.rustyfiles.shared.domain.FileKinds
@@ -16,9 +17,11 @@ import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseUiState
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.transfers.DownloadManager
 import com.sonicstarsolutions.rustyfiles.shared.transfers.UploadManager
 import com.sonicstarsolutions.rustyfiles.app.util.resolveMimeType
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Full-screen viewer shown above the browser. */
 sealed interface ViewerScreen {
@@ -82,6 +86,7 @@ class BrowseViewModel(
     private val stateHolder: BrowseStateHolder,
     private val repository: FileRepository,
     private val uploadManager: UploadManager,
+    private val downloadManager: DownloadManager,
     private val libraryStateHolder: LibraryStateHolder,
     private val authRepository: AuthRepository,
     private val downloadDir: String,
@@ -104,6 +109,9 @@ class BrowseViewModel(
 
     /** Upload queue exposed to the transfers ticker. */
     val uploads: StateFlow<List<UploadTask>> = uploadManager.uploads
+
+    /** Download queue exposed to the badge and Transfers screen. */
+    val downloads: StateFlow<List<DownloadTask>> = downloadManager.downloads
 
     /** Favourite paths, shared with Library so the action sheet and image viewer stay in sync. */
     val favorites: StateFlow<List<String>> = libraryStateHolder.state
@@ -157,25 +165,18 @@ class BrowseViewModel(
 
     // ── External document viewer ────────────────────────────────────────────────────────
 
-    /** Downloads a document into cache and hands it to an installed viewer app. */
+    /** Queues a temporary cache download before handing the file to an installed viewer app. */
     fun openExternally(entry: FileEntryDto) {
         val safeName = File(entry.name).name.ifBlank { "file" }
-        _notice.value = "Preparing $safeName…"
-        viewModelScope.launch {
-            val directory = File(openCacheDir)
-            if (!directory.exists()) directory.mkdirs()
-            val target = File(directory, safeName)
-            if (target.exists()) target.delete()
-            when (val result = repository.download(entry.path, target.absolutePath)) {
-                is AppResult.Success -> {
-                    val mime = resolveMimeType(safeName, entry.mimeType)
-                    val error = launchExternalApp(target, mime)
-                    _notice.value = error ?: "Opening $safeName…"
-                }
-                is AppResult.Failure ->
-                    _notice.value = "Couldn't open $safeName: ${result.error.message()}"
-            }
-        }
+        val directory = File(openCacheDir)
+        if (!directory.exists()) directory.mkdirs()
+        enqueueDownload(
+            serverPath = entry.path,
+            targetPath = File(directory, safeName).absolutePath,
+            filename = safeName,
+            destinationLabel = "External app",
+            ephemeral = true,
+        )
     }
 
     fun closeViewer() {
@@ -400,35 +401,76 @@ class BrowseViewModel(
     // ── Downloads ───────────────────────────────────────────────────────────────────────
 
     fun download(entry: FileEntryDto) {
-        downloadPath(entry.path)
+        enqueueDownload(
+            serverPath = entry.path,
+            targetPath = "$downloadDir/${entry.name}",
+            filename = entry.name,
+            destinationLabel = "Downloads",
+            totalBytes = entry.size,
+        )
     }
 
     /** Downloads any file by path into the app's Downloads directory. */
     fun downloadPath(path: String) {
         val name = path.substringAfterLast('/')
-        val target = "$downloadDir/$name"
-        _notice.value = "Downloading $name…"
-
-        viewModelScope.launch {
-            when (val result = repository.download(path, target)) {
-                is AppResult.Success -> _notice.value = "Saved $name to Downloads"
-                is AppResult.Failure ->
-                    _notice.value = "Download failed: ${result.error.message()}"
-            }
-        }
+        enqueueDownload(
+            serverPath = path,
+            targetPath = "$downloadDir/$name",
+            filename = name,
+            destinationLabel = "Downloads",
+        )
     }
 
     fun downloadArchive(entry: FileEntryDto) {
         val archiveName = "${entry.name}.zip"
-        val target = "$downloadDir/$archiveName"
-        _notice.value = "Downloading $archiveName…"
+        enqueueDownload(
+            serverPath = entry.path,
+            targetPath = "$downloadDir/$archiveName",
+            filename = archiveName,
+            destinationLabel = "Downloads",
+            archive = true,
+        )
+    }
 
+    private fun enqueueDownload(
+        serverPath: String,
+        targetPath: String,
+        filename: String,
+        destinationLabel: String,
+        totalBytes: Long = 0L,
+        archive: Boolean = false,
+        ephemeral: Boolean = false,
+        preview: Boolean = false,
+    ) {
+        _notice.value = if (ephemeral) "Preparing $filename…" else "Downloading $filename…"
         viewModelScope.launch {
-            when (val result = repository.downloadArchive(entry.path, target)) {
-                is AppResult.Success -> _notice.value = "Saved $archiveName to Downloads"
-                is AppResult.Failure ->
-                    _notice.value = "Archive download failed: ${result.error.message()}"
+            downloadManager.enqueue(
+                serverPath = serverPath,
+                targetPath = targetPath,
+                filename = filename,
+                destinationLabel = destinationLabel,
+                totalBytes = totalBytes,
+                archive = archive,
+                ephemeral = ephemeral,
+                preview = preview,
+            )
+            downloadManager.start()
+        }
+    }
+
+    /** Called for each completed download event from the shared download queue. */
+    fun onDownloadCompleted(task: DownloadTask) {
+        if (task.ephemeral) {
+            val error = launchExternalApp(
+                File(task.targetPath),
+                resolveMimeType(task.filename, null),
+            )
+            _notice.value = error ?: "Opening ${task.filename}…"
+            viewModelScope.launch(Dispatchers.IO) {
+                downloadManager.remove(task.id)
             }
+        } else {
+            _notice.value = "Downloaded ${task.filename} to ${task.destinationLabel}"
         }
     }
 
@@ -441,17 +483,32 @@ class BrowseViewModel(
     }
 
     /** Queues a copied document for upload into the current directory. */
-    fun enqueueUpload(localPath: String) {
+    fun enqueueUpload(localPath: String) = enqueueUploads(listOf(localPath))
+
+    /** Queues a batch of copied documents into the current directory, then starts one drain. */
+    fun enqueueUploads(localPaths: List<String>) {
+        val paths = localPaths.filter { it.isNotBlank() }
+        if (paths.isEmpty()) return
         val destination = stateHolder.state.value.path
         viewModelScope.launch {
-            when (val result = uploadManager.enqueue(localPath, destination)) {
-                is AppResult.Success -> {
-                    _notice.value = "Queued ${result.value.filename}"
-                    uploadManager.start()
-                    onUploadQueued()
+            var queued = 0
+            var lastFailure: String? = null
+            for (localPath in paths) {
+                when (val result = uploadManager.enqueue(localPath, destination)) {
+                    is AppResult.Success -> queued += 1
+                    is AppResult.Failure -> lastFailure = result.error.message()
                 }
-                is AppResult.Failure ->
-                    _notice.value = "Upload failed: ${result.error.message()}"
+            }
+            if (queued > 0) {
+                _notice.value = when {
+                    lastFailure != null -> "Queued $queued file(s); last error: $lastFailure"
+                    queued == 1 -> "Queued 1 file"
+                    else -> "Queued $queued files"
+                }
+                uploadManager.start()
+                onUploadQueued()
+            } else if (lastFailure != null) {
+                _notice.value = "Upload failed: $lastFailure"
             }
         }
     }
@@ -463,6 +520,7 @@ class BrowseViewModel(
             stateHolder: BrowseStateHolder,
             repository: FileRepository,
             uploadManager: UploadManager,
+            downloadManager: DownloadManager,
             libraryStateHolder: LibraryStateHolder,
             authRepository: AuthRepository,
             downloadDir: String,
@@ -475,6 +533,7 @@ class BrowseViewModel(
                     stateHolder,
                     repository,
                     uploadManager,
+                    downloadManager,
                     libraryStateHolder,
                     authRepository,
                     downloadDir,

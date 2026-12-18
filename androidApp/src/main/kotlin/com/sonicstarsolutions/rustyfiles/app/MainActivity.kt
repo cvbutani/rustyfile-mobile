@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sonicstarsolutions.rustyfiles.app.ui.browse.BrowseRoute
@@ -78,6 +80,7 @@ import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
 import com.sonicstarsolutions.rustyfiles.app.work.UploadWorker
 import java.io.File
 import com.sonicstarsolutions.rustyfiles.shared.AppContainer
+import com.sonicstarsolutions.rustyfiles.shared.data.DownloadState
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -313,11 +316,18 @@ private fun SignedInRoot(
     val appContext = context.applicationContext
     val openCacheDir = remember(appContext) { File(appContext.cacheDir, "open").absolutePath }
 
+    // Reconcile uploads and pending downloads interrupted while backgrounded or suspended.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        container.uploadManager.start()
+        container.downloadManager.start()
+    }
+
     val browseViewModel: BrowseViewModel = viewModel(
         factory = BrowseViewModel.factory(
             container.browseStateHolder,
             container.fileRepository,
             container.uploadManager,
+            container.downloadManager,
             container.libraryStateHolder,
             container.authRepository,
             downloadDir,
@@ -332,12 +342,14 @@ private fun SignedInRoot(
     val transfersViewModel: TransfersViewModel = viewModel(
         factory = TransfersViewModel.factory(
             container.uploadManager,
+            container.downloadManager,
             onUploadQueued = { UploadWorker.enqueue(context) },
         ),
     )
 
     val viewer by browseViewModel.viewer.collectAsStateWithLifecycle()
     val uploads by browseViewModel.uploads.collectAsStateWithLifecycle()
+    val downloads by browseViewModel.downloads.collectAsStateWithLifecycle()
     val notice by browseViewModel.notice.collectAsStateWithLifecycle()
 
     var topLevelName by rememberSaveable { mutableStateOf(RootTab.Files.name) }
@@ -347,6 +359,8 @@ private fun SignedInRoot(
 
     val badgeCount = uploads.count {
         it.state == UploadState.UPLOADING || it.state == UploadState.QUEUED || it.state == UploadState.FAILED
+    } + downloads.count {
+        it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED || it.state == DownloadState.FAILED
     }
 
     val darkMedia = viewer is com.sonicstarsolutions.rustyfiles.app.ui.browse.ViewerScreen.Image ||
@@ -369,6 +383,12 @@ private fun SignedInRoot(
             container.browseStateHolder.refresh()
             container.libraryStateHolder.refresh()
             launch { snackbarHostState.showSnackbar("Upload complete · $filename") }
+        }
+    }
+
+    LaunchedEffect(container.downloadManager) {
+        container.downloadManager.completed.collect { task ->
+            browseViewModel.onDownloadCompleted(task)
         }
     }
 

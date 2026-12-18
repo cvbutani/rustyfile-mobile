@@ -114,10 +114,11 @@ fun BrowseRoute(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
             scope.launch {
-                copyToUploadCache(context, uri)?.let(viewModel::enqueueUpload)
+                val paths = uris.mapNotNull { uri -> copyToUploadCache(context, uri) }
+                if (paths.isNotEmpty()) viewModel.enqueueUploads(paths)
             }
         }
     }
@@ -223,9 +224,17 @@ fun BrowseScreen(
     var deleteTarget by remember { mutableStateOf<FileEntryDto?>(null) }
     var sheetTarget by remember { mutableStateOf<FileEntryDto?>(null) }
     var showDisconnectConfirm by remember { mutableStateOf(false) }
+    var externalOpenTarget by remember { mutableStateOf<FileEntryDto?>(null) }
 
     val query = state.searchQuery.trim()
     val inSearch = query.isNotEmpty()
+    val handleEntryClick: (FileEntryDto) -> Unit = { entry ->
+        if (FileKinds.isDocument(entry)) {
+            externalOpenTarget = entry
+        } else {
+            onEntryClick(entry)
+        }
+    }
     val overlayOpen = overflowOpen || showNewFolder || renameTarget != null || deleteTarget != null ||
         sheetTarget != null || showDisconnectConfirm
 
@@ -362,7 +371,7 @@ fun BrowseScreen(
                         query = query,
                         isTablet = isTablet,
                         favourites = favouriteSet,
-                        onEntryClick = onEntryClick,
+                        onEntryClick = handleEntryClick,
                         onRetrySearch = onRetrySearch,
                         onClearSearch = onClearSearch,
                         onOpenSheet = { sheetTarget = it },
@@ -377,7 +386,7 @@ fun BrowseScreen(
                             state = state,
                             isTablet = isTablet,
                             favourites = favouriteSet,
-                            onEntryClick = onEntryClick,
+                            onEntryClick = handleEntryClick,
                             onLoadMore = onLoadMore,
                             onRefresh = onRefresh,
                             onPickUpload = onPickUpload,
@@ -410,6 +419,20 @@ fun BrowseScreen(
                 onDisconnect()
             },
             onDismiss = { showDisconnectConfirm = false },
+        )
+    }
+
+    // External viewer confirmation
+    externalOpenTarget?.let { target ->
+        FoundryConfirmDialog(
+            title = "Open in another app?",
+            body = "${target.name} will be downloaded to this device and opened in an app outside RustyFiles. That app may access the file.",
+            confirmLabel = "Open externally",
+            onConfirm = {
+                externalOpenTarget = null
+                onOpenExternally(target)
+            },
+            onDismiss = { externalOpenTarget = null },
         )
     }
 
@@ -491,7 +514,7 @@ fun BrowseScreen(
             onDownload = { onDownload(entry) },
             onDownloadArchive = { onDownloadArchive(entry) },
             onExtract = { onExtract(entry) },
-            onOpenExternally = { onOpenExternally(entry) },
+            onOpenExternally = { externalOpenTarget = entry },
             onRename = { renameTarget = entry },
             onToggleFavourite = { onToggleFavorite(entry.path) },
             onOpenVersions = { onOpenVersions(entry.path) },
