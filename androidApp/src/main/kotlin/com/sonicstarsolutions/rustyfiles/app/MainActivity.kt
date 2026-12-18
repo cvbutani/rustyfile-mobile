@@ -52,8 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.work.WorkManager
 import com.sonicstarsolutions.rustyfiles.app.ui.browse.BrowseRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.browse.BrowseViewModel
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryBottomBar
@@ -66,6 +69,8 @@ import com.sonicstarsolutions.rustyfiles.app.ui.library.LibraryViewModel
 import com.sonicstarsolutions.rustyfiles.app.ui.library.VersionsRequest
 import com.sonicstarsolutions.rustyfiles.app.ui.login.LoginRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.login.LoginViewModel
+import com.sonicstarsolutions.rustyfiles.app.ui.settings.SettingsRoute
+import com.sonicstarsolutions.rustyfiles.app.ui.settings.SettingsViewModel
 import com.sonicstarsolutions.rustyfiles.app.ui.splash.FoundrySplashScreen
 import com.sonicstarsolutions.rustyfiles.app.ui.splash.SPLASH_FADE_MILLIS
 import com.sonicstarsolutions.rustyfiles.app.ui.splash.SPLASH_HOLD_MILLIS
@@ -78,7 +83,9 @@ import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
 import com.sonicstarsolutions.rustyfiles.app.work.UploadWorker
 import java.io.File
 import com.sonicstarsolutions.rustyfiles.shared.AppContainer
+import com.sonicstarsolutions.rustyfiles.shared.data.DownloadState
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
+import com.sonicstarsolutions.rustyfiles.shared.settings.ThemeMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -97,7 +104,14 @@ class MainActivity : ComponentActivity() {
         val downloadDir = ((getExternalFilesDir(null) ?: filesDir).absolutePath) + "/downloads"
 
         setContent {
-            RustyFileTheme {
+            val themeMode by container.themeSettings.themeMode.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            RustyFileTheme(darkTheme = darkTheme) {
                 val reducedMotion = FoundryTheme.reducedMotion
                 val coldStart = remember { savedInstanceState == null }
                 var splashVisible by remember { mutableStateOf(coldStart) }
@@ -157,11 +171,10 @@ class MainActivity : ComponentActivity() {
                     var detailOpen by remember { mutableStateOf(false) }
                     var darkMediaOpen by remember { mutableStateOf(false) }
                     val view = LocalView.current
-                    val systemDark = isSystemInDarkTheme()
 
                     // The image/media viewers and the rust splash are dark grounds, so their system bars
                     // need light icons. Read the state during composition so the effect re-runs on changes.
-                    val lightSystemBars = !systemDark && !darkMediaOpen && !splashVisible
+                    val lightSystemBars = !darkTheme && !darkMediaOpen && !splashVisible
                     SideEffect {
                         val window = view.context.findActivity()?.window ?: return@SideEffect
                         val controller = WindowCompat.getInsetsController(window, view)
@@ -181,6 +194,7 @@ class MainActivity : ComponentActivity() {
                                     Manifest.permission.ACCESS_LOCAL_NETWORK,
                                 )
                             }
+                            SyncWorker.schedule(this@MainActivity)
                             SyncWorker.syncNow(this@MainActivity)
                             if (container.uploadManager.uploads.value.any {
                                     it.state == UploadState.QUEUED ||
@@ -233,13 +247,21 @@ class MainActivity : ComponentActivity() {
                                     isCompact = isCompact,
                                     isTablet = isTablet,
                                     snackbarHostState = snackbarHostState,
+                                    themeMode = themeMode,
+                                    onThemeModeChange = { mode ->
+                                        container.themeSettings.setThemeMode(mode)
+                                    },
                                     onDetailVisibilityChanged = { open, darkMedia ->
                                         detailOpen = open
                                         darkMediaOpen = darkMedia
                                     },
                                     onDisconnect = {
                                         container.loginStateHolder.reset()
-                                        scope.launch { container.authRepository.clear() }
+                                        SyncWorker.cancel(activityContext)
+                                        WorkManager.getInstance(activityContext).cancelAllWork()
+                                        scope.launch {
+                                            container.disconnectAndWipe()
+                                        }
                                     },
                                 )
                             }
@@ -304,6 +326,8 @@ private fun SignedInRoot(
     isCompact: Boolean,
     isTablet: Boolean,
     snackbarHostState: SnackbarHostState,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onDetailVisibilityChanged: (Boolean, Boolean) -> Unit,
     onDisconnect: () -> Unit,
 ) {
@@ -313,11 +337,18 @@ private fun SignedInRoot(
     val appContext = context.applicationContext
     val openCacheDir = remember(appContext) { File(appContext.cacheDir, "open").absolutePath }
 
+    // Reconcile uploads and pending downloads interrupted while backgrounded or suspended.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        container.uploadManager.start()
+        container.downloadManager.start()
+    }
+
     val browseViewModel: BrowseViewModel = viewModel(
         factory = BrowseViewModel.factory(
             container.browseStateHolder,
             container.fileRepository,
             container.uploadManager,
+            container.downloadManager,
             container.libraryStateHolder,
             container.authRepository,
             downloadDir,
@@ -332,27 +363,35 @@ private fun SignedInRoot(
     val transfersViewModel: TransfersViewModel = viewModel(
         factory = TransfersViewModel.factory(
             container.uploadManager,
+            container.downloadManager,
             onUploadQueued = { UploadWorker.enqueue(context) },
         ),
+    )
+    val settingsViewModel: SettingsViewModel = viewModel(
+        factory = SettingsViewModel.factory(container),
     )
 
     val viewer by browseViewModel.viewer.collectAsStateWithLifecycle()
     val uploads by browseViewModel.uploads.collectAsStateWithLifecycle()
+    val downloads by browseViewModel.downloads.collectAsStateWithLifecycle()
     val notice by browseViewModel.notice.collectAsStateWithLifecycle()
 
     var topLevelName by rememberSaveable { mutableStateOf(RootTab.Files.name) }
     val topLevel = runCatching { RootTab.valueOf(topLevelName) }.getOrDefault(RootTab.Files)
     var versionsRequest by remember { mutableStateOf<VersionsRequest?>(null) }
     var versionsNonce by remember { mutableIntStateOf(0) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
     val badgeCount = uploads.count {
         it.state == UploadState.UPLOADING || it.state == UploadState.QUEUED || it.state == UploadState.FAILED
+    } + downloads.count {
+        it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED || it.state == DownloadState.FAILED
     }
 
     val darkMedia = viewer is com.sonicstarsolutions.rustyfiles.app.ui.browse.ViewerScreen.Image ||
         viewer is com.sonicstarsolutions.rustyfiles.app.ui.browse.ViewerScreen.Media
-    LaunchedEffect(viewer != null, darkMedia) {
-        onDetailVisibilityChanged(viewer != null, viewer != null && darkMedia)
+    LaunchedEffect(viewer != null, darkMedia, settingsOpen) {
+        onDetailVisibilityChanged(viewer != null || settingsOpen, viewer != null && darkMedia)
     }
 
     // Transient confirmations (downloads, saves, uploads) surface as snackbars.
@@ -372,12 +411,40 @@ private fun SignedInRoot(
         }
     }
 
-    // Detail routes (Editor / Image / Media) sit above the root shell.
+    LaunchedEffect(container.downloadManager) {
+        container.downloadManager.completed.collect { task ->
+            browseViewModel.onDownloadCompleted(task)
+        }
+    }
+
+    val showMessage: (String) -> Unit = { message ->
+        scope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
+    // Detail routes (Settings / Editor / Image / Media) sit above the root shell.
+    if (settingsOpen) {
+        SettingsRoute(
+            viewModel = settingsViewModel,
+            isTablet = isTablet,
+            themeMode = themeMode,
+            onThemeModeChange = onThemeModeChange,
+            onBack = { settingsOpen = false },
+            onDisconnect = {
+                settingsOpen = false
+                onDisconnect()
+            },
+            onShowMessage = showMessage,
+            onCacheCleared = { SyncWorker.syncNow(appContext) },
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+
     if (viewer != null) {
         BrowseRoute(
             viewModel = browseViewModel,
             isTablet = isTablet,
-            onDisconnect = onDisconnect,
+            onOpenSettings = { settingsOpen = true },
             onOpenTransfers = { topLevelName = RootTab.Transfers.name },
             onOpenVersions = { path ->
                 versionsNonce += 1
@@ -399,9 +466,6 @@ private fun SignedInRoot(
         versionsRequest = VersionsRequest(path, versionsNonce)
         topLevelName = RootTab.Library.name
     }
-    val showMessage: (String) -> Unit = { message ->
-        scope.launch { snackbarHostState.showSnackbar(message) }
-    }
 
     val content: @Composable (Modifier) -> Unit = { modifier ->
         TopLevelContent(
@@ -412,7 +476,7 @@ private fun SignedInRoot(
             isTablet = isTablet,
             versionsRequest = versionsRequest,
             onVersionsRequestConsumed = { versionsRequest = null },
-            onDisconnect = onDisconnect,
+            onOpenSettings = { settingsOpen = true },
             onOpenTransfers = { selectTab(RootTab.Transfers) },
             onOpenVersions = openVersions,
             onOpenPath = { path ->
@@ -474,7 +538,7 @@ private fun TopLevelContent(
     isTablet: Boolean,
     versionsRequest: VersionsRequest?,
     onVersionsRequestConsumed: () -> Unit,
-    onDisconnect: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenTransfers: () -> Unit,
     onOpenVersions: (String) -> Unit,
     onOpenPath: (String) -> Unit,
@@ -486,7 +550,7 @@ private fun TopLevelContent(
         RootTab.Files -> BrowseRoute(
             viewModel = browseViewModel,
             isTablet = isTablet,
-            onDisconnect = onDisconnect,
+            onOpenSettings = onOpenSettings,
             onOpenTransfers = onOpenTransfers,
             onOpenVersions = onOpenVersions,
             modifier = modifier,

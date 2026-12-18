@@ -70,7 +70,6 @@ import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryTextField
 import com.sonicstarsolutions.rustyfiles.app.ui.components.LedgerGroupHeader
 import com.sonicstarsolutions.rustyfiles.app.ui.components.LedgerRow
 import com.sonicstarsolutions.rustyfiles.app.ui.components.LoadMoreFooter
-import com.sonicstarsolutions.rustyfiles.app.ui.components.OverflowMenuItem
 import com.sonicstarsolutions.rustyfiles.app.ui.components.PourLine
 import com.sonicstarsolutions.rustyfiles.app.ui.components.PourSpinner
 import com.sonicstarsolutions.rustyfiles.app.ui.components.PourState
@@ -102,7 +101,7 @@ private val fabListClearance = 88.dp
 fun BrowseRoute(
     viewModel: BrowseViewModel,
     isTablet: Boolean,
-    onDisconnect: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenTransfers: () -> Unit,
     onOpenVersions: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -114,10 +113,11 @@ fun BrowseRoute(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
             scope.launch {
-                copyToUploadCache(context, uri)?.let(viewModel::enqueueUpload)
+                val paths = uris.mapNotNull { uri -> copyToUploadCache(context, uri) }
+                if (paths.isNotEmpty()) viewModel.enqueueUploads(paths)
             }
         }
     }
@@ -169,7 +169,7 @@ fun BrowseRoute(
             onClearSearch = viewModel::clearSearch,
             onRetrySearch = viewModel::retrySearch,
             onOpenTransfers = onOpenTransfers,
-            onDisconnect = onDisconnect,
+            onOpenSettings = onOpenSettings,
             onCreateDirectory = viewModel::createDirectory,
             onRename = viewModel::rename,
             onDelete = viewModel::delete,
@@ -201,7 +201,7 @@ fun BrowseScreen(
     onClearSearch: () -> Unit,
     onRetrySearch: () -> Unit,
     onOpenTransfers: () -> Unit,
-    onDisconnect: () -> Unit,
+    onOpenSettings: () -> Unit,
     onCreateDirectory: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
@@ -217,17 +217,23 @@ fun BrowseScreen(
     val horizontal = if (isTablet) 28.dp else 16.dp
     val favouriteSet = remember(favorites) { favorites.toSet() }
 
-    var overflowOpen by remember { mutableStateOf(false) }
     var showNewFolder by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<FileEntryDto?>(null) }
     var deleteTarget by remember { mutableStateOf<FileEntryDto?>(null) }
     var sheetTarget by remember { mutableStateOf<FileEntryDto?>(null) }
-    var showDisconnectConfirm by remember { mutableStateOf(false) }
+    var externalOpenTarget by remember { mutableStateOf<FileEntryDto?>(null) }
 
     val query = state.searchQuery.trim()
     val inSearch = query.isNotEmpty()
-    val overlayOpen = overflowOpen || showNewFolder || renameTarget != null || deleteTarget != null ||
-        sheetTarget != null || showDisconnectConfirm
+    val handleEntryClick: (FileEntryDto) -> Unit = { entry ->
+        if (FileKinds.isDocument(entry)) {
+            externalOpenTarget = entry
+        } else {
+            onEntryClick(entry)
+        }
+    }
+    val overlayOpen = showNewFolder || renameTarget != null || deleteTarget != null ||
+        sheetTarget != null
 
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -277,28 +283,12 @@ fun BrowseScreen(
                 title = "Files",
                 isTablet = isTablet,
                 onNewFolder = { showNewFolder = true },
-                overflowExpanded = overflowOpen,
-                onOverflowClick = { overflowOpen = true },
-                onOverflowDismiss = { overflowOpen = false },
+                onSettings = onOpenSettings,
                 backVisible = state.path.isNotBlank(),
                 onBack = {
                     if (inSearch) onClearSearch() else onUp()
                 },
                 backContentDescription = if (inSearch) "Clear search" else "Go up one folder",
-                overflowItems = listOf(
-                    OverflowMenuItem(
-                        label = "Refresh folder",
-                        icon = FoundryIcons.Refresh,
-                        onClick = onRefresh,
-                    ),
-                    OverflowMenuItem(
-                        label = "Disconnect server",
-                        icon = FoundryIcons.LinkOff,
-                        danger = true,
-                        dividerBefore = true,
-                        onClick = { showDisconnectConfirm = true },
-                    ),
-                ),
             )
 
             // Breadcrumb rail
@@ -362,7 +352,7 @@ fun BrowseScreen(
                         query = query,
                         isTablet = isTablet,
                         favourites = favouriteSet,
-                        onEntryClick = onEntryClick,
+                        onEntryClick = handleEntryClick,
                         onRetrySearch = onRetrySearch,
                         onClearSearch = onClearSearch,
                         onOpenSheet = { sheetTarget = it },
@@ -377,7 +367,7 @@ fun BrowseScreen(
                             state = state,
                             isTablet = isTablet,
                             favourites = favouriteSet,
-                            onEntryClick = onEntryClick,
+                            onEntryClick = handleEntryClick,
                             onLoadMore = onLoadMore,
                             onRefresh = onRefresh,
                             onPickUpload = onPickUpload,
@@ -398,18 +388,17 @@ fun BrowseScreen(
         }
     }
 
-    // Overflow's Disconnect confirm
-    if (showDisconnectConfirm) {
+    // External viewer confirmation
+    externalOpenTarget?.let { target ->
         FoundryConfirmDialog(
-            title = "Disconnect server?",
-            body = "The stored token will be removed from this device. Your files on the server are not changed.",
-            confirmLabel = "Disconnect",
-            danger = true,
+            title = "Open in another app?",
+            body = "${target.name} will be downloaded to this device and opened in an app outside RustyFiles. That app may access the file.",
+            confirmLabel = "Open externally",
             onConfirm = {
-                showDisconnectConfirm = false
-                onDisconnect()
+                externalOpenTarget = null
+                onOpenExternally(target)
             },
-            onDismiss = { showDisconnectConfirm = false },
+            onDismiss = { externalOpenTarget = null },
         )
     }
 
@@ -491,7 +480,7 @@ fun BrowseScreen(
             onDownload = { onDownload(entry) },
             onDownloadArchive = { onDownloadArchive(entry) },
             onExtract = { onExtract(entry) },
-            onOpenExternally = { onOpenExternally(entry) },
+            onOpenExternally = { externalOpenTarget = entry },
             onRename = { renameTarget = entry },
             onToggleFavourite = { onToggleFavorite(entry.path) },
             onOpenVersions = { onOpenVersions(entry.path) },

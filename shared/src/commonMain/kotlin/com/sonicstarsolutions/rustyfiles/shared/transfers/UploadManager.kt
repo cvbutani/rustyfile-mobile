@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -55,8 +56,8 @@ class UploadManager(
 
     init {
         scope.launch {
-            // Drop finished uploads left over from a previous process.
-            pruneCompleted()
+            // Restore the persisted queue, including finished rows; history survives restarts
+            // until the user dismisses it or clears cache.
             refresh()
         }
     }
@@ -138,6 +139,35 @@ class UploadManager(
         refresh()
     }
 
+    /** Drops finished tasks from the persisted queue (Settings → Clear cache). */
+    suspend fun clearCompleted() = mutex.withLock {
+        pruneCompleted()
+        refresh()
+    }
+
+    /**
+     * Empties the persisted queue; used by the explicit disconnect wipe. Server-side TUS
+     * uploads are best-effort cancelled in the background with [cancelWith] (or the current
+     * session) so sign-out and local cleanup are never blocked by the network.
+     */
+    suspend fun clearAll(cancelWith: Pair<String, String>? = null) = mutex.withLock {
+        val tasks = queue.all()
+        val credentials = cancelWith ?: connection()
+        val tusIds = tasks.mapNotNull { it.tusId }
+        queue.deleteAll()
+        refresh()
+        if (credentials != null && tusIds.isNotEmpty()) {
+            val (serverUrl, token) = credentials
+            scope.launch {
+                for (tusId in tusIds) {
+                    withTimeoutOrNull(CANCEL_TIMEOUT_MS) {
+                        api.cancelUpload(serverUrl, token, tusId)
+                    }
+                }
+            }
+        }
+    }
+
     fun clear() {
         scope.cancel()
     }
@@ -202,12 +232,29 @@ class UploadManager(
             }
 
             while (offset < task.totalBytes) {
+                val chunkOffset = offset
                 val remaining = task.totalBytes - offset
                 val chunk = source.readByteArray(minOf(CHUNK_SIZE, remaining))
                 if (chunk.isEmpty()) break
 
+                var lastReportedBytes = chunkOffset
                 offset = when (
-                    val sent = api.uploadChunk(serverUrl, token, tusId, offset, chunk)
+                    val sent = api.uploadChunk(
+                        serverUrl,
+                        token,
+                        tusId,
+                        chunkOffset,
+                        chunk,
+                        onProgress = { bytesSent ->
+                            val uploaded = (chunkOffset + bytesSent).coerceAtMost(task.totalBytes)
+                            if (uploaded - lastReportedBytes >= PROGRESS_STEP_BYTES ||
+                                uploaded >= task.totalBytes
+                            ) {
+                                lastReportedBytes = uploaded
+                                reportTransientProgress(task.id, uploaded)
+                            }
+                        },
+                    )
                 ) {
                     is AppResult.Failure -> return fail(task, sent.error)
                     is AppResult.Success -> sent.value
@@ -237,14 +284,27 @@ class UploadManager(
         return AppResult.Failure(error)
     }
 
+    /**
+     * Emits smooth in-chunk progress to the UI without writing the database for every network
+     * event. Chunk boundaries still persist the authoritative offset via [refresh].
+     */
+    private fun reportTransientProgress(taskId: String, uploadedBytes: Long) {
+        val current = _uploads.value
+        if (current.none { it.id == taskId }) return
+        _uploads.value = current.map { task ->
+            if (task.id == taskId) {
+                task.copy(uploadedBytes = maxOf(task.uploadedBytes, uploadedBytes))
+            } else {
+                task
+            }
+        }
+    }
+
     private suspend fun refresh() {
         _uploads.value = queue.all()
     }
 
-    /**
-     * Drops finished rows left over from a previous process. Completed rows are kept during the
-     * current session so Transfers can show them in the Finished section until dismissed.
-     */
+    /** Drops finished rows (Dismiss all / Settings → Clear cache). */
     private suspend fun pruneCompleted() {
         queue.all()
             .filter { it.state == UploadState.COMPLETED }
@@ -268,5 +328,7 @@ class UploadManager(
         /** 8 MiB balances per-request overhead against resume granularity. */
         const val CHUNK_SIZE = 8L * 1024 * 1024
         const val DISCARD_BUFFER_BYTES = 64 * 1024
+        const val CANCEL_TIMEOUT_MS = 5_000L
+        const val PROGRESS_STEP_BYTES = 64L * 1024
     }
 }

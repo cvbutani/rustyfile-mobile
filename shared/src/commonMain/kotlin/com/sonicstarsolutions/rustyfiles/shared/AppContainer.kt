@@ -13,15 +13,23 @@ import com.sonicstarsolutions.rustyfiles.shared.data.RemoteLibraryRepository
 import com.sonicstarsolutions.rustyfiles.shared.db.DatabaseDriverFactory
 import com.sonicstarsolutions.rustyfiles.shared.db.RustyFileDatabase
 import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightCache
+import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightDownloadQueue
 import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightUploadQueue
+import com.sonicstarsolutions.rustyfiles.shared.data.DownloadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.HttpClientFactory
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.login.LoginStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.settings.CacheClearResult
+import com.sonicstarsolutions.rustyfiles.shared.settings.CacheMaintenance
+import com.sonicstarsolutions.rustyfiles.shared.settings.CachePaths
+import com.sonicstarsolutions.rustyfiles.shared.settings.CacheUsage
 import com.sonicstarsolutions.rustyfiles.shared.settings.SettingsStore
+import com.sonicstarsolutions.rustyfiles.shared.settings.ThemeSettings
 import com.sonicstarsolutions.rustyfiles.shared.sync.SyncEngine
+import com.sonicstarsolutions.rustyfiles.shared.transfers.DownloadManager
 import com.sonicstarsolutions.rustyfiles.shared.transfers.UploadManager
 import io.ktor.client.HttpClient
 
@@ -34,12 +42,16 @@ import io.ktor.client.HttpClient
  */
 class AppContainer(
     tokenStore: TokenStore,
-    settingsStore: SettingsStore,
+    val settingsStore: SettingsStore,
     databaseDriverFactory: DatabaseDriverFactory,
     defaultServerUrl: String = DEFAULT_BASE_URL,
     dispatchers: DispatcherProvider = DefaultDispatcherProvider,
+    cachePaths: CachePaths = CachePaths(),
 ) {
     private val database = RustyFileDatabase(databaseDriverFactory.createDriver())
+
+    /** Reactive appearance preference (device-local, kept across disconnect). */
+    val themeSettings: ThemeSettings = ThemeSettings(settingsStore)
 
     /** Local tree mirror + sync cursor (also implements SyncStateStore). */
     val fileCache: SqlDelightCache = SqlDelightCache(database)
@@ -79,6 +91,19 @@ class AppContainer(
     val uploadManager: UploadManager =
         UploadManager(apiClientLazy.value, authRepository, uploadQueue, dispatchers = dispatchers)
 
+    val downloadQueue: DownloadQueue = SqlDelightDownloadQueue(database)
+
+    val downloadManager: DownloadManager =
+        DownloadManager.fromRepository(fileRepository, downloadQueue, dispatchers = dispatchers)
+
+    private val cacheMaintenance: CacheMaintenance = CacheMaintenance(
+        fileCache = fileCache,
+        syncStateStore = fileCache,
+        uploadManager = uploadManager,
+        downloadManager = downloadManager,
+        paths = cachePaths,
+    )
+
     val libraryRepository: LibraryRepository =
         RemoteLibraryRepository(apiClientLazy.value, authRepository)
 
@@ -87,12 +112,41 @@ class AppContainer(
 
     val browseStateHolder: BrowseStateHolder = BrowseStateHolder(fileRepository, dispatchers)
 
+    /**
+     * Explicit disconnect: ends the session and drops every server-derived artifact on this
+     * device (cached listings, transfer queues, staged files). Pending TUS uploads are
+     * best-effort cancelled while the token is still available. The user's appearance choice
+     * and downloaded files (Downloads/Documents) are kept.
+     */
+    suspend fun disconnectAndWipe() {
+        // Capture credentials before clearing the session so pending TUS uploads can still be
+        // cancelled best-effort without holding up the sign-out transition.
+        val connection = authRepository.session.value?.serverUrl?.let { serverUrl ->
+            authRepository.currentToken()?.let { token -> serverUrl to token }
+        }
+        authRepository.clear()
+        uploadManager.clearAll(cancelWith = connection)
+        fileCache.reset()
+        downloadManager.clearAll()
+        cacheMaintenance.wipeAll()
+    }
+
+    /** Current removable cache size/count for Settings. */
+    suspend fun cacheUsage(): CacheUsage = cacheMaintenance.usage()
+
+    /**
+     * Settings → Clear cache: drops cached listings, finished transfer rows and temporary
+     * files. Pending transfers and their staged files are kept.
+     */
+    suspend fun clearCache(): CacheClearResult = cacheMaintenance.clear()
+
     /** Releases the HTTP client and cancels state-holder coroutines. */
     fun close() {
         loginStateHolder.clear()
         browseStateHolder.clear()
         libraryStateHolder.clear()
         uploadManager.clear()
+        downloadManager.clear()
         if (httpClientLazy.isInitialized()) {
             httpClient.close()
         }

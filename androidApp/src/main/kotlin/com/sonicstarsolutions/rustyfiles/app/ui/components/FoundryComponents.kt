@@ -44,8 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1244,50 +1242,6 @@ fun FoundrySnackbarHost(
     }
 }
 
-// ── Overflow menu ────────────────────────────────────────────────────────────────────────
-
-data class OverflowMenuItem(
-    val label: String,
-    val icon: ImageVector,
-    val danger: Boolean = false,
-    val dividerBefore: Boolean = false,
-    val onClick: () -> Unit,
-)
-
-@Composable
-fun FoundryOverflowMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    items: List<OverflowMenuItem>,
-) {
-    val colors = FoundryTheme.colors
-    val type = FoundryTheme.type
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        items.forEach { item ->
-            if (item.dividerBefore) {
-                HorizontalDivider(color = colors.rule, thickness = 1.dp, modifier = Modifier.padding(vertical = 4.dp))
-            }
-            val tint = if (item.danger) colors.danger else colors.ink
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = item.label,
-                        style = type.body.copy(fontSize = 15.sp, color = tint),
-                    )
-                },
-                leadingIcon = {
-                    Icon(item.icon, contentDescription = null, tint = if (item.danger) colors.danger else colors.inkSecondary, modifier = Modifier.size(20.dp))
-                },
-                onClick = {
-                    onDismiss()
-                    item.onClick()
-                },
-                modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 224.dp),
-            )
-        }
-    }
-}
-
 // ── Navigation ───────────────────────────────────────────────────────────────────────────
 
 enum class RootTab(val label: String) {
@@ -1484,10 +1438,7 @@ fun FilesTopBar(
     title: String,
     isTablet: Boolean,
     onNewFolder: () -> Unit,
-    overflowExpanded: Boolean,
-    onOverflowClick: () -> Unit,
-    onOverflowDismiss: () -> Unit,
-    overflowItems: List<OverflowMenuItem>,
+    onSettings: () -> Unit,
     backVisible: Boolean = false,
     onBack: (() -> Unit)? = null,
     backContentDescription: String = "Go up one folder",
@@ -1542,19 +1493,12 @@ fun FilesTopBar(
             onClick = onNewFolder,
             tint = colors.ink,
         )
-        Box {
-            FoundryIconButton(
-                icon = FoundryIcons.MoreVert,
-                contentDescription = "Files options",
-                onClick = onOverflowClick,
-                tint = colors.ink,
-            )
-            FoundryOverflowMenu(
-                expanded = overflowExpanded,
-                onDismiss = onOverflowDismiss,
-                items = overflowItems,
-            )
-        }
+        FoundryIconButton(
+            icon = FoundryIcons.Settings,
+            contentDescription = "Settings",
+            onClick = onSettings,
+            tint = colors.ink,
+        )
     }
 }
 

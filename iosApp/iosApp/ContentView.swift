@@ -196,8 +196,6 @@ private struct SplashPourLine: View {
 private struct MainShellView: View {
     @ObservedObject var viewModel: AppViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var showingFilesOverflow = false
-    @State private var showingDisconnectConfirm = false
 
     var body: some View {
         ZStack {
@@ -230,59 +228,6 @@ private struct MainShellView: View {
                 } message: {
                     Text(viewModel.namePromptMessage)
                 }
-
-            if showingFilesOverflow, horizontalSizeClass == .regular {
-                FilesOverflowMenu(
-                    onRefresh: {
-                        showingFilesOverflow = false
-                        viewModel.refresh()
-                    },
-                    onDisconnect: {
-                        showingFilesOverflow = false
-                        afterSheetDismiss { showingDisconnectConfirm = true }
-                    },
-                    onDismiss: { showingFilesOverflow = false }
-                )
-            }
-        }
-        .sheet(isPresented: overflowSheetBinding) {
-            FilesOverflowSheet(
-                onNewFolder: {
-                    showingFilesOverflow = false
-                    afterSheetDismiss { viewModel.requestNewFolder() }
-                },
-                onRefresh: {
-                    showingFilesOverflow = false
-                    viewModel.refresh()
-                },
-                onDisconnect: {
-                    showingFilesOverflow = false
-                    afterSheetDismiss { showingDisconnectConfirm = true }
-                },
-                onDismiss: { showingFilesOverflow = false }
-            )
-            .presentationDetents([.height(300)])
-            .presentationDragIndicator(.visible)
-        }
-    }
-
-    /// iPhone presents the Files overflow menu in the same native sheet as row actions.
-    private var overflowSheetBinding: Binding<Bool> {
-        Binding(
-            get: { showingFilesOverflow && horizontalSizeClass == .compact },
-            set: { isPresented in
-                if !isPresented {
-                    showingFilesOverflow = false
-                }
-            }
-        )
-    }
-
-    /// Waits for the native sheet dismissal before presenting an alert.
-    private func afterSheetDismiss(_ work: @escaping @MainActor () -> Void) {
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 380_000_000)
-            work()
         }
     }
 
@@ -291,11 +236,7 @@ private struct MainShellView: View {
             NavigationStack {
                 // SwiftUI only honours one alert modifier per view, so the delete and library
                 // confirmations each live on their own screen instead of piling up on `shell`.
-                FilesView(
-                    viewModel: viewModel,
-                    showingOverflow: $showingFilesOverflow,
-                    showingDisconnectConfirm: $showingDisconnectConfirm
-                )
+                FilesView(viewModel: viewModel)
                     .alert(item: $viewModel.deletePrompt) { prompt in
                         Alert(
                             title: Text("Move to trash?"),

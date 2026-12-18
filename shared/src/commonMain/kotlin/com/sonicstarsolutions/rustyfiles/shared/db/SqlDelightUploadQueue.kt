@@ -57,6 +57,11 @@ class SqlDelightUploadQueue(
         Unit
     }
 
+    override suspend fun deleteAll() = withContext(io) {
+        queries.deleteAll()
+        Unit
+    }
+
     private fun Upload_task.toTask() = UploadTask(
         id = id,
         localPath = local_path,

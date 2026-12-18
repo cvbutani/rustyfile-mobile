@@ -4,6 +4,7 @@ import Combine
 import Foundation
 import Security
 import Shared
+import SwiftUI
 
 /// Keychain-backed `TokenStore`. The token never leaves the device and survives restarts.
 /// Implemented in Swift because the Keychain API is far safer to express here than through
@@ -211,6 +212,13 @@ struct BrowseDeletePrompt: Identifiable {
     let path: String
 }
 
+/// Confirmation before handing a downloaded file to another app.
+struct ExternalOpenPrompt: Identifiable {
+    let id = UUID()
+    let path: String
+    let name: String
+}
+
 private extension KotlinByteArray {
     /// Copies the Kotlin `ByteArray` into a Swift `Data` value for `UIImage` decoding.
     func toData() -> Data {
@@ -251,6 +259,12 @@ final class SyncScheduler {
         } catch {
             // Simulator or missing background mode: foreground sync still works.
         }
+    }
+
+    /// Drops the pending refresh request on explicit disconnect; `schedule()` is called
+    /// again when a session is established so reconnecting resumes background sync.
+    func cancel() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskIdentifier)
     }
 
     private func handle(task: BGTask) {
@@ -390,11 +404,20 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var browseState: BrowseUiState
     @Published private(set) var libraryState: LibraryUiState
     @Published private(set) var uploads: [UploadTask] = []
+    @Published private(set) var downloads: [DownloadTask] = []
     @Published var editor: EditorScreenState?
     @Published var imagePreview: ImagePreviewScreenState?
     @Published var mediaPlayer: MediaScreenState?
     @Published private(set) var activePlayer: AVPlayer?
     @Published private(set) var notice: String?
+
+    // Appearance and Settings state
+    /// Selected appearance override, mirrored from `ThemeSettings`; device-local and kept
+    /// across disconnect.
+    @Published private(set) var themeMode: ThemeMode
+    /// Removable cache usage shared via `CacheMaintenance`; nil while measuring.
+    @Published private(set) var cacheUsage: CacheUsage?
+    @Published private(set) var clearingCache = false
 
     // UI-only navigation state
     @Published var selectedTab: AppTab = .files
@@ -407,6 +430,7 @@ final class AppViewModel: ObservableObject {
     @Published var namePrompt: BrowseNamePrompt?
     @Published var namePromptText = ""
     @Published var deletePrompt: BrowseDeletePrompt?
+    @Published var externalOpenPrompt: ExternalOpenPrompt?
 
     private var playerItemObservation: NSKeyValueObservation?
     private var playerStatusObservation: NSKeyValueObservation?
@@ -422,18 +446,27 @@ final class AppViewModel: ObservableObject {
 
     init() {
         // The iOS simulator reaches a server on the Mac through localhost.
+        let temp = FileManager.default.temporaryDirectory
         let container = AppContainer(
             tokenStore: KeychainTokenStore(),
             settingsStore: UserDefaultsSettingsStore(defaults: UserDefaults.standard),
             databaseDriverFactory: IosDatabaseDriverFactory(),
             defaultServerUrl: "http://localhost:8080",
-            dispatchers: DefaultDispatcherProvider.shared
+            dispatchers: DefaultDispatcherProvider.shared,
+            cachePaths: CachePaths(
+                tempRoots: [
+                    temp.appendingPathComponent("preview", isDirectory: true).path,
+                    temp.appendingPathComponent("external", isDirectory: true).path,
+                ],
+                uploadStagingRoot: (try? uploadSandboxDirectory())?.path
+            )
         )
         self.container = container
         self.loginStateHolder = container.loginStateHolder
         self.loginState = container.loginStateHolder.state.value
         self.browseState = container.browseStateHolder.state.value
         self.libraryState = container.libraryStateHolder.state.value
+        self.themeMode = container.settingsStore.themeMode
 
         SyncScheduler.shared.register(container: container)
         SyncScheduler.shared.schedule()
@@ -443,10 +476,18 @@ final class AppViewModel: ObservableObject {
     /// Restores the persisted session and starts observing shared state.
     func start() async {
         try? await container.authRepository.restore()
-        // Keep upload observation alive for the app's lifetime, not just while the signed-in
-        // shell is on screen: a failed background/foreground upload must surface immediately.
+        // Keep transfer observation alive for the app's lifetime, not just while the signed-in
+        // shell is on screen: failed uploads/downloads and ephemeral hand-offs must surface.
+        Task { await self.observeThemeMode() }
         Task { await self.observeUploads() }
+        Task { await self.observeDownloads() }
         await observeSession()
+    }
+
+    private func observeThemeMode() async {
+        for await mode in container.themeSettings.themeMode {
+            self.themeMode = mode
+        }
     }
 
     private func observeSession() async {
@@ -460,9 +501,12 @@ final class AppViewModel: ObservableObject {
                     notice = "Connected to \(displayHost(session.serverUrl))"
                     selectedTab = .files
                     refresh()
-                    // Resume uploads left QUEUED after a revoked token was replaced.
+                    // Resume uploads/downloads left QUEUED after a revoked token was replaced.
                     container.uploadManager.start()
+                    container.downloadManager.start()
                     UploadScheduler.shared.schedule()
+                    // Re-arms the refresh task after an explicit disconnect cancelled it.
+                    SyncScheduler.shared.schedule()
                 }
                 wasConnected = true
             } else {
@@ -521,14 +565,28 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    /// Tab bar / sidebar badge: uploading + failed, hidden when zero.
+    /// Downloads currently queued or running.
+    var activeDownloads: [DownloadTask] {
+        downloads.filter { foundryDownloadPhase($0.state) == .active }
+    }
+
+    var failedDownloads: [DownloadTask] {
+        downloads.filter { foundryDownloadPhase($0.state) == .failed }
+    }
+
+    var completedDownloads: [DownloadTask] {
+        downloads.filter { foundryDownloadPhase($0.state) == .completed }
+    }
+
+    /// Tab bar / sidebar badge: active or failed uploads and downloads, hidden when zero.
     var transferBadgeCount: Int {
-        uploads.reduce(0) { partial, task in
+        let uploadCount = uploads.reduce(0) { partial, task in
             switch foundryUploadPhase(task.state) {
             case .uploading, .failed: return partial + 1
             case .completed, .other: return partial
             }
         }
+        return uploadCount + activeDownloads.count + failedDownloads.count
     }
 
     func observeLoginState() async {
@@ -544,10 +602,74 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    func observeDownloads() async {
+        // Seed from the first persisted snapshot so restored finished rows stay history and do
+        // not re-trigger previews/share sheets/notices on launch.
+        var isFirstSnapshot = true
+        var announcedCompleted = Set<String>()
+        for await tasks in container.downloadManager.downloads {
+            self.downloads = tasks
+            if isFirstSnapshot {
+                announcedCompleted = tasks
+                    .filter { foundryDownloadPhase($0.state) == .completed }
+                    .map { $0.id }
+                    .toSet()
+                isFirstSnapshot = false
+                continue
+            }
+            let newlyCompleted = tasks.filter {
+                foundryDownloadPhase($0.state) == .completed && !announcedCompleted.contains($0.id)
+            }
+            for task in newlyCompleted {
+                announcedCompleted.insert(task.id)
+                handleDownloadCompleted(task)
+            }
+        }
+    }
+
+    private func handleDownloadCompleted(_ task: DownloadTask) {
+        if task.ephemeral {
+            let url = URL(fileURLWithPath: task.targetPath)
+            if task.preview {
+                foundryPresentDocumentPreview(url: url, title: task.filename)
+            } else {
+                foundryPresentShareSheet(url: url)
+            }
+            // Keep the completed row in Transfers under Finished (Previewed / Opened).
+            notice = nil
+        } else {
+            notice = "Downloaded \(task.filename) to \(task.destinationLabel)"
+        }
+    }
+
+    func retryDownload(id: String) {
+        Task { @MainActor in
+            _ = try? await container.downloadManager.retry(id: id)
+            container.downloadManager.start()
+        }
+    }
+
+    func removeDownload(id: String) {
+        Task { @MainActor in
+            _ = try? await container.downloadManager.remove(id: id)
+        }
+    }
+
     func observeUploads() async {
+        // Seed from the first persisted snapshot so restored finished uploads do not replay
+        // completion notices/refreshes on launch.
+        var isFirstSnapshot = true
         var announcedCompleted = Set<String>()
         for await tasks in container.uploadManager.uploads {
             self.uploads = tasks
+            if isFirstSnapshot {
+                announcedCompleted = tasks
+                    .filter { foundryUploadPhase($0.state) == .completed }
+                    .map { $0.id }
+                    .toSet()
+                isFirstSnapshot = false
+                continue
+            }
             let newlyCompleted = tasks.filter {
                 foundryUploadPhase($0.state) == .completed && !announcedCompleted.contains($0.id)
             }
@@ -564,11 +686,21 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    /// Re-reads the persisted upload queue (used when the Transfers tab appears).
+    /// Re-reads the persisted transfer queues and reconciles interrupted work.
     func refreshUploads() {
         Task { @MainActor in
             _ = try? await container.uploadManager.reload()
+            _ = try? await container.downloadManager.reload()
         }
+        container.uploadManager.start()
+        container.downloadManager.start()
+    }
+
+    /// Called when the app returns to the foreground or Transfers appears: finishes reconciling
+    /// any upload whose server-side bytes landed while the app was suspended.
+    func resumeUploads() {
+        refreshUploads()
+        UploadScheduler.shared.schedule()
     }
 
     func observeLibraryState() async {
@@ -735,19 +867,17 @@ final class AppViewModel: ObservableObject {
         notice = "Downloading \(archiveName)…"
 
         Task { @MainActor in
-            do {
-                let result = try await container.fileRepository.downloadArchive(
-                    path: path,
-                    targetPath: target
-                )
-                if isSuccess(result) {
-                    notice = "Saved \(archiveName) to Documents"
-                } else {
-                    notice = "Archive download failed: \(failureMessage(result) ?? "Unknown error")"
-                }
-            } catch {
-                notice = "Archive download failed: \(error.localizedDescription)"
-            }
+            _ = try? await container.downloadManager.enqueue(
+                serverPath: path,
+                targetPath: target,
+                filename: archiveName,
+                destinationLabel: "Documents",
+                totalBytes: Int64(0),
+                archive: true,
+                ephemeral: false,
+                preview: false
+            )
+            container.downloadManager.start()
         }
     }
 
@@ -774,17 +904,79 @@ final class AppViewModel: ObservableObject {
         namePrompt = nil
         namePromptText = ""
         deletePrompt = nil
+        externalOpenPrompt = nil
         selectedTab = .files
         librarySection = .favourites
         versionsLookupPath = ""
         pendingLibraryOpen = nil
         container.browseStateHolder.clearSearch()
-        let repository = container.authRepository
-        Task { try? await repository.clear() }
+        // Clears credentials/error state left in the Connect form, including the raw token.
+        loginStateHolder.reset()
+        SyncScheduler.shared.cancel()
+        Task { @MainActor in
+            try? await container.disconnectAndWipe()
+            cacheUsage = nil
+        }
     }
 
     func postNotice(_ message: String) {
         notice = message
+    }
+
+    // MARK: - Settings (theme, cache, server info)
+
+    /// Current server address for Settings; `session` is authoritative while signed in.
+    var serverURL: String {
+        if let url = session?.serverUrl, !url.isEmpty { return url }
+        return container.settingsStore.serverUrl ?? ""
+    }
+
+    /// Root SwiftUI color scheme override: `nil` follows the device.
+    var preferredColorScheme: ColorScheme? {
+        if themeMode == .light { return .light }
+        if themeMode == .dark { return .dark }
+        return nil
+    }
+
+    func setThemeMode(_ mode: ThemeMode) {
+        themeMode = mode
+        container.themeSettings.setThemeMode(mode: mode)
+    }
+
+    /// Measures removable temporary/staging files and cached index rows off the main thread.
+    func refreshCacheUsage() async {
+        if let usage = try? await container.cacheUsage() {
+            cacheUsage = usage
+        }
+    }
+
+    /// Clears shared cached listings/queues and temporary files, then reports the outcome.
+    /// Pending uploads/downloads are protected; Documents downloads are untouched.
+    func clearCache() async {
+        guard !clearingCache else { return }
+        clearingCache = true
+        defer { clearingCache = false }
+
+        guard let result = try? await container.clearCache() else {
+            notice = "Couldn't clear cache"
+            return
+        }
+        cacheUsage = result.usage
+        if result.success {
+            notice = "Cache cleared"
+            rebuildCacheAfterClear()
+        } else {
+            notice = result.errorMessage ?? "Couldn't clear cache"
+        }
+    }
+
+    /// Rebuilds offline browsing from the server after the cache/cursor was reset.
+    private func rebuildCacheAfterClear() {
+        Task { @MainActor in
+            _ = try? await container.syncEngine.sync()
+            refresh()
+            refreshLibrary()
+        }
     }
 
     // MARK: - Uploads
@@ -1280,48 +1472,50 @@ final class AppViewModel: ObservableObject {
 
     /// Downloads a supported document to a temporary file and opens it in Quick Look.
     func previewDocument(path: String, name: String) {
-        downloadToTemporary(path: path, name: name, folder: "preview") { url, safeName in
-            foundryPresentDocumentPreview(url: url, title: safeName)
-        }
+        enqueueTemporaryDownload(path: path, name: name, preview: true)
+    }
+
+    /// Asks for confirmation before downloading and handing a file to another app.
+    func requestExternalOpen(path: String, name: String) {
+        externalOpenPrompt = ExternalOpenPrompt(path: path, name: name)
+    }
+
+    func confirmExternalOpen(_ prompt: ExternalOpenPrompt) {
+        externalOpenPrompt = nil
+        openExternally(path: prompt.path, name: prompt.name)
+    }
+
+    func cancelExternalOpen() {
+        externalOpenPrompt = nil
     }
 
     /// Downloads a file and presents the system share sheet so another app can open it.
     func openExternally(path: String, name: String) {
-        downloadToTemporary(path: path, name: name, folder: "external") { url, _ in
-            foundryPresentShareSheet(url: url)
-        }
+        enqueueTemporaryDownload(path: path, name: name, preview: false)
     }
 
-    private func downloadToTemporary(
-        path: String,
-        name: String,
-        folder: String,
-        onReady: @escaping @MainActor (URL, String) -> Void
-    ) {
+    private func enqueueTemporaryDownload(path: String, name: String, preview: Bool) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let safeName = (trimmed as NSString).lastPathComponent
         let resolvedName = safeName.isEmpty ? "file" : safeName
+        let folder = preview ? "preview" : "external"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = directory.appendingPathComponent(resolvedName)
-        try? FileManager.default.removeItem(at: target)
         notice = "Preparing \(resolvedName)…"
 
         Task { @MainActor in
-            do {
-                let result = try await container.fileRepository.download(
-                    path: path,
-                    targetPath: target.path
-                )
-                if isSuccess(result) {
-                    notice = nil
-                    onReady(target, resolvedName)
-                } else {
-                    notice = "Couldn't open \(resolvedName): \(failureMessage(result) ?? "Unknown error")"
-                }
-            } catch {
-                notice = "Couldn't open \(resolvedName): \(error.localizedDescription)"
-            }
+            _ = try? await container.downloadManager.enqueue(
+                serverPath: path,
+                targetPath: target.path,
+                filename: resolvedName,
+                destinationLabel: preview ? "Quick Look" : "External app",
+                totalBytes: Int64(0),
+                archive: false,
+                ephemeral: true,
+                preview: preview
+            )
+            container.downloadManager.start()
         }
     }
 
@@ -1332,19 +1526,21 @@ final class AppViewModel: ObservableObject {
             return
         }
         let target = documents.appendingPathComponent(name).path
+        let entry = browseState.items.first(where: { $0.path == path })
         notice = "Downloading \(name)…"
 
         Task { @MainActor in
-            do {
-                let result = try await container.fileRepository.download(path: path, targetPath: target)
-                if isSuccess(result) {
-                    notice = "Downloaded \(name) to Documents"
-                } else {
-                    notice = "Download failed: \(failureMessage(result) ?? "Unknown error")"
-                }
-            } catch {
-                notice = "Download failed: \(error.localizedDescription)"
-            }
+            _ = try? await container.downloadManager.enqueue(
+                serverPath: path,
+                targetPath: target,
+                filename: name,
+                destinationLabel: "Documents",
+                totalBytes: entry?.size ?? Int64(0),
+                archive: false,
+                ephemeral: false,
+                preview: false
+            )
+            container.downloadManager.start()
         }
     }
 

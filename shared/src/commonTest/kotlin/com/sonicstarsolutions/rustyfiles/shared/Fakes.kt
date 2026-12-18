@@ -9,6 +9,7 @@ import com.sonicstarsolutions.rustyfiles.shared.data.FileCache
 import com.sonicstarsolutions.rustyfiles.shared.data.SyncStateStore
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.settings.SettingsStore
+import com.sonicstarsolutions.rustyfiles.shared.settings.ThemeMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,7 +26,10 @@ internal class FakeTokenStore(var token: String? = null) : TokenStore {
     }
 }
 
-internal class FakeSettingsStore(override var serverUrl: String? = null) : SettingsStore
+internal class FakeSettingsStore(
+    override var serverUrl: String? = null,
+    override var themeMode: ThemeMode = ThemeMode.SYSTEM,
+) : SettingsStore
 
 internal class TestDispatchers(private val dispatcher: CoroutineDispatcher) : DispatcherProvider {
     override val main: CoroutineDispatcher = dispatcher

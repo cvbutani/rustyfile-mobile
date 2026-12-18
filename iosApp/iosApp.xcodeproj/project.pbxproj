@@ -17,6 +17,7 @@
 		7A1B2C3D4E5F60718293A522 /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1B2C3D4E5F60718293A521 /* FilesView.swift */; };
 		7A1B2C3D4E5F60718293A532 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1B2C3D4E5F60718293A531 /* LibraryView.swift */; };
 		7A1B2C3D4E5F60718293A542 /* TransfersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1B2C3D4E5F60718293A541 /* TransfersView.swift */; };
+		7A1B2C3D4E5F60718293A572 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1B2C3D4E5F60718293A571 /* SettingsView.swift */; };
 		7A1B2C3D4E5F60718293A552 /* ViewerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1B2C3D4E5F60718293A551 /* ViewerViews.swift */; };
 		7A1B2C3D4E5F60718293A562 /* BarlowCondensed-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7A1B2C3D4E5F60718293A561 /* BarlowCondensed-SemiBold.ttf */; };
 		7A1B2C3D4E5F60718293A564 /* BarlowCondensed-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7A1B2C3D4E5F60718293A563 /* BarlowCondensed-Bold.ttf */; };
@@ -39,6 +40,7 @@
 		7A1B2C3D4E5F60718293A521 /* FilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesView.swift; sourceTree = "<group>"; };
 		7A1B2C3D4E5F60718293A531 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		7A1B2C3D4E5F60718293A541 /* TransfersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransfersView.swift; sourceTree = "<group>"; };
+		7A1B2C3D4E5F60718293A571 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		7A1B2C3D4E5F60718293A551 /* ViewerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewerViews.swift; sourceTree = "<group>"; };
 		7A1B2C3D4E5F60718293A561 /* BarlowCondensed-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BarlowCondensed-SemiBold.ttf"; sourceTree = "<group>"; };
 		7A1B2C3D4E5F60718293A563 /* BarlowCondensed-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BarlowCondensed-Bold.ttf"; sourceTree = "<group>"; };
@@ -106,6 +108,7 @@
 				2152FB032600AC8F00CF470E /* iOSApp.swift */,
 				7A1B2C3D4E5F60718293A531 /* LibraryView.swift */,
 				058557D7273AAEEB004C7B11 /* Preview Content */,
+				7A1B2C3D4E5F60718293A571 /* SettingsView.swift */,
 				7A1B2C3D4E5F60718293A501 /* Theme.swift */,
 				7A1B2C3D4E5F60718293A541 /* TransfersView.swift */,
 				7A1B2C3D4E5F60718293A551 /* ViewerViews.swift */,
@@ -244,6 +247,7 @@
 				7A1B2C3D4E5F60718293A512 /* FoundryComponents.swift in Sources */,
 				7A1B2C3D4E5F60718293A522 /* FilesView.swift in Sources */,
 				7A1B2C3D4E5F60718293A532 /* LibraryView.swift in Sources */,
+				7A1B2C3D4E5F60718293A572 /* SettingsView.swift in Sources */,
 				7A1B2C3D4E5F60718293A542 /* TransfersView.swift in Sources */,
 				7A1B2C3D4E5F60718293A552 /* ViewerViews.swift in Sources */,
 			);
