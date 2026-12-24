@@ -2,10 +2,16 @@ import SwiftUI
 
 @main
 struct RustyFileApp: App {
-    @StateObject private var viewModel = AppViewModel()
+    @StateObject private var viewModel: AppViewModel
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // Build the view model now, not on first `body` evaluation: its init registers the
+        // BGTaskScheduler handlers, which must exist before launch finishes. A background
+        // launch may never evaluate `body`, and iOS aborts on a task with no handler.
+        let model = AppViewModel()
+        _viewModel = StateObject(wrappedValue: model)
+
         // Barlow Condensed large titles; every bar background / Liquid Glass treatment stays system-owned.
         FoundryAppearance.configure()
     }

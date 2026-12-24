@@ -274,6 +274,9 @@ final class SyncScheduler {
             return
         }
         let work = Task {
+            // A cold background launch has not run AppViewModel.start(), so restore the
+            // persisted session first; otherwise sync reports "Not connected".
+            try? await container.authRepository.restore()
             _ = try? await container.syncEngine.sync()
             task.setTaskCompleted(success: !Task.isCancelled)
         }
