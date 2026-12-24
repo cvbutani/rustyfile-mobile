@@ -16,7 +16,7 @@
 
 - **Locked decision:** Kotlin DTOs and API interfaces are **generated** from this document, not
   hand-written. Hand-written code wraps the generated client behind an `ApiClient` abstraction
-  (`shared/src/commonMain/kotlin/app/rustyfile/shared/network/`).
+  (`shared/src/commonMain/kotlin/com/sonicstarsolutions/rustyfiles/shared/network/`).
 
 ## Generating the Kotlin Multiplatform client
 
@@ -47,7 +47,7 @@ version=0.1.0
 
 Then, in Phase 1:
 
-1. Copy the generated `src/commonMain/kotlin/app/rustyfile/shared/network/generated`
+1. Copy the generated `src/commonMain/kotlin/com/sonicstarsolutions/rustyfiles/shared/network/generated`
    tree into `shared/src/commonMain/kotlin/...` (or add `build/openapi/src/commonMain/kotlin` as a
    generated source directory via `androidComponents`/`kotlin.sourceSets`), **not** the generated
    `build.gradle.kts`.
