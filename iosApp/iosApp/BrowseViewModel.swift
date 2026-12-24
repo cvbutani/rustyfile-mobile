@@ -274,6 +274,9 @@ final class SyncScheduler {
             return
         }
         let work = Task {
+            // A cold background launch has not run AppViewModel.start(), so restore the
+            // persisted session first; otherwise sync reports "Not connected".
+            try? await container.authRepository.restore()
             _ = try? await container.syncEngine.sync()
             task.setTaskCompleted(success: !Task.isCancelled)
         }
@@ -859,7 +862,7 @@ final class AppViewModel: ObservableObject {
             return
         }
         let fallback = path.split(separator: "/").last.map(String.init) ?? "archive"
-        let baseName = name.isEmpty ? fallback : name
+        let baseName = safeFileName(name: name.isEmpty ? fallback : name, fallback: "archive")
         let archiveName = baseName.lowercased().hasSuffix(".zip") ? baseName : "\(baseName).zip"
         let target = documents.appendingPathComponent(archiveName).path
         notice = "Downloading \(archiveName)…"
@@ -889,6 +892,14 @@ final class AppViewModel: ObservableObject {
 
     func connect() {
         loginStateHolder.connect()
+    }
+
+    func confirmInsecureConnect() {
+        loginStateHolder.confirmInsecureConnect()
+    }
+
+    func cancelInsecureConnect() {
+        loginStateHolder.cancelInsecureConnect()
     }
 
     func disconnect() {
@@ -1494,8 +1505,7 @@ final class AppViewModel: ObservableObject {
 
     private func enqueueTemporaryDownload(path: String, name: String, preview: Bool) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let safeName = (trimmed as NSString).lastPathComponent
-        let resolvedName = safeName.isEmpty ? "file" : safeName
+        let resolvedName = safeFileName(name: trimmed, fallback: "file")
         let folder = preview ? "preview" : "external"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -1518,7 +1528,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func download(path: String) {
-        let name = path.split(separator: "/").last.map(String.init) ?? "download"
+        let name = safeFileName(name: path, fallback: "download")
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
             notice = "Download failed: Documents directory is unavailable"
             return

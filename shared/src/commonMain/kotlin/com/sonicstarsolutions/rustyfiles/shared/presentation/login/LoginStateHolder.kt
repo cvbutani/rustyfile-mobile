@@ -21,6 +21,8 @@ data class LoginUiState(
     val error: String? = null,
     /** Set when the previous session ended because the server revoked or expired its token. */
     val notice: String? = null,
+    /** Waiting for the user to accept an unencrypted connection. */
+    val confirmInsecure: Boolean = false,
 ) {
     val canConnect: Boolean
         get() = serverUrl.isNotBlank() && token.isNotBlank() && !connecting
@@ -61,7 +63,7 @@ class LoginStateHolder(
     }
 
     fun onServerUrlChange(value: String) {
-        _state.update { it.copy(serverUrl = value, error = null) }
+        _state.update { it.copy(serverUrl = value, error = null, confirmInsecure = false) }
     }
 
     fun onTokenChange(value: String) {
@@ -70,13 +72,37 @@ class LoginStateHolder(
 
     /** Clears credentials and errors left in the Connect form after a session ends. */
     fun reset() {
-        _state.update { it.copy(token = "", connecting = false, error = null, notice = null) }
+        _state.update {
+            it.copy(token = "", connecting = false, error = null, notice = null, confirmInsecure = false)
+        }
     }
 
+    /** Connects, first asking for confirmation when the address is not HTTPS. */
     fun connect() {
         val current = _state.value
         if (!current.canConnect) return
 
+        if (!current.serverUrl.trim().startsWith("https://", ignoreCase = true)) {
+            _state.update { it.copy(confirmInsecure = true) }
+            return
+        }
+        submit(current)
+    }
+
+    /** The user accepted the unencrypted connection. */
+    fun confirmInsecureConnect() {
+        val current = _state.value
+        if (!current.confirmInsecure || !current.canConnect) return
+
+        _state.update { it.copy(confirmInsecure = false) }
+        submit(current)
+    }
+
+    fun cancelInsecureConnect() {
+        _state.update { it.copy(confirmInsecure = false) }
+    }
+
+    private fun submit(current: LoginUiState) {
         scope.launch {
             _state.update { it.copy(connecting = true, error = null, notice = null) }
 

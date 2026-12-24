@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.sonicstarsolutions.rustyfiles.shared.domain.safeFileName
 import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
@@ -166,7 +167,7 @@ class BrowseViewModel(
 
     /** Queues a temporary cache download before handing the file to an installed viewer app. */
     fun openExternally(entry: FileEntryDto) {
-        val safeName = File(entry.name).name.ifBlank { "file" }
+        val safeName = safeFileName(entry.name)
         val directory = File(openCacheDir)
         if (!directory.exists()) directory.mkdirs()
         enqueueDownload(
@@ -400,10 +401,11 @@ class BrowseViewModel(
     // ── Downloads ───────────────────────────────────────────────────────────────────────
 
     fun download(entry: FileEntryDto) {
+        val name = safeFileName(entry.name)
         enqueueDownload(
             serverPath = entry.path,
-            targetPath = "$downloadDir/${entry.name}",
-            filename = entry.name,
+            targetPath = "$downloadDir/$name",
+            filename = name,
             destinationLabel = "Downloads",
             totalBytes = entry.size,
         )
@@ -411,7 +413,7 @@ class BrowseViewModel(
 
     /** Downloads any file by path into the app's Downloads directory. */
     fun downloadPath(path: String) {
-        val name = path.substringAfterLast('/')
+        val name = safeFileName(path)
         enqueueDownload(
             serverPath = path,
             targetPath = "$downloadDir/$name",
@@ -421,7 +423,7 @@ class BrowseViewModel(
     }
 
     fun downloadArchive(entry: FileEntryDto) {
-        val archiveName = "${entry.name}.zip"
+        val archiveName = "${safeFileName(entry.name, "archive")}.zip"
         enqueueDownload(
             serverPath = entry.path,
             targetPath = "$downloadDir/$archiveName",

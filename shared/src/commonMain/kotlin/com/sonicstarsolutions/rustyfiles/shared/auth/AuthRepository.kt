@@ -56,6 +56,8 @@ class StoredAuthRepository(
     private val settingsStore: SettingsStore,
     private val validator: TokenValidator,
     private val dispatchers: DispatcherProvider = DefaultDispatcherProvider,
+    /** Drops local server-derived data before a session for a different server starts. */
+    private val onServerChanged: suspend () -> Unit = {},
 ) : AuthRepository {
     private val _session = MutableStateFlow<Session?>(null)
     override val session: StateFlow<Session?> = _session.asStateFlow()
@@ -69,6 +71,10 @@ class StoredAuthRepository(
         val serverUrl = withContext(dispatchers.io) { settingsStore.serverUrl } ?: return
         val token = withContext(dispatchers.io) { tokenStore.read() } ?: return
         if (token.isNotBlank()) {
+            // Installs from before dataServerUrl existed: the data belongs to this session.
+            withContext(dispatchers.io) {
+                if (settingsStore.dataServerUrl == null) settingsStore.dataServerUrl = serverUrl.trimEnd('/')
+            }
             _session.value = Session(serverUrl.trimEnd('/'))
         }
     }
@@ -91,9 +97,15 @@ class StoredAuthRepository(
             is AppResult.Success -> Unit
         }
 
+        // Unknown owner counts as different: never replay data whose server is not known.
+        if (withContext(dispatchers.io) { settingsStore.dataServerUrl } != normalizedUrl) {
+            onServerChanged()
+        }
+
         withContext(dispatchers.io) {
             tokenStore.save(trimmedToken)
             settingsStore.serverUrl = normalizedUrl
+            settingsStore.dataServerUrl = normalizedUrl
         }
 
         _sessionEndedReason.value = null
@@ -106,6 +118,7 @@ class StoredAuthRepository(
         withContext(dispatchers.io) {
             tokenStore.clear()
             settingsStore.serverUrl = null
+            settingsStore.dataServerUrl = null
         }
         _sessionEndedReason.value = null
         _session.value = null

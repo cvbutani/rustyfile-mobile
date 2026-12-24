@@ -15,6 +15,14 @@ class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
             }.apply()
         }
 
+    override var dataServerUrl: String?
+        get() = prefs.getString(KEY_DATA_SERVER_URL, null)
+        set(value) {
+            prefs.edit().apply {
+                if (value == null) remove(KEY_DATA_SERVER_URL) else putString(KEY_DATA_SERVER_URL, value)
+            }.apply()
+        }
+
     override var themeMode: ThemeMode
         get() = prefs.getString(KEY_THEME_MODE, null)
             ?.let { stored -> runCatching { ThemeMode.valueOf(stored) }.getOrNull() }
@@ -26,6 +34,7 @@ class SharedPreferencesSettingsStore(context: Context) : SettingsStore {
     private companion object {
         const val PREFS_NAME = "rustyfile_settings"
         const val KEY_SERVER_URL = "server_url"
+        const val KEY_DATA_SERVER_URL = "data_server_url"
         const val KEY_THEME_MODE = "theme_mode"
     }
 }

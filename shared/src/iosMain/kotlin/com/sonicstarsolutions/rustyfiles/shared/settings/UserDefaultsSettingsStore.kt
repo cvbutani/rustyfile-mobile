@@ -16,6 +16,16 @@ class UserDefaultsSettingsStore(
             }
         }
 
+    override var dataServerUrl: String?
+        get() = defaults.stringForKey(KEY_DATA_SERVER_URL)
+        set(value) {
+            if (value == null) {
+                defaults.removeObjectForKey(KEY_DATA_SERVER_URL)
+            } else {
+                defaults.setObject(value, forKey = KEY_DATA_SERVER_URL)
+            }
+        }
+
     override var themeMode: ThemeMode
         get() = defaults.stringForKey(KEY_THEME_MODE)
             ?.let { stored -> runCatching { ThemeMode.valueOf(stored) }.getOrNull() }
@@ -26,6 +36,7 @@ class UserDefaultsSettingsStore(
 
     private companion object {
         const val KEY_SERVER_URL = "rustyfile.serverUrl"
+        const val KEY_DATA_SERVER_URL = "rustyfile.dataServerUrl"
         const val KEY_THEME_MODE = "rustyfile.themeMode"
     }
 }

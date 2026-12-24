@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sonicstarsolutions.rustyfiles.app.ui.components.Banner
 import com.sonicstarsolutions.rustyfiles.app.ui.components.BannerKind
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryButton
+import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryConfirmDialog
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryEmblem
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryHelpSheet
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryIconButton
@@ -76,6 +77,16 @@ fun LoginRoute(
         modifier = modifier,
         isTablet = isTablet,
     )
+    if (state.confirmInsecure) {
+        FoundryConfirmDialog(
+            title = "Connect without encryption?",
+            body = "This address does not use HTTPS. Others on the network could read your API token and files.",
+            confirmLabel = "Connect anyway",
+            onConfirm = viewModel::confirmInsecureConnect,
+            onDismiss = viewModel::cancelInsecureConnect,
+            danger = true,
+        )
+    }
 }
 
 @Composable
