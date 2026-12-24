@@ -12,6 +12,7 @@ import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.HttpClientFactory
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
@@ -84,10 +85,16 @@ class UploadManagerTest {
         dispatcher: TestDispatcher,
         auth: FakeAuthRepository = FakeAuthRepository(),
         queue: InMemoryUploadQueue = InMemoryUploadQueue(),
+        // Set to run requests on the test scheduler, so advanceUntilIdle() waits for them.
+        engineDispatcher: TestDispatcher? = null,
         handler: MockRequestHandler,
     ): Pair<UploadManager, InMemoryUploadQueue> {
+        val engine = MockEngineConfig().apply {
+            engineDispatcher?.let { this.dispatcher = it }
+            addHandler(handler)
+        }
         val api = ApiClient(
-            HttpClientFactory().create(MockEngine(handler)),
+            HttpClientFactory().create(MockEngine(engine)),
             fs,
             onUnauthorized = { token -> auth.invalidate(expiredToken = token) },
         )
@@ -585,7 +592,9 @@ class UploadManagerTest {
         fs.createDirectories("/data".toPath())
         fs.write("/data/keep.bin".toPath()) { write(ByteArray(4)) }
         val cancelled = mutableListOf<String>()
-        val (manager, queue) = manager(fs, dispatcher) { request ->
+        // The cancel runs in the background: on the engine's default real-thread dispatcher
+        // it can still be in flight at the assertion (failed on iOS).
+        val (manager, queue) = manager(fs, dispatcher, engineDispatcher = dispatcher) { request ->
             if (request.method == HttpMethod.Delete) {
                 cancelled += request.url.encodedPath
                 respond("", HttpStatusCode.NoContent)
