@@ -17,6 +17,12 @@ interface SettingsStore {
     /** Base URL of the connected RustyFile server, or `null` when signed out. */
     var serverUrl: String?
 
+    /**
+     * Server that the cached listings, transfer queues and staged files belong to. Outlives an
+     * expired session, so that data is never replayed against a different server.
+     */
+    var dataServerUrl: String?
+
     /** Appearance override; defaults to [ThemeMode.SYSTEM]. */
     var themeMode: ThemeMode
 }

@@ -66,6 +66,7 @@ class AppContainer(
             apiClientLazy.value.validateToken(serverUrl, token)
         },
         dispatchers = dispatchers,
+        onServerChanged = { wipeLocalData() },
     )
 
     private val apiClientLazy = lazy {
@@ -125,7 +126,12 @@ class AppContainer(
             authRepository.currentToken()?.let { token -> serverUrl to token }
         }
         authRepository.clear()
-        uploadManager.clearAll(cancelWith = connection)
+        wipeLocalData(cancelUploadsWith = connection)
+    }
+
+    /** Drops cached listings, transfer queues and staged files. */
+    private suspend fun wipeLocalData(cancelUploadsWith: Pair<String, String>? = null) {
+        uploadManager.clearAll(cancelWith = cancelUploadsWith)
         fileCache.reset()
         downloadManager.clearAll()
         cacheMaintenance.wipeAll()

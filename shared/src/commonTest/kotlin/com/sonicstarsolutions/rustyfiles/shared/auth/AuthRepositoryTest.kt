@@ -174,4 +174,55 @@ class AuthRepositoryTest {
         assertIs<AppResult.Success<Session>>(result)
         assertNull(repository.sessionEndedReason.value)
     }
+
+    @Test
+    fun reconnectingToTheSameServerAfterExpiryKeepsLocalData() = runTest {
+        var wipes = 0
+        val repository = StoredAuthRepository(
+            FakeTokenStore("rf_old"),
+            FakeSettingsStore("http://srv"),
+            successValidator,
+            onServerChanged = { wipes++ },
+        )
+        repository.restore()
+        repository.invalidate(expiredToken = "rf_old")
+
+        repository.saveSession("http://srv/", "rf_new")
+
+        assertEquals(0, wipes)
+    }
+
+    @Test
+    fun connectingToAnotherServerAfterExpiryWipesLocalDataFirst() = runTest {
+        val tokenStore = FakeTokenStore("rf_old")
+        val tokensDuringWipe = mutableListOf<String?>()
+        val repository = StoredAuthRepository(
+            tokenStore,
+            FakeSettingsStore("http://srv"),
+            successValidator,
+            onServerChanged = { tokensDuringWipe += tokenStore.token },
+        )
+        repository.restore()
+        repository.invalidate(expiredToken = "rf_old")
+
+        repository.saveSession("http://other", "rf_new")
+
+        // Wiped once, before the new credentials were stored.
+        assertEquals(listOf<String?>(null), tokensDuringWipe)
+    }
+
+    @Test
+    fun failedValidationForAnotherServerKeepsLocalData() = runTest {
+        var wipes = 0
+        val repository = StoredAuthRepository(
+            FakeTokenStore(),
+            FakeSettingsStore(dataServerUrl = "http://srv"),
+            TokenValidator { _, _ -> AppResult.Failure(AppError.Http(401, "Invalid token")) },
+            onServerChanged = { wipes++ },
+        )
+
+        repository.saveSession("http://other", "rf_bad")
+
+        assertEquals(0, wipes)
+    }
 }

@@ -20,6 +20,10 @@ class LoginViewModel(
 
     fun connect() = stateHolder.connect()
 
+    fun confirmInsecureConnect() = stateHolder.confirmInsecureConnect()
+
+    fun cancelInsecureConnect() = stateHolder.cancelInsecureConnect()
+
     companion object {
         fun factory(stateHolder: LoginStateHolder): ViewModelProvider.Factory = viewModelFactory {
             initializer { LoginViewModel(stateHolder) }

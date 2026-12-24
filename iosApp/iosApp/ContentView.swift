@@ -369,6 +369,21 @@ private struct LoginView: View {
         .sheet(isPresented: $showingHelp) {
             TokenHelpSheet(onDismiss: { showingHelp = false })
         }
+        .alert("Connect without encryption?", isPresented: insecureConfirmBinding) {
+            Button("Cancel", role: .cancel) { viewModel.cancelInsecureConnect() }
+            Button("Connect anyway", role: .destructive) { viewModel.confirmInsecureConnect() }
+        } message: {
+            Text("This address does not use HTTPS. Others on the network could read your API token and files.")
+        }
+    }
+
+    // Dismissal is handled by the buttons: clearing the flag here could run before the
+    // confirm action and drop the connect.
+    private var insecureConfirmBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.loginState.confirmInsecure },
+            set: { _ in }
+        )
     }
 
     private var compactLayout: some View {

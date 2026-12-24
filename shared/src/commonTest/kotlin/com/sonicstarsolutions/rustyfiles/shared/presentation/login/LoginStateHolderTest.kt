@@ -17,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LoginStateHolderTest {
@@ -34,6 +35,7 @@ class LoginStateHolderTest {
 
         holder.onTokenChange("rf_abc")
         holder.connect()
+        holder.confirmInsecureConnect()
         advanceUntilIdle()
 
         assertFalse(holder.state.value.connecting)
@@ -56,6 +58,7 @@ class LoginStateHolderTest {
 
         holder.onTokenChange("rf_bad")
         holder.connect()
+        holder.confirmInsecureConnect()
         advanceUntilIdle()
 
         assertFalse(holder.state.value.connecting)
@@ -79,6 +82,7 @@ class LoginStateHolderTest {
         holder.onServerUrlChange("http://srv:8081")
         holder.onTokenChange("rf_secret")
         holder.connect()
+        holder.confirmInsecureConnect()
         advanceUntilIdle()
         assertNotNull(holder.state.value.error)
 
@@ -108,6 +112,7 @@ class LoginStateHolderTest {
         val holder = LoginStateHolder(repository, "http://srv", dispatchers)
 
         holder.connect()
+        holder.confirmInsecureConnect()
         advanceUntilIdle()
 
         assertFalse(called)
@@ -158,8 +163,57 @@ class LoginStateHolderTest {
 
         holder.onTokenChange("rf_new")
         holder.connect()
+        holder.confirmInsecureConnect()
         advanceUntilIdle()
         assertNull(holder.state.value.notice)
+        assertNotNull(repository.session.value)
+        holder.clear()
+    }
+
+    @Test
+    fun httpWaitsForConfirmation() = runTest {
+        val dispatchers = TestDispatchers(StandardTestDispatcher(testScheduler))
+        var calls = 0
+        val repository = StoredAuthRepository(
+            FakeTokenStore(),
+            FakeSettingsStore(),
+            TokenValidator { _, _ ->
+                calls++
+                AppResult.Success(Unit)
+            },
+            dispatchers,
+        )
+        val holder = LoginStateHolder(repository, "http://srv", dispatchers)
+        holder.onTokenChange("rf_abc")
+
+        holder.connect()
+        advanceUntilIdle()
+        assertTrue(holder.state.value.confirmInsecure)
+        assertEquals(0, calls)
+
+        holder.cancelInsecureConnect()
+        holder.confirmInsecureConnect()
+        advanceUntilIdle()
+        assertEquals(0, calls)
+        holder.clear()
+    }
+
+    @Test
+    fun httpsConnectsWithoutConfirmation() = runTest {
+        val dispatchers = TestDispatchers(StandardTestDispatcher(testScheduler))
+        val repository = StoredAuthRepository(
+            FakeTokenStore(),
+            FakeSettingsStore(),
+            TokenValidator { _, _ -> AppResult.Success(Unit) },
+            dispatchers,
+        )
+        val holder = LoginStateHolder(repository, "HTTPS://srv", dispatchers)
+        holder.onTokenChange("rf_abc")
+
+        holder.connect()
+        advanceUntilIdle()
+
+        assertFalse(holder.state.value.confirmInsecure)
         assertNotNull(repository.session.value)
         holder.clear()
     }

@@ -29,6 +29,7 @@ internal class FakeTokenStore(var token: String? = null) : TokenStore {
 internal class FakeSettingsStore(
     override var serverUrl: String? = null,
     override var themeMode: ThemeMode = ThemeMode.SYSTEM,
+    override var dataServerUrl: String? = null,
 ) : SettingsStore
 
 internal class TestDispatchers(private val dispatcher: CoroutineDispatcher) : DispatcherProvider {
