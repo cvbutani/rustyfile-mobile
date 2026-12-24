@@ -252,7 +252,7 @@ jobs:
   ios:
     name: iOS release build
     needs: gate
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - name: Checkout release tag
