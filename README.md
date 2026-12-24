@@ -8,18 +8,17 @@ SwiftUI on iOS. This repository is a separate project from the RustyFile backend
 
 | Area | Android | iOS |
 | --- | --- | --- |
-| Phase 0 scaffold | built | project authored, not compiled |
-| Phase 1 auth + secure token storage | built | Keychain (Swift) authored, not compiled |
-| Phase 2 browsing, search, editor, image preview, download | built | authored, not compiled |
-| Phase 3 SQLDelight cache + delta sync + background sync | built | BGTaskScheduler authored, not compiled |
-| Phase 4 resumable TUS uploads | built | UI authored, not compiled |
-| Phase 6 trash / versions / favorites / recent | built | UI authored, not compiled |
-| File actions (new folder, rename, delete), archives, stats, media playback | built | authored, not compiled |
+| Phase 0 scaffold | built | compiles in CI |
+| Phase 1 auth + secure token storage | built | Keychain (Swift), compiles in CI |
+| Phase 2 browsing, search, editor, image preview, download | built | compiles in CI |
+| Phase 3 SQLDelight cache + delta sync + background sync | built | BGTaskScheduler, compiles in CI |
+| Phase 4 resumable TUS uploads | built | UI compiles in CI |
+| Phase 6 trash / versions / favorites / recent | built | UI compiles in CI |
+| File actions (new folder, rename, delete), archives, stats, media playback | built | compiles in CI |
 
 Windows/Android verification: `:shared:testAndroidHostTest` passes the shared test suite and
-`:androidApp:assembleDebug` produces an APK. **iOS has never been compiled** -- it needs macOS and
-Xcode, which are not available on the development machine. Treat the Swift side as unverified until
-built there.
+`:androidApp:assembleDebug` produces an APK. iOS cannot be built on the Windows development machine;
+the release workflow builds it on a macOS runner. A successful build does not verify runtime behaviour.
 
 ## Privacy, support and store pages
 
@@ -35,8 +34,6 @@ To publish: merge the `docs/` folder to `main`, then open **Settings → Pages �
 python -m http.server 8099 --directory docs
 ```
 
-The published URLs are already filled into the local store listing kit (`listing/play-console.md` and `listing/app-store.md`).
-
 ## Repository layout
 
 ```
@@ -45,7 +42,7 @@ rustyfile-mobile/
 ├── gradle/libs.versions.toml              # pinned versions
 ├── shared/                               # KMP module: Android + 3 iOS targets
 │   └── src/
-│       ├── commonMain/kotlin/app/rustyfile/shared/
+│       ├── commonMain/kotlin/com/sonicstarsolutions/rustyfiles/shared/
 │       │   ├── AppContainer.kt            # manual DI composition root
 │       │   ├── auth/                      # Session, TokenStore, AuthRepository (+ validator)
 │       │   ├── core/                      # AppResult/AppError, DispatcherProvider
@@ -155,8 +152,7 @@ Secrets — files/keys/JSON are base64 strings, passwords are plain text:
 | `APPLE_API_KEY_P8_BASE64` | base64 | App Store Connect API key (`.p8`) |
 
 Release uploads are only wired once the stores are set up: the Play Console app must exist (with an
-initial AAB uploaded manually), App Store Connect needs an app record for the bundle ID, and iOS
-needs a 1024×1024 app icon in `AppIcon.appiconset` before TestFlight accepts a build.
+initial AAB uploaded manually), and App Store Connect needs an app record for the bundle ID.
 
 ## How it works
 
@@ -175,7 +171,7 @@ needs a 1024×1024 app icon in `AppIcon.appiconset` before TestFlight accepts a 
 
 ## Known limitations
 
-- iOS code is unverified (no macOS/Xcode on the dev machine).
+- iOS cannot be built or run on the Windows development machine; it relies on CI.
 - iOS uploads continue in-process / via `BGProcessingTask`; a true background `URLSession` chunk
   uploader is a follow-up. TUS resume makes interrupted uploads safe.
 - Android uploads run in a foreground WorkManager worker; large uploads resume in later runs.
@@ -204,3 +200,8 @@ over HTTPS.
 Kotlin `2.4.21` (SKIE 0.10.16 compatibility), AGP `9.5.3`, Gradle `9.6.1`, SKIE `0.10.16`, Ktor
 `3.6.2`, coroutines `1.11.0`, serialization `1.13.0`, SQLDelight `2.4.1`, Okio `3.18.2`, Compose BOM
 `2026.12.00`, min SDK 26 / compile SDK 37.1.
+
+## License
+
+[MIT](LICENSE). Bundled fonts (Barlow, Barlow Condensed, DM Mono) are under the SIL Open Font License,
+and the Material Symbols icons are under Apache 2.0; their licence texts ship alongside the files.
