@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -60,6 +61,8 @@ import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryIcons
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.RustyFileTheme
 import com.sonicstarsolutions.rustyfiles.shared.presentation.login.LoginUiState
+
+private const val SERVER_REPO_URL = "https://github.com/cvbutani/RustyFile"
 
 @Composable
 fun LoginRoute(
@@ -144,6 +147,7 @@ fun LoginScreen(
                             style = type.lead.copy(color = colors.inkSecondary),
                             modifier = Modifier.widthIn(max = 330.dp),
                         )
+                        ServerRepoLink()
                     }
                     Column(
                         modifier = Modifier
@@ -187,7 +191,8 @@ fun LoginScreen(
                     style = type.lead.copy(color = colors.inkSecondary),
                     modifier = Modifier.widthIn(max = 330.dp),
                 )
-                Spacer(Modifier.height(28.dp))
+                ServerRepoLink()
+                Spacer(Modifier.height(16.dp))
                 ConnectForm(
                     state = state,
                     showToken = showToken,
@@ -235,6 +240,30 @@ private fun ConnectTitle(compact: Boolean) {
             lineHeight = if (compact) 42.sp else base.lineHeight,
         ),
     )
+}
+
+@Composable
+private fun ServerRepoLink() {
+    val uriHandler = LocalUriHandler.current
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            // openUri throws when no browser is installed.
+            .clickable(role = Role.Button) { runCatching { uriHandler.openUri(SERVER_REPO_URL) } }
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = "No server yet? Get RustyFile on GitHub",
+            style = FoundryTheme.type.body.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = FoundryTheme.colors.accent,
+                textDecoration = TextDecoration.Underline,
+            ),
+        )
+    }
 }
 
 @Composable

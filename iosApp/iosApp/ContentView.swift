@@ -448,6 +448,14 @@ private struct LoginView: View {
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: isTablet ? 380 : 320, alignment: .leading)
+            Link(destination: URL(string: "https://github.com/cvbutani/RustyFile")!) {
+                Text("No server yet? Get RustyFile on GitHub")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.foundryAccent)
+                    .underline()
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
         }
     }
 
