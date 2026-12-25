@@ -87,4 +87,4 @@ The cut-out R and punch hole must stay **transparent** so the approved backgroun
 
 ## 8. Contact
 
-Brand design owner: **Sonic Star Solutions**. For usage questions, open an issue in the RustyFiles repository or contact the maintainer. Master files live in `masters/`; vector variants in `logo/`; icon sources in `app-icons/`.
+Brand design owner: **cvbutani**. For usage questions, open an issue in the RustyFiles repository or contact the maintainer. Master files live in `masters/`; vector variants in `logo/`; icon sources in `app-icons/`.
