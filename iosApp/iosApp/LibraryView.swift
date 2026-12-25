@@ -8,6 +8,7 @@ struct LibraryView: View {
 
     @State private var versionsCleared = false
     @FocusState private var versionsFieldFocused: Bool
+    @State private var revoking: ShareDto?
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
     private var state: LibraryUiState { viewModel.libraryState }
@@ -21,6 +22,7 @@ struct LibraryView: View {
                 Text("Trash").tag(LibrarySection.trash)
                 Text("Versions").tag(LibrarySection.versions)
                 Text("Activity").tag(LibrarySection.activity)
+                Text("Links").tag(LibrarySection.links)
             }
             .pickerStyle(.segmented)
             .frame(maxWidth: FoundryMetrics.ledgerMaxWidth)
@@ -44,7 +46,7 @@ struct LibraryView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if viewModel.librarySection != .activity, let error = state.error, !error.isEmpty {
+                    if viewModel.librarySection != .activity, viewModel.librarySection != .links, let error = state.error, !error.isEmpty {
                         errorBanner(error)
                     }
                     sectionContent
@@ -56,6 +58,8 @@ struct LibraryView: View {
             .refreshable {
                 if viewModel.librarySection == .activity {
                     viewModel.refreshActivity()
+                } else if viewModel.librarySection == .links {
+                    viewModel.refreshShares()
                 } else {
                     viewModel.refreshLibrary()
                 }
@@ -78,10 +82,22 @@ struct LibraryView: View {
         } message: { count in
             Text("Everything in the trash (\(viewModel.itemCount(count))) will be permanently deleted. This cannot be undone.")
         }
+        .confirmationDialog(
+            "Revoke link?",
+            isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
+            titleVisibility: .visible,
+            presenting: revoking
+        ) { share in
+            Button("Revoke", role: .destructive) { viewModel.revokeShare(id: share.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { share in
+            Text("Anyone who has the link to \(ShareWording.shared.title(share: share)) loses access.")
+        }
         .onChange(of: viewModel.librarySection) { section in
             viewModel.selectedTrashIds = nil
             if section != .versions { viewModel.refreshLibrary() }
             if section == .activity { viewModel.refreshActivity() }
+            if section == .links { viewModel.refreshShares() }
         }
         .background(Color.foundryGround.ignoresSafeArea())
         .navigationTitle("Library")
@@ -89,6 +105,7 @@ struct LibraryView: View {
         .task {
             viewModel.refreshLibrary()
             if viewModel.librarySection == .activity { viewModel.refreshActivity() }
+            if viewModel.librarySection == .links { viewModel.refreshShares() }
             await viewModel.refreshDiskSpace()
         }
         .task(id: state.versionsPath) {
@@ -154,6 +171,8 @@ struct LibraryView: View {
             versionsSection
         case .activity:
             activitySection
+        case .links:
+            linksSection
         }
     }
 
@@ -237,6 +256,88 @@ struct LibraryView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(16)
+    }
+
+    // MARK: Links
+
+    @ViewBuilder
+    private var linksSection: some View {
+        if let shares = viewModel.shareState, !shares.shares.isEmpty {
+            FoundryLedgerHeader(
+                label: "Links · \(shares.shares.count)",
+                trailing: "Newest first",
+                leadingInset: 16,
+                trailingInset: 16
+            )
+            if let error = shares.error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(Color.foundryDanger)
+                    .padding(.horizontal, 16)
+            }
+            ForEach(shares.shares, id: \.id) { share in
+                shareRow(share)
+            }
+        } else if viewModel.shareState?.loading ?? true {
+            FoundrySkeletonList(rows: 4, leadingInset: 16)
+        } else if viewModel.shareState?.unsupported == true {
+            FoundryEmptyState(
+                icon: "link",
+                tone: .rust,
+                style: .inline,
+                title: "Links unavailable",
+                message: ShareWording.shared.unsupportedMessage
+            )
+        } else if let error = viewModel.shareState?.error {
+            FoundryEmptyState(
+                icon: "exclamationmark.triangle",
+                tone: .rust,
+                style: .inline,
+                title: "Couldn't load links",
+                message: error,
+                primaryTitle: "Try again",
+                primaryAction: { viewModel.refreshShares() }
+            )
+        } else {
+            FoundryEmptyState(
+                icon: "link",
+                tone: .rust,
+                style: .inline,
+                title: "No links yet",
+                message: "Create one from a file or folder's actions."
+            )
+        }
+    }
+
+    private func shareRow(_ share: ShareDto) -> some View {
+        let title = ShareWording.shared.title(share: share)
+        let summary = ShareWording.shared.summary(share: share, nowSeconds: Int64(Date().timeIntervalSince1970))
+        // A nullable Kotlin Long, resolved as for `sizeBytes` in the trash rows.
+        let expires = share.expiresAt
+            .flatMap { Int64("\($0)") }
+            .map { " · Expires \(formatTimestamp($0))" } ?? ""
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.callout)
+                    .foregroundStyle(Color.foundryInk)
+                Text(summary + expires)
+                    .font(FoundryType.mono(11.5, relativeTo: .caption))
+                    .foregroundStyle(Color.foundryInkSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            FoundryIconButton(
+                systemImage: "trash",
+                accessibilityLabel: "Revoke the link to \(title)",
+                tint: .foundryDanger,
+                iconSize: 15,
+                pressedBackground: .foundryDangerTint,
+                action: { revoking = share }
+            )
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { FoundryRule() }
     }
 
     // MARK: Favourites

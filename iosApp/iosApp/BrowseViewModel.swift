@@ -64,6 +64,7 @@ enum LibrarySection: Int, Hashable, CaseIterable {
     case trash
     case versions
     case activity
+    case links
 }
 
 /// SwiftUI state for the text editor screen.
@@ -442,6 +443,9 @@ final class AppViewModel: ObservableObject {
     /// Who is signed in; nil until the server answers, or when it is too old to say.
     @Published private(set) var account: Account?
     @Published private(set) var activityState: ActivityUiState?
+    @Published private(set) var shareState: ShareUiState?
+    /// The file or folder whose share sheet is open.
+    @Published var shareRequest: ShareRequest?
     /// True after the persisted session has been restored and observed for the first time.
     @Published private(set) var startupReady = false
     private var didFinishStartup = false
@@ -545,6 +549,7 @@ final class AppViewModel: ObservableObject {
         Task { await self.observeDownloads() }
         Task { await self.observeAccount() }
         Task { await self.observeActivityState() }
+        Task { await self.observeShareState() }
         await observeSession()
     }
 
@@ -557,6 +562,12 @@ final class AppViewModel: ObservableObject {
     private func observeActivityState() async {
         for await state in container.activityStateHolder.state {
             self.activityState = state
+        }
+    }
+
+    private func observeShareState() async {
+        for await state in container.shareStateHolder.state {
+            self.shareState = state
         }
     }
 
@@ -609,6 +620,7 @@ final class AppViewModel: ObservableObject {
                 namePromptText = ""
                 deletePrompt = nil
                 moveRequest = nil
+                shareRequest = nil
                 diskSpace = nil
                 uploadConflicts = []
                 askedUploadConflictIds = []
@@ -867,6 +879,7 @@ final class AppViewModel: ObservableObject {
         namePromptText = ""
         deletePrompt = nil
         moveRequest = nil
+        shareRequest = nil
         diskSpace = nil
         externalOpenPrompt = nil
         selectedTab = .files

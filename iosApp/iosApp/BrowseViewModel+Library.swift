@@ -21,6 +21,28 @@ extension AppViewModel {
         container.activityStateHolder.loadOlder()
     }
 
+    func refreshShares() {
+        container.shareStateHolder.refresh()
+    }
+
+    func requestShare(path: String, name: String) {
+        container.shareStateHolder.dismissCreate()
+        shareRequest = ShareRequest(path: path, name: name)
+    }
+
+    func createShare(path: String, password: String, expiresInHours: Int32, downloadLimit: String) {
+        container.shareStateHolder.create(
+            path: path,
+            password: password,
+            expiresInHours: expiresInHours,
+            downloadLimit: downloadLimit
+        )
+    }
+
+    func revokeShare(id: Int64) {
+        container.shareStateHolder.revoke(id: id)
+    }
+
     func toggleFavorite(path: String, announce: Bool = false) {
         let wasFavourite = libraryState.favorites.contains(path)
         container.libraryStateHolder.toggleFavorite(path: path)

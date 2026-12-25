@@ -100,6 +100,11 @@ struct FilesView: View {
                 MovePickerSheet(viewModel: viewModel, request: request)
             }
         )
+        .background(
+            Color.clear.sheet(item: $viewModel.shareRequest) { request in
+                ShareLinkSheet(viewModel: viewModel, request: request)
+            }
+        )
         // One importer for both: SwiftUI honours only one `fileImporter` per view.
         .fileImporter(
             isPresented: $viewModel.showingUploadImporter,
@@ -457,7 +462,7 @@ struct FilesView: View {
     }
 
     func actionSheetHeight(for target: FileActionTarget) -> CGFloat {
-        var rows = 4 // Rename, Move, Favourite, Move to Trash
+        var rows = 5 // Rename, Move, Share, Favourite, Move to Trash
         if target.isDir {
             rows += 2 // Open folder, Download ZIP
         } else {
