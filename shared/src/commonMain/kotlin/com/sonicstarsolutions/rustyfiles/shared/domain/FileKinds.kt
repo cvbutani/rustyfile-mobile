@@ -17,6 +17,10 @@ object FileKinds {
 
     fun isAudio(entry: FileEntryDto): Boolean = entry.mimeType?.startsWith("audio/") == true
 
+    /** Files the server makes thumbnails for: raster images and videos. */
+    fun hasThumbnail(entry: FileEntryDto): Boolean =
+        !entry.isDir && (isVideo(entry) || (isImage(entry) && entry.mimeType != "image/svg+xml"))
+
     /** ZIP / TAR.GZ archives the server can extract. */
     fun isExtractableArchive(entry: FileEntryDto): Boolean {
         val name = entry.name.lowercase()

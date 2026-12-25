@@ -43,7 +43,7 @@ class ThumbnailLoader internal constructor(
      * entry has no thumbnail or it cannot be fetched now.
      */
     suspend fun load(entry: FileEntryDto, size: Int = 256): ByteArray? {
-        if (entry.isDir || !FileKinds.isImage(entry) || entry.mimeType == "image/svg+xml") return null
+        if (!FileKinds.hasThumbnail(entry)) return null
         val edge = SIZES.firstOrNull { it >= size } ?: SIZES.last()
         val key = Key(entry.path, edge, entry.modified, entry.size)
 
@@ -123,7 +123,7 @@ class ThumbnailLoader internal constructor(
         /** The edge sizes the server generates. */
         val SIZES = listOf(64, 128, 256, 300, 512)
 
-        /** 500 is what the server answers for an image it cannot decode. */
+        /** 500 is what the server answers for a file it cannot make a thumbnail of. */
         val PERMANENT_STATUSES = setOf(400, 404, 415, 500)
         const val MAX_UNRENDERABLE = 500
     }
