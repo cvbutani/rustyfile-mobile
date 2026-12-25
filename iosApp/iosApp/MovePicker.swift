@@ -2,13 +2,16 @@ import Foundation
 import Shared
 import SwiftUI
 
-/// The item waiting for a destination folder.
+/// The items waiting for a destination folder.
 struct MoveRequest: Identifiable {
     let id = UUID()
-    let entry: FileEntryDto
+    let entries: [FileEntryDto]
+    var isCopy = false
+    /// Bulk requests run through `BulkOperations` after the picker closes.
+    var isBulk = false
 }
 
-/// Folder picker for "Move to…", including the name-conflict choice.
+/// Folder picker for "Move to…" and "Copy to…", including the single-move name-conflict choice.
 struct MovePickerSheet: View {
     @ObservedObject var viewModel: AppViewModel
     let request: MoveRequest
@@ -24,7 +27,6 @@ struct MovePickerSheet: View {
     @State private var conflictFolder = ""
     @State private var reloadToken = 0
 
-    private var entry: FileEntryDto { request.entry }
     private var mover: FileMover { viewModel.container.fileMover }
 
     var body: some View {
@@ -54,7 +56,7 @@ struct MovePickerSheet: View {
                 }
             }
             .background(Color.foundrySurface.ignoresSafeArea())
-            .navigationTitle("Move “\(entry.name)”")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -62,8 +64,8 @@ struct MovePickerSheet: View {
                         .disabled(moving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Move here") { move(.fail, into: folder) }
-                        .disabled(moving || loading || !mover.canMoveInto(entry: entry, folder: folder))
+                    Button(request.isCopy ? "Copy here" : "Move here") { confirm() }
+                        .disabled(moving || loading || !canConfirm)
                 }
             }
         }
@@ -106,7 +108,7 @@ struct MovePickerSheet: View {
         } else {
             ForEach(folders, id: \.path) { item in
                 // A folder cannot go into itself or its own subtree.
-                let blocked = entry.isDir && item.path == entry.path
+                let blocked = request.entries.contains { $0.isDir && $0.path == item.path }
                 FoundryActionRow(systemImage: "folder", title: item.name, showsChevron: !blocked) {
                     folder = item.path
                 }
@@ -119,6 +121,33 @@ struct MovePickerSheet: View {
 
     private var conflictBinding: Binding<Bool> {
         Binding(get: { conflict != nil }, set: { if !$0 { conflict = nil } })
+    }
+
+    private var title: String {
+        let verb = request.isCopy ? "Copy" : "Move"
+        if request.isBulk { return "\(verb) \(viewModel.itemCount(request.entries.count))" }
+        return "\(verb) “\(request.entries.first?.name ?? "")”"
+    }
+
+    private var canConfirm: Bool {
+        if request.isCopy {
+            // Copying beside the source is allowed, copying a folder into itself is not.
+            return !request.entries.contains {
+                $0.isDir && (folder == $0.path || folder.hasPrefix($0.path + "/"))
+            }
+        }
+        return request.entries.allSatisfy { mover.canMoveInto(entry: $0, folder: folder) }
+    }
+
+    private func confirm() {
+        guard request.isBulk else {
+            move(.fail, into: folder)
+            return
+        }
+        let paths = request.entries.map { $0.path }
+        let destination = folder
+        viewModel.moveRequest = nil
+        viewModel.transferItems(paths, to: destination, isCopy: request.isCopy, conflict: .fail)
     }
 
     private func parent(of path: String) -> String {
@@ -150,7 +179,7 @@ struct MovePickerSheet: View {
     }
 
     private func move(_ resolution: MoveConflict, into destination: String) {
-        guard !moving else { return }
+        guard !moving, let entry = request.entries.first else { return }
         conflict = nil
         moveError = nil
         moving = true

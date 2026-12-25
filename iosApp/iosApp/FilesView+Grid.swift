@@ -28,6 +28,24 @@ extension FilesView {
             }
             .accessibilityLabel("Sort, \(sortSummary)")
 
+            if !state.items.isEmpty {
+                Button {
+                    if viewModel.selectedPaths == nil {
+                        viewModel.startSelecting()
+                    } else {
+                        viewModel.stopSelecting()
+                    }
+                } label: {
+                    Image(systemName: viewModel.selectedPaths == nil ? "checkmark.circle" : "checkmark.circle.fill")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Color.foundryAccent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(FoundryPressStyle(pressedBackground: .foundryAccentTint, cornerRadius: 22))
+                .accessibilityLabel(viewModel.selectedPaths == nil ? "Select items" : "Stop selecting")
+            }
+
             Button {
                 viewModel.toggleGridView()
             } label: {
@@ -103,9 +121,10 @@ extension FilesView {
     private func gridCell(_ entry: FileEntryDto) -> some View {
         let target = FileActionTarget(entry: entry)
         let isFavourite = favorites.contains(entry.path)
+        let selected = viewModel.selectedPaths?.contains(entry.path)
         return ZStack(alignment: .topTrailing) {
             Button {
-                viewModel.onEntryTap(entry)
+                tapEntry(entry)
             } label: {
                 VStack(spacing: 6) {
                     FoundryThumbnailTile(
@@ -135,17 +154,23 @@ extension FilesView {
             .accessibilityLabel(
                 "\(entry.name), \(target.typeLabel), \(rowMeta(for: entry))\(isFavourite ? ", favourite" : "")"
             )
+            .accessibilityAddTraits(selected == true ? [.isSelected] : [])
 
-            Button {
-                presentMenu(for: target)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.foundryInkTertiary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            if let selected {
+                SelectionMark(selected: selected)
+                    .allowsHitTesting(false)
+            } else {
+                Button {
+                    presentMenu(for: target)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.foundryInkTertiary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Actions for \(entry.name)")
             }
-            .accessibilityLabel("Actions for \(entry.name)")
         }
         .overlay(alignment: .topLeading) {
             if isFavourite {

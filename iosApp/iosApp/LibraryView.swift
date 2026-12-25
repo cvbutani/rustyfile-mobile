@@ -57,6 +57,25 @@ struct LibraryView: View {
                 await viewModel.refreshDiskSpace()
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if viewModel.librarySection == .trash && viewModel.selectedTrashIds != nil {
+                trashSelectionBar
+            }
+        }
+        .confirmationDialog(
+            "Delete forever?",
+            isPresented: emptyTrashBinding,
+            titleVisibility: .visible,
+            presenting: viewModel.emptyTrashPrompt
+        ) { _ in
+            Button("Empty trash", role: .destructive) { viewModel.emptyTrash() }
+            Button("Cancel", role: .cancel) {}
+        } message: { count in
+            Text("Everything in the trash (\(viewModel.itemCount(count))) will be permanently deleted. This cannot be undone.")
+        }
+        .onChange(of: viewModel.librarySection) { _ in
+            viewModel.selectedTrashIds = nil
+        }
         .background(Color.foundryGround.ignoresSafeArea())
         .navigationTitle("Library")
         .foundryScreenTitle()
@@ -251,6 +270,16 @@ struct LibraryView: View {
                 leadingInset: 16,
                 trailingInset: 16
             )
+            HStack {
+                FoundryButton(title: viewModel.selectedTrashIds == nil ? "Select" : "Done", variant: .text) {
+                    viewModel.selectedTrashIds = viewModel.selectedTrashIds == nil ? [] : nil
+                }
+                Spacer()
+                FoundryButton(title: "Empty trash", variant: .dangerText) {
+                    viewModel.emptyTrashPrompt = state.trash.count
+                }
+                .disabled(viewModel.bulkBusy != nil)
+            }
             ForEach(state.trash, id: \.id) { entry in
                 trashRow(entry)
             }
@@ -266,12 +295,25 @@ struct LibraryView: View {
             .map { formatBytes($0) } ?? formatBytes(0)
         let kind = FoundryFileKind.classify(name: name, isDir: entry.isDir, mimeType: nil)
         let meta = "\(entry.isDir ? "Folder" : sizeText) · Deleted \(formatTimestamp(entry.trashedAt))"
+        let selected = viewModel.selectedTrashIds?.contains(entry.id)
         return FoundrySimpleRow(
             kind: kind,
             name: name,
             metaLines: [entry.originalPath, meta],
-            tappable: false
+            tappable: selected != nil,
+            onTap: { viewModel.toggleTrashSelection(entry.id) }
         ) {
+            if let selected {
+                Button {
+                    viewModel.toggleTrashSelection(entry.id)
+                } label: {
+                    SelectionMark(selected: selected)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Select \(name)")
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            } else {
             HStack(spacing: 0) {
                 FoundryIconButton(
                     systemImage: "arrow.counterclockwise",
@@ -289,7 +331,54 @@ struct LibraryView: View {
                     action: { viewModel.requestPurgeTrash(id: entry.id, originalPath: entry.originalPath) }
                 )
             }
+            }
         }
+    }
+
+    private var trashSelectionBar: some View {
+        let count = viewModel.selectedTrashEntries.count
+        return HStack {
+            Text("\(count) selected")
+                .font(FoundryType.mono(12, weight: .medium, relativeTo: .caption))
+                .foregroundStyle(Color.foundryInkSecondary)
+            Spacer()
+            FoundryButton(title: "Select all", variant: .text) {
+                viewModel.selectedTrashIds = Set(state.trash.map { $0.id })
+            }
+            FoundryButton(title: "Restore", variant: .primary) {
+                viewModel.restorePrompt = viewModel.selectedTrashEntries
+            }
+            .disabled(count == 0 || viewModel.bulkBusy != nil)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.foundrySurface)
+        .confirmationDialog(
+            "Restore items?",
+            isPresented: restoreBinding,
+            titleVisibility: .visible,
+            presenting: viewModel.restorePrompt
+        ) { entries in
+            Button("Restore") { viewModel.restoreItems(entries, rename: false) }
+            Button("Restore, renaming taken names") { viewModel.restoreItems(entries, rename: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { entries in
+            Text("\(viewModel.itemCount(entries.count)) will return to where they were.")
+        }
+    }
+
+    private var restoreBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.restorePrompt != nil },
+            set: { if !$0 { viewModel.restorePrompt = nil } }
+        )
+    }
+
+    private var emptyTrashBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.emptyTrashPrompt != nil },
+            set: { if !$0 { viewModel.emptyTrashPrompt = nil } }
+        )
     }
 
     // MARK: Versions

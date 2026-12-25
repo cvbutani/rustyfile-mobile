@@ -546,6 +546,8 @@ struct FoundryLedgerRow: View {
     var minHeight: CGFloat = FoundryMetrics.rowMinHeightPhone
     var leadingInset: CGFloat = FoundryMetrics.gutter
     var trailingInset: CGFloat = 2
+    /// Non-nil while selecting: shows a checkmark and hides the menu.
+    var selected: Bool? = nil
     let onTap: () -> Void
     let onMenu: () -> Void
 
@@ -564,6 +566,9 @@ struct FoundryLedgerRow: View {
         HStack(spacing: 0) {
             Button(action: onTap) {
                 HStack(spacing: 11) {
+                    if let selected {
+                        SelectionMark(selected: selected)
+                    }
                     FoundryThumbnailTile(kind: kind, size: FoundryMetrics.tileSize, request: thumbnail)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
@@ -593,7 +598,7 @@ struct FoundryLedgerRow: View {
                     .padding(.vertical, snippet == nil ? 0 : 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if showsChevron {
+                    if showsChevron && selected == nil {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Color.foundryInkTertiary)
@@ -608,17 +613,20 @@ struct FoundryLedgerRow: View {
             .buttonStyle(FoundryPressStyle(pressedBackground: .foundrySurface, cornerRadius: 0))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(accessibilityText)
+            .accessibilityAddTraits(selected == true ? [.isSelected] : [])
 
-            Button(action: onMenu) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.foundryInkTertiary)
-                    .frame(width: FoundryMetrics.tap, height: FoundryMetrics.tap)
-                    .contentShape(Rectangle())
+            if selected == nil {
+                Button(action: onMenu) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.foundryInkTertiary)
+                        .frame(width: FoundryMetrics.tap, height: FoundryMetrics.tap)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(FoundryPressStyle(pressedBackground: .foundrySurfaceRaised, cornerRadius: 22))
+                .accessibilityLabel("Actions for \(name)")
+                .padding(.trailing, trailingInset)
             }
-            .buttonStyle(FoundryPressStyle(pressedBackground: .foundrySurfaceRaised, cornerRadius: 22))
-            .accessibilityLabel("Actions for \(name)")
-            .padding(.trailing, trailingInset)
         }
         .frame(minHeight: minHeight)
         .background(Color.foundryGround)
