@@ -368,7 +368,7 @@ struct SettingsView: View {
             HStack(alignment: .center, spacing: 12) {
                 FoundryEmblem(size: 38)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("RustyFiles")
+                    Text("RustyDrive")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(Color.foundryInk)
                     Text(version)
@@ -380,7 +380,7 @@ struct SettingsView: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("RustyFiles, \(version)")
+        .accessibilityLabel("RustyDrive, \(version)")
     }
 
     private var appVersionText: String {

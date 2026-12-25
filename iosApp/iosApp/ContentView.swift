@@ -29,7 +29,7 @@ struct ContentView: View {
                     .opacity(splashOpacity)
                     .zIndex(1)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("RustyFiles is starting")
+                    .accessibilityLabel("RustyDrive is starting")
             }
         }
         .task { await holdSplash() }
@@ -478,7 +478,7 @@ private struct LoginView: View {
             FoundryWordmark(size: 27)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("RustyFiles")
+        .accessibilityLabel("RustyDrive")
     }
 
     private func titleBlock(isTablet: Bool) -> some View {
@@ -490,14 +490,14 @@ private struct LoginView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, isTablet ? 16 : 12)
                 .accessibilityAddTraits(.isHeader)
-            Text("Point RustyFiles at the server you run. Your token is checked once, then stored on this device.")
+            Text("Point RustyDrive at the server you run. Your token is checked once, then stored on this device.")
                 .font(isTablet ? .callout : .subheadline)
                 .foregroundStyle(Color.foundryInkSecondary)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: isTablet ? 380 : 320, alignment: .leading)
-            Link(destination: URL(string: "https://github.com/cvbutani/RustyFile")!) {
-                Text("No server yet? Get RustyFile on GitHub")
+            Link(destination: URL(string: "https://github.com/cvbutani/RustyDrive")!) {
+                Text("No server yet? Get RustyDrive on GitHub")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.foundryAccent)
                     .underline()
@@ -538,7 +538,7 @@ private struct LoginView: View {
             FoundryBanner(
                 tone: .error,
                 title: "Couldn't reach that server.",
-                message: "\(error)\nCheck the address and that RustyFiles is running, then try again."
+                message: "\(error)\nCheck the address and that RustyDrive is running, then try again."
             )
             .padding(.bottom, 14)
         }
@@ -659,7 +659,7 @@ private struct LoginView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Color.foundryInkTertiary)
                     .accessibilityHidden(true)
-                Text("Create a token in the RustyFile web UI:")
+                Text("Create a token in the RustyDrive web UI:")
                     .font(.footnote)
                     .foregroundStyle(Color.foundryInkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -713,7 +713,7 @@ private struct TokenHelpSheet: View {
     let onDismiss: () -> Void
 
     private let steps: [(title: String, detail: String)] = [
-        ("Open the RustyFile web UI", "Sign in to the same server address you entered here."),
+        ("Open the RustyDrive web UI", "Sign in to the same server address you entered here."),
         ("Go to Settings → API Tokens", "Create a new token and copy the value that starts with rf_."),
         ("Paste it here and connect",
          "The app checks the token once, then stores it securely on this device."),

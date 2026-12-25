@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct RustyFileApp: App {
+struct RustyDriveApp: App {
     @StateObject private var viewModel: AppViewModel
     @Environment(\.scenePhase) private var scenePhase
 
