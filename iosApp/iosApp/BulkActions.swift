@@ -239,7 +239,7 @@ private extension BulkOperations {
         isCopy: Bool
     ) async throws -> PathBulkResult {
         if isCopy {
-            return try await copyItems(paths: paths, destination: destination, conflict: conflict)
+            return try await doCopyItems(paths: paths, destination: destination, conflict: conflict)
         }
         return try await moveItems(paths: paths, destination: destination, conflict: conflict)
     }
