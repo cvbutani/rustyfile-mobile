@@ -1,8 +1,8 @@
-# RustyFiles
+# RustyDrive
 
-Kotlin Multiplatform mobile client for the RustyFile backend: **shared Kotlin logic** (networking,
+Kotlin Multiplatform mobile client for the RustyDrive backend: **shared Kotlin logic** (networking,
 auth, sync, transfers, storage, state holders) with **native UI** -- Jetpack Compose on Android and
-SwiftUI on iOS. This repository is a separate project from the RustyFile backend repo.
+SwiftUI on iOS. This repository is a separate project from the RustyDrive backend repo.
 
 ## Status
 
@@ -22,11 +22,11 @@ the release workflow builds it on a macOS runner. A successful build does not ve
 
 ## Privacy, support and store pages
 
-The public RustyFiles pages are static HTML in `docs/` and are published with GitHub Pages (project site):
+The public RustyDrive pages are static HTML in `docs/` and are published with GitHub Pages (project site):
 
-- Home: https://cvbutani.github.io/rustyfile-mobile/
-- Privacy Policy: https://cvbutani.github.io/rustyfile-mobile/privacy/
-- Support: https://cvbutani.github.io/rustyfile-mobile/support/
+- Home: https://cvbutani.github.io/rustydrive-mobile/
+- Privacy Policy: https://cvbutani.github.io/rustydrive-mobile/privacy/
+- Support: https://cvbutani.github.io/rustydrive-mobile/support/
 
 To publish: merge the `docs/` folder to `main`, then open **Settings → Pages → Build and deployment → Deploy from a branch**, choose `main` and `/docs`, and save. `docs/.nojekyll` disables Jekyll processing. The pages are self-contained (local fonts, local SVG logo and favicon, strict Content-Security-Policy, no third-party requests or analytics). Preview locally with:
 
@@ -37,7 +37,7 @@ python -m http.server 8099 --directory docs
 ## Repository layout
 
 ```
-rustyfile-mobile/
+rustydrive-mobile/
 ├── settings.gradle.kts, build.gradle.kts, gradle.properties
 ├── gradle/libs.versions.toml              # pinned versions
 ├── shared/                               # KMP module: Android + 3 iOS targets
@@ -60,7 +60,7 @@ rustyfile-mobile/
 │       └── iosMain/                       # NSUserDefaults settings, native SQLite driver
 ├── androidApp/                           # Compose UI: login, browse, viewer, library, uploads
 ├── iosApp/                               # SwiftUI app (hand-written Xcode project)
-└── openapi/openapi.json                  # RustyFile API contract snapshot
+└── openapi/openapi.json                  # RustyDrive API contract snapshot
 ```
 
 ## Prerequisites
@@ -156,7 +156,7 @@ initial AAB uploaded manually), and App Store Connect needs an app record for th
 
 ## How it works
 
-- **Auth:** paste an `rf_` personal API token (created in the RustyFile web UI, Settings) and a
+- **Auth:** paste an `rf_` personal API token (created in the RustyDrive web UI, Settings) and a
   server URL. The token is validated with `GET /api/fs` before being persisted. Android keeps it
   AES-GCM encrypted under an Android Keystore key; iOS keeps it in the Keychain.
 - **Sync:** the SQLDelight cache is kept current by replaying `/api/changes` from a persisted cursor;
@@ -176,7 +176,7 @@ initial AAB uploaded manually), and App Store Connect needs an app record for th
   uploader is a follow-up. TUS resume makes interrupted uploads safe.
 - Android uploads run in a foreground WorkManager worker; large uploads resume in later runs.
 - No biometric app lock or localization yet.
-- The web-facing RustyFile server must be reachable over TLS in production; cleartext HTTP is only
+- The web-facing RustyDrive server must be reachable over TLS in production; cleartext HTTP is only
   for local development (see the network security config).
 
 ### Emulator networking
@@ -192,7 +192,7 @@ adb reverse tcp:8080 tcp:8080
 
 `adb reverse` must be re-run after the adb server restarts or the device reconnects. For a physical
 device, use the host's LAN IP and add that exact IP to
-`androidApp/src/main/res/xml/network_security_config.xml` for cleartext HTTP, or serve RustyFile
+`androidApp/src/main/res/xml/network_security_config.xml` for cleartext HTTP, or serve RustyDrive
 over HTTPS.
 
 ## Pinned versions
