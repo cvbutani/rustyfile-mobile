@@ -1,4 +1,4 @@
-rootProject.name = "rustyfile-mobile"
+rootProject.name = "rustydrive-mobile"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {

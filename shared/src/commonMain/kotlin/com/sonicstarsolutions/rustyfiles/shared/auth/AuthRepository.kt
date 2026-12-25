@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 
 /** Shown on the Connect screen after the server rejects the stored API token. */
 const val SESSION_REVOKED_MESSAGE: String =
-    "Your API token was revoked or expired. Create a new token in the RustyFile web UI and reconnect."
+    "Your API token was revoked or expired. Create a new token in the RustyDrive web UI and reconnect."
 
 /**
  * Checks a token against a server and says whose it is: `null` when the server is too old to

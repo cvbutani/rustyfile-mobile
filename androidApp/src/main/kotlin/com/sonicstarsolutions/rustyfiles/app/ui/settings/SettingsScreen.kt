@@ -325,7 +325,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "RustyFiles",
+                            text = "RustyDrive",
                             style = type.rowName.copy(color = colors.ink),
                         )
                         Spacer(Modifier.height(3.dp))
@@ -335,7 +335,7 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "A native client for your self-hosted RustyFile server.",
+                            text = "A native client for your self-hosted RustyDrive server.",
                             style = type.body.copy(fontSize = 14.sp, lineHeight = 20.sp, color = colors.inkSecondary),
                         )
                     }
