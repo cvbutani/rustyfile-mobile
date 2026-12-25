@@ -167,7 +167,6 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Box(Modifier.fillMaxSize()) {
                     val session by container.authRepository.session.collectAsStateWithLifecycle()
-                    val scope = rememberCoroutineScope()
                     val snackbarHostState = remember { SnackbarHostState() }
                     var wasSignedOut by remember { mutableStateOf(session == null) }
                     var detailOpen by remember { mutableStateOf(false) }
@@ -262,11 +261,7 @@ class MainActivity : ComponentActivity() {
                                         container.loginStateHolder.reset()
                                         SyncWorker.cancel(activityContext)
                                         WorkManager.getInstance(activityContext).cancelAllWork()
-                                        scope.launch {
-                                            // First, so an upload check in flight cannot queue after the wipe.
-                                            app.uploadIntake.clear()
-                                            container.disconnectAndWipe()
-                                        }
+                                        app.disconnectAndWipe()
                                     },
                                 )
                             }

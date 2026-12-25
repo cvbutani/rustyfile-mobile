@@ -89,5 +89,7 @@ private fun BrowseViewModel.enqueueDownload(
 /** Copies the picked documents, then queues them or asks about taken names. */
 fun BrowseViewModel.upload(context: Context, destination: String, uris: List<Uri>) {
     val appContext = context.applicationContext
-    uploadIntake.add(destination, uris) { copyToUploadCache(appContext, it) }
+    uploadIntake.add(destination, uris) { uri, directory ->
+        copyToUploadCache(appContext, uri, directory)
+    }
 }

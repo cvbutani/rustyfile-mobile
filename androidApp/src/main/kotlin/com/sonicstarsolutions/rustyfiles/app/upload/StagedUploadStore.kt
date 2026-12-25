@@ -5,39 +5,44 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Staged files waiting to be queued, persisted so that an unanswered name conflict
- * survives process death. Writes are committed before returning; call off the main thread.
+ * [LedgerStore] in preferences, so that an unanswered name conflict survives process death.
+ * Saves are committed before returning; call off the main thread.
  */
-class StagedUploadStore(context: Context) {
+class StagedUploadStore(context: Context) : LedgerStore {
     private val preferences = context.getSharedPreferences("staged_uploads", Context.MODE_PRIVATE)
 
-    @Synchronized
-    fun all(): List<StagedUpload> {
-        val array = JSONArray(preferences.getString(KEY, "[]"))
-        return List(array.length()) { index ->
-            val item = array.getJSONObject(index)
-            StagedUpload(item.getString("localPath"), item.getString("destination"))
-        }
+    override fun load(): Ledger {
+        val root = JSONObject(preferences.getString(KEY, null) ?: return Ledger())
+        val staged = root.getJSONArray("staged")
+        val copying = root.getJSONArray("copying")
+        return Ledger(
+            staged = List(staged.length()) { index ->
+                val item = staged.getJSONObject(index)
+                StagedUpload(
+                    localPath = item.getString("localPath"),
+                    destination = item.getString("destination"),
+                    serverUrl = item.getString("serverUrl"),
+                )
+            },
+            copying = List(copying.length()) { copying.getString(it) }.toSet(),
+        )
     }
 
-    @Synchronized
-    fun add(item: StagedUpload) = save(all() + item)
-
-    @Synchronized
-    fun remove(item: StagedUpload) = save(all() - item)
-
-    @Synchronized
-    fun clear() = save(emptyList())
-
-    private fun save(items: List<StagedUpload>) {
-        val array = JSONArray()
-        items.forEach {
-            array.put(JSONObject().put("localPath", it.localPath).put("destination", it.destination))
+    override fun save(ledger: Ledger) {
+        val staged = JSONArray()
+        ledger.staged.forEach {
+            staged.put(
+                JSONObject()
+                    .put("localPath", it.localPath)
+                    .put("destination", it.destination)
+                    .put("serverUrl", it.serverUrl),
+            )
         }
-        preferences.edit().putString(KEY, array.toString()).commit()
+        val root = JSONObject().put("staged", staged).put("copying", JSONArray(ledger.copying))
+        preferences.edit().putString(KEY, root.toString()).commit()
     }
 
     private companion object {
-        const val KEY = "items"
+        const val KEY = "ledger"
     }
 }

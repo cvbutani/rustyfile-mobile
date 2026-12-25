@@ -21,12 +21,4 @@ class UploadPlanTest {
         assertEquals(listOf(staged("/1/a.txt")), free)
         assertEquals(listOf(staged("/2/a.txt")), taken)
     }
-
-    @Test
-    fun numbersGoBeforeTheExtension() {
-        assertEquals("report (2).pdf", numberedName("report.pdf", 2))
-        assertEquals("a.tar (3).gz", numberedName("a.tar.gz", 3))
-        assertEquals("notes (2)", numberedName("notes", 2))
-        assertEquals(".env (2)", numberedName(".env", 2))
-    }
 }

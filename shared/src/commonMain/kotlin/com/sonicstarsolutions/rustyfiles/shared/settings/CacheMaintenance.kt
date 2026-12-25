@@ -23,7 +23,14 @@ data class CachePaths(
     val tempRoots: List<String> = emptyList(),
     /** Directory holding per-pick upload sandbox folders (only orphaned folders are cleared). */
     val uploadStagingRoot: String? = null,
-)
+) {
+    /**
+     * Sandbox folders under [uploadStagingRoot] holding files that are being copied or are
+     * not queued yet. Asked during every measure and clear. A property rather than a
+     * constructor parameter so that Swift callers need not pass it.
+     */
+    var stagedDirectories: () -> Set<String> = { emptySet() }
+}
 
 /** Removable cache contents shown on Settings. */
 data class CacheUsage(
@@ -58,7 +65,7 @@ class CacheMaintenance(
     private val syncStateStore: SyncStateStore,
     private val uploadManager: UploadManager,
     private val downloadManager: DownloadManager,
-    paths: CachePaths = CachePaths(),
+    private val paths: CachePaths = CachePaths(),
     private val fileSystem: FileSystem = FileSystem.SYSTEM,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -86,14 +93,13 @@ class CacheMaintenance(
                 uploadManager.clearCompleted()
                 downloadManager.clearCompleted()
 
-                val liveUploads = liveUploadPaths()
                 val protectedDownloads = downloadTargetPaths()
                 var allDeleted = true
                 for (root in cacheRoots) {
                     if (!clearTree(root, protectedDownloads, keepRoot = true)) allDeleted = false
                 }
                 uploadStagingRoot?.let { root ->
-                    if (!clearTree(root, liveUploads, keepRoot = true)) allDeleted = false
+                    if (!clearStaging(root)) allDeleted = false
                 }
 
                 val usage = measureUsage()
@@ -135,7 +141,7 @@ class CacheMaintenance(
 
     private suspend fun measureUsage(): CacheUsage {
         val protectedDownloads = downloadTargetPaths()
-        val liveUploads = liveUploadPaths()
+        val liveUploads = stagedPaths() + liveUploadPaths()
         var bytes = 0L
         for (root in cacheRoots) bytes += sumClearableBytes(root, protectedDownloads)
         uploadStagingRoot?.let { root ->
@@ -167,6 +173,28 @@ class CacheMaintenance(
         .map { it.localPath.toPath().normalized() }
         .toSet()
 
+    private fun stagedPaths(): Set<Path> =
+        paths.stagedDirectories().map { it.toPath().normalized() }.toSet()
+
+    /**
+     * Clears orphaned upload sandboxes. Protection is asked per folder, staged first: a file
+     * can be staged or queued while this runs, and is listed as live before it stops being staged.
+     */
+    private fun clearStaging(root: Path): Boolean {
+        val children = try {
+            fileSystem.listOrNull(root) ?: return true
+        } catch (e: Exception) {
+            return false
+        }
+        var allDeleted = true
+        for (child in children) {
+            val normalized = child.normalized()
+            if (normalized in stagedPaths()) continue
+            if (!clearTree(normalized, liveUploadPaths(), keepRoot = false)) allDeleted = false
+        }
+        return allDeleted
+    }
+
     /**
      * Targets of non-completed downloads, including ephemeral hand-offs still queued or
      * downloading. Completed rows are cleared by Clear cache, so their temporary files are
@@ -186,10 +214,11 @@ class CacheMaintenance(
         var total = 0L
         for (child in children) {
             val normalized = child.normalized()
+            if (normalized in protectedPaths) continue
             val childMeta = runCatching { fileSystem.metadataOrNull(normalized) }.getOrNull() ?: continue
             if (childMeta.isDirectory) {
                 total += sumClearableBytes(normalized, protectedPaths)
-            } else if (childMeta.isRegularFile && normalized !in protectedPaths) {
+            } else if (childMeta.isRegularFile) {
                 total += childMeta.size ?: 0L
             }
         }

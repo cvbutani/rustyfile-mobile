@@ -12,7 +12,7 @@ import java.io.File
  * gets a stable local path that survives the picker's temporary grant.
  * Returns the absolute path, or null when the document cannot be read.
  */
-suspend fun copyToUploadCache(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+suspend fun copyToUploadCache(context: Context, uri: Uri, directory: File): String? = withContext(Dispatchers.IO) {
     runCatching {
         val displayName = context.contentResolver
             .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -23,7 +23,7 @@ suspend fun copyToUploadCache(context: Context, uri: Uri): String? = withContext
             ?: "upload.bin"
 
         val safeName = File(displayName).name
-        val directory = File(context.cacheDir, "uploads/${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        directory.mkdirs()
         val target = File(directory, safeName)
 
         context.contentResolver.openInputStream(uri)?.use { input ->

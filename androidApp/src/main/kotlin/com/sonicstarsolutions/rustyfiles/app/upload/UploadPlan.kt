@@ -1,7 +1,12 @@
 package com.sonicstarsolutions.rustyfiles.app.upload
 
 /** A file copied into the app cache that is not in the upload queue yet. */
-data class StagedUpload(val localPath: String, val destination: String) {
+data class StagedUpload(
+    val localPath: String,
+    val destination: String,
+    /** The server it was picked for; it is never uploaded to another. */
+    val serverUrl: String = "",
+) {
     val filename: String get() = localPath.substringAfterLast('/').substringAfterLast('\\')
 }
 
@@ -15,10 +20,4 @@ fun splitByName(
 ): Pair<List<StagedUpload>, List<StagedUpload>> {
     val seen = taken.toMutableSet()
     return items.partition { seen.add(it.filename) }
-}
-
-/** `report.pdf` → `report (2).pdf`; a leading dot is not an extension. */
-fun numberedName(filename: String, number: Int): String {
-    val dot = filename.lastIndexOf('.').takeIf { it > 0 } ?: filename.length
-    return "${filename.substring(0, dot)} ($number)${filename.substring(dot)}"
 }

@@ -8,6 +8,7 @@ import com.sonicstarsolutions.rustyfiles.shared.settings.CachePaths
 import com.sonicstarsolutions.rustyfiles.shared.settings.SharedPreferencesSettingsStore
 import java.io.File
 import com.sonicstarsolutions.rustyfiles.app.upload.StagedUploadStore
+import com.sonicstarsolutions.rustyfiles.app.upload.StagingLedger
 import com.sonicstarsolutions.rustyfiles.app.upload.UploadIntake
 import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
 import com.sonicstarsolutions.rustyfiles.app.work.UploadNotifications
@@ -23,6 +24,9 @@ import kotlinx.coroutines.launch
 class RustyFileApplication : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val stagingRoot by lazy { File(cacheDir, "uploads") }
+    private val stagingLedger by lazy { StagingLedger(StagedUploadStore(applicationContext)) }
+
     /** Process-wide shared container. Nothing is created eagerly beyond the state holders. */
     val container: AppContainer by lazy {
         AppContainer(
@@ -32,18 +36,29 @@ class RustyFileApplication : Application() {
             defaultServerUrl = DEFAULT_BASE_URL,
             cachePaths = CachePaths(
                 tempRoots = listOf(File(applicationContext.cacheDir, "open").absolutePath),
-                uploadStagingRoot = File(applicationContext.cacheDir, "uploads").absolutePath,
-            ),
+                uploadStagingRoot = stagingRoot.absolutePath,
+            ).also { it.stagedDirectories = stagingLedger::protectedDirectories },
         )
     }
 
     val uploadIntake: UploadIntake by lazy {
         UploadIntake(
             uploadManager = container.uploadManager,
-            store = StagedUploadStore(applicationContext),
+            ledger = stagingLedger,
+            stagingRoot = stagingRoot,
             scope = appScope,
+            serverUrl = { container.authRepository.session.value?.serverUrl },
             onQueued = { UploadWorker.enqueue(applicationContext) },
         )
+    }
+
+    /** In the application scope, so rotation cannot cancel the wipe halfway. */
+    fun disconnectAndWipe() {
+        appScope.launch {
+            // First, so an upload still being staged cannot be queued after the wipe.
+            uploadIntake.clear()
+            container.disconnectAndWipe()
+        }
     }
 
     /** True once the persisted session has been restored at cold start. */
