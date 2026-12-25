@@ -229,6 +229,21 @@ private struct MainShellView: View {
                     Text(viewModel.namePromptMessage)
                 }
         }
+        // On the outer container so it does not compete with the sheets on `shell`.
+        .sheet(isPresented: uploadConflictBinding) {
+            UploadConflictSheet(viewModel: viewModel)
+        }
+    }
+
+    private var uploadConflictBinding: Binding<Bool> {
+        Binding(
+            get: { !viewModel.uploadConflicts.isEmpty },
+            set: { isPresented in
+                if !isPresented {
+                    viewModel.cancelUploadConflicts()
+                }
+            }
+        )
     }
 
     private var tabs: some View {
