@@ -9,6 +9,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.plugins.HttpTimeoutCapability
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -46,6 +47,27 @@ class BulkOperationsTest {
 
     private fun entry(path: String, isDir: Boolean = false) =
         FileEntryDto(path.substringAfterLast('/'), path, isDir, 1, "m")
+
+    @Test
+    fun bulkRequestsWaitAsLongAsTheServer() = runTest {
+        val timeouts = mutableListOf<Pair<Long?, Long?>>()
+        val engine = MockEngine { request ->
+            val timeout = request.getCapabilityOrNull(HttpTimeoutCapability)
+            timeouts += timeout?.requestTimeoutMillis to timeout?.socketTimeoutMillis
+            json("""{"results":[]}""")
+        }
+        val operations =
+            BulkOperations(ApiClient(HttpClientFactory().create(engine)), FakeAuthRepository(), cache)
+
+        operations.copyItems(listOf("a"), "dst", BulkConflict.FAIL)
+        operations.moveItems(listOf("a"), "dst", BulkConflict.FAIL)
+        operations.deleteItems(listOf("a"), permanent = false)
+        operations.restoreItems(listOf(1L), rename = false)
+        operations.emptyTrash()
+
+        assertEquals(5, timeouts.size)
+        assertTrue(timeouts.all { (request, socket) -> (request ?: 0) >= 300_000 && (socket ?: 0) >= 300_000 })
+    }
 
     @Test
     fun movePostsTheRequestAndReportsEachItem() = runTest {

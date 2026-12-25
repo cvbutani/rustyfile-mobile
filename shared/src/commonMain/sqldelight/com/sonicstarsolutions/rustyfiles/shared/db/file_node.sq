@@ -21,11 +21,13 @@ SELECT * FROM file_node WHERE parent = ? ORDER BY is_dir DESC, name COLLATE NOCA
 byPath:
 SELECT * FROM file_node WHERE path = ?;
 
+-- A subtree is the range from "dir/" up to "dir0" ('0' follows '/'). Unlike LIKE, this is
+-- case sensitive and has no wildcards.
 byPrefix:
-SELECT * FROM file_node WHERE path = ? OR path LIKE ? ESCAPE '\' ORDER BY path;
+SELECT * FROM file_node WHERE path = ? OR (path >= ? AND path < ?) ORDER BY path;
 
 deletePath:
-DELETE FROM file_node WHERE path = ? OR path LIKE ? ESCAPE '\';
+DELETE FROM file_node WHERE path = ? OR (path >= ? AND path < ?);
 
 deleteChildren:
 DELETE FROM file_node WHERE parent = ?;

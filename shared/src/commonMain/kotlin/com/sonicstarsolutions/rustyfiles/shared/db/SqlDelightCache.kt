@@ -36,7 +36,7 @@ class SqlDelightCache(
     }
 
     override suspend fun remove(path: String) = withContext(io) {
-        files.deletePath(path, prefixPattern(path))
+        files.deletePath(path, "$path/", "${path}0")
         Unit
     }
 
@@ -46,9 +46,9 @@ class SqlDelightCache(
     }
 
     override suspend fun rename(oldPath: String, newPath: String) = withContext(io) {
-        val affected = files.byPrefix(oldPath, prefixPattern(oldPath)).executeAsList()
+        val affected = files.byPrefix(oldPath, "$oldPath/", "${oldPath}0").executeAsList()
         database.transaction {
-            files.deletePath(oldPath, prefixPattern(oldPath))
+            files.deletePath(oldPath, "$oldPath/", "${oldPath}0")
             affected.forEach { row ->
                 val movedPath = newPath + row.path.removePrefix(oldPath)
                 files.upsert(
@@ -115,9 +115,6 @@ class SqlDelightCache(
     }
 
     private fun parentOf(path: String): String = path.substringBeforeLast('/', "")
-
-    private fun prefixPattern(path: String): String =
-        path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"
 
     private fun File_node.toDto() = FileEntryDto(
         name = name,

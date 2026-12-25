@@ -1,6 +1,8 @@
 package com.sonicstarsolutions.rustyfiles.shared.network
 
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
@@ -43,21 +45,32 @@ internal data class BulkTrashItemDto(
 internal data class BulkTrashDto(val results: List<BulkTrashItemDto>)
 
 internal suspend fun ApiClient.bulkCopy(serverUrl: String, token: String, body: BulkTransferBody) =
-    bulkPaths(send(HttpMethod.Post, url(serverUrl, "/api/ops/copy"), token) { jsonBody(body) })
+    bulkPaths(send(HttpMethod.Post, url(serverUrl, "/api/ops/copy"), token) { bulkRequest(body) })
 
 internal suspend fun ApiClient.bulkMove(serverUrl: String, token: String, body: BulkTransferBody) =
-    bulkPaths(send(HttpMethod.Post, url(serverUrl, "/api/ops/move"), token) { jsonBody(body) })
+    bulkPaths(send(HttpMethod.Post, url(serverUrl, "/api/ops/move"), token) { bulkRequest(body) })
 
 internal suspend fun ApiClient.bulkDelete(serverUrl: String, token: String, body: BulkDeleteBody) =
-    bulkPaths(send(HttpMethod.Post, url(serverUrl, "/api/ops/delete"), token) { jsonBody(body) })
+    bulkPaths(send(HttpMethod.Post, url(serverUrl, "/api/ops/delete"), token) { bulkRequest(body) })
 
 internal suspend fun ApiClient.bulkRestore(serverUrl: String, token: String, body: BulkRestoreBody) =
-    bulkTrash(send(HttpMethod.Post, url(serverUrl, "/api/trash/restore"), token) { jsonBody(body) })
+    bulkTrash(send(HttpMethod.Post, url(serverUrl, "/api/trash/restore"), token) { bulkRequest(body) })
 
 internal suspend fun ApiClient.emptyTrash(serverUrl: String, token: String) =
-    bulkTrash(send(HttpMethod.Delete, url(serverUrl, "/api/trash"), token))
+    bulkTrash(send(HttpMethod.Delete, url(serverUrl, "/api/trash"), token) { longTimeout() })
 
-private inline fun <reified T : Any> io.ktor.client.request.HttpRequestBuilder.jsonBody(body: T) {
+/** Longer than the server's 300 s, so that its answer arrives before the client gives up. */
+private const val BULK_TIMEOUT_MS = 330_000L
+
+private fun HttpRequestBuilder.longTimeout() {
+    timeout {
+        requestTimeoutMillis = BULK_TIMEOUT_MS
+        socketTimeoutMillis = BULK_TIMEOUT_MS
+    }
+}
+
+private inline fun <reified T : Any> HttpRequestBuilder.bulkRequest(body: T) {
+    longTimeout()
     contentType(ContentType.Application.Json)
     setBody(body)
 }
