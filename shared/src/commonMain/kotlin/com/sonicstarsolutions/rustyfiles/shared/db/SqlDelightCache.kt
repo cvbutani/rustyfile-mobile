@@ -91,6 +91,15 @@ class SqlDelightCache(
         Unit
     }
 
+    override suspend fun walked(path: String): String? = withContext(io) {
+        syncState.get(WALKED_PREFIX + path).executeAsOneOrNull()
+    }
+
+    override suspend fun setWalked(path: String, modified: String) = withContext(io) {
+        syncState.put(WALKED_PREFIX + path, modified)
+        Unit
+    }
+
     override suspend fun clearState() = withContext(io) {
         syncState.deleteAll()
         Unit
@@ -122,5 +131,6 @@ class SqlDelightCache(
 
     private companion object {
         const val CURSOR_KEY = "changes_cursor"
+        const val WALKED_PREFIX = "walked:"
     }
 }

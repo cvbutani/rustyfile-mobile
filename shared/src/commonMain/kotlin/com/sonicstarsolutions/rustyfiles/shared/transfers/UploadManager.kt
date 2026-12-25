@@ -87,11 +87,12 @@ class UploadManager(
         val size = runCatching { fileSystem.metadata(path).size }.getOrNull()
             ?: return AppResult.Failure(AppError.Validation("File not readable: $localPath"))
 
-        // Re-uploading the same file while it is still pending reuses the task.
+        // Re-queuing the same source while it is still pending reuses the task. A matching
+        // name and size is not enough: it may be a different file, which must not be lost.
         queue.pending()
             .firstOrNull {
-                it.destination == destination &&
-                    it.filename == path.name &&
+                it.localPath == localPath &&
+                    it.destination == destination &&
                     it.totalBytes == size &&
                     it.conflict == conflict
             }

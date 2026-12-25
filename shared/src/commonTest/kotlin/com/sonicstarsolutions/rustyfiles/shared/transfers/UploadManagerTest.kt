@@ -492,6 +492,27 @@ class UploadManagerTest {
     }
 
     @Test
+    fun differentFilesWithTheSameNameAndSizeAreBothQueued() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        for (dir in listOf("/data/1", "/data/2")) {
+            fs.createDirectories(dir.toPath())
+            fs.write("$dir/same.bin".toPath()) { write(ByteArray(4)) }
+        }
+        val (manager, queue) = manager(fs, dispatcher) {
+            respond("", HttpStatusCode.NotFound)
+        }
+
+        for (mode in UploadConflict.entries) {
+            manager.enqueue("/data/1/same.bin", "", mode)
+            manager.enqueue("/data/2/same.bin", "", mode)
+        }
+
+        assertEquals(UploadConflict.entries.size * 2, queue.tasks.size)
+        manager.clear()
+    }
+
+    @Test
     fun enqueueRejectsUnreadableFiles() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val (manager, _) = manager(FakeFileSystem(), dispatcher) {

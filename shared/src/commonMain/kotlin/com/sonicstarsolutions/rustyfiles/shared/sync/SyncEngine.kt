@@ -88,25 +88,25 @@ class SyncEngine(
         cache.clear()
         stateStore.clearState()
 
-        val queue = ArrayDeque<String>()
-        queue.add("")
+        // Each folder with the `modified` its parent listed it with (none for the root).
+        val queue = ArrayDeque<Pair<String, String?>>()
+        queue.add("" to null)
 
         while (queue.isNotEmpty()) {
-            val dir = queue.removeFirst()
-            var cursor: String? = null
-
-            do {
-                val listing = when (
-                    val result = api.listDirectory(serverUrl, token, dir, limit = 200, cursor = cursor)
-                ) {
-                    is AppResult.Failure -> return result
-                    is AppResult.Success -> result.value
+            val (dir, modified) = queue.removeFirst()
+            val listing = when (val result = api.listDirectory(serverUrl, token, dir)) {
+                is AppResult.Failure -> {
+                    val gone = (result.error as? AppError.Http)?.status == 404
+                    if (dir.isEmpty() || !(gone || result.error.isUnlistable)) return result
+                    cache.remove(dir)
+                    continue
                 }
+                is AppResult.Success -> result.value
+            }
 
-                cache.upsert(listing.items)
-                listing.items.filter { it.isDir }.forEach { queue.add(it.path) }
-                cursor = listing.nextCursor
-            } while (cursor != null)
+            cache.upsert(listing.items)
+            listing.items.filter { it.isDir }.forEach { queue.add(it.path to it.modified) }
+            if (modified != null) stateStore.setWalked(dir, modified)
         }
 
         // Move the cursor to the journal head: a `since` beyond the journal
@@ -170,7 +170,8 @@ class SyncEngine(
         token: String,
         path: String,
     ): AppResult<Unit> = when (val result = api.stat(serverUrl, token, path)) {
-        is AppResult.Failure -> removeIfGone(path, result)
+        is AppResult.Failure ->
+            if (result.error.isUnlistable) AppResult.Success(Unit) else removeIfGone(path, result)
         is AppResult.Success -> {
             when (val stat = result.value) {
                 is StatResult.Directory -> {
@@ -199,6 +200,13 @@ class SyncEngine(
         }
     }
 
+    /**
+     * The server cannot read this one folder (e.g. permission denied). It is
+     * skipped so that it does not hold back the rest of the sync.
+     */
+    private val AppError.isUnlistable: Boolean
+        get() = this is AppError.Http && (status == 403 || status == 500)
+
     /** Deleted between the journal entry and the fetch. */
     private suspend fun removeIfGone(path: String, failure: AppResult.Failure): AppResult<Unit> {
         val error = failure.error
@@ -208,46 +216,42 @@ class SyncEngine(
     }
 
     /**
-     * Makes the cached contents of [path] match the server, starting from its
-     * [firstPage]. A subfolder is cached only after its own contents, so a walk
-     * that fails part-way is repeated by the next sync.
+     * Makes the cached contents of [path] match its [listing]. Subfolders are
+     * walked unless already walked at the same `modified`; browsing caches
+     * their entries without their contents, so a cached entry proves nothing.
+     *
+     * Folders are listed without a limit: with offset paging, a concurrent
+     * delete shifts a live entry out of the next page.
      */
     private suspend fun refreshDirectory(
         serverUrl: String,
         token: String,
         path: String,
-        firstPage: DirListingDto,
+        listing: DirListingDto,
     ): AppResult<Unit> {
-        val items = firstPage.items.toMutableList()
-        var cursor = firstPage.nextCursor
-        while (cursor != null) {
-            when (val result = api.listDirectory(serverUrl, token, path, limit = 200, cursor = cursor)) {
-                is AppResult.Failure -> return result
-                is AppResult.Success -> {
-                    items += result.value.items
-                    cursor = result.value.nextCursor
-                }
-            }
+        // A listing cut off at the server's cap says nothing about the rest.
+        if (!listing.truncated) {
+            val present = listing.items.mapTo(HashSet()) { it.path }
+            cache.children(path).filter { it.path !in present }.forEach { cache.remove(it.path) }
         }
 
-        val present = items.mapTo(HashSet()) { it.path }
-        cache.children(path).filter { it.path !in present }.forEach { cache.remove(it.path) }
-
-        for (item in items) {
+        for (item in listing.items) {
             val known = cache.get(item.path)
             if (known != null && known.isDir != item.isDir) cache.remove(item.path)
             val stale = item.isDir &&
-                (known == null || !known.isDir || known.modified != item.modified)
+                (known == null || !known.isDir || stateStore.walked(item.path) != item.modified)
             if (stale) {
-                when (val listing = api.listDirectory(serverUrl, token, item.path, limit = 200)) {
+                when (val children = api.listDirectory(serverUrl, token, item.path)) {
                     is AppResult.Failure -> {
-                        val gone = removeIfGone(item.path, listing)
+                        if (children.error.isUnlistable) continue
+                        val gone = removeIfGone(item.path, children)
                         if (gone is AppResult.Failure) return gone
                         continue
                     }
                     is AppResult.Success -> {
-                        val walked = refreshDirectory(serverUrl, token, item.path, listing.value)
+                        val walked = refreshDirectory(serverUrl, token, item.path, children.value)
                         if (walked is AppResult.Failure) return walked
+                        stateStore.setWalked(item.path, item.modified)
                     }
                 }
             }
@@ -264,22 +268,13 @@ class SyncEngine(
     ): AppResult<Unit> {
         if (path.isEmpty() || cache.get(path)?.isDir == true) return AppResult.Success(Unit)
         val parent = path.substringBeforeLast('/', "")
-        var cursor: String? = null
-        do {
-            val listing = when (
-                val result = api.listDirectory(serverUrl, token, parent, limit = 200, cursor = cursor)
-            ) {
-                is AppResult.Failure -> return removeIfGone(path, result)
-                is AppResult.Success -> result.value
+        return when (val result = api.listDirectory(serverUrl, token, parent)) {
+            is AppResult.Failure -> removeIfGone(path, result)
+            is AppResult.Success -> {
+                result.value.items.firstOrNull { it.path == path }?.let { cache.upsert(it) }
+                AppResult.Success(Unit)
             }
-            val entry = listing.items.firstOrNull { it.path == path }
-            if (entry != null) {
-                cache.upsert(entry)
-                break
-            }
-            cursor = listing.nextCursor
-        } while (cursor != null)
-        return AppResult.Success(Unit)
+        }
     }
 
     private suspend fun connection(): Pair<String, String>? {
