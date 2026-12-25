@@ -5,22 +5,22 @@ import UniformTypeIdentifiers
 
 struct FilesView: View {
     @ObservedObject var viewModel: AppViewModel
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     /// Anchors the iPad popover to the tapped row (regular width).
-    @State private var actionTarget: FileActionTarget?
+    @State var actionTarget: FileActionTarget?
     /// Phone / compact sheet presentation of the file actions.
-    @State private var sheetTarget: FileActionTarget?
-    @State private var showingSettings = false
-    @State private var didInitialRefresh = false
-    @FocusState private var searchFocused: Bool
+    @State var sheetTarget: FileActionTarget?
+    @State var showingSettings = false
+    @State var didInitialRefresh = false
+    @FocusState var searchFocused: Bool
 
-    private var isRegular: Bool { horizontalSizeClass == .regular }
-    private var state: BrowseUiState { viewModel.browseState }
-    private var favorites: [String] { viewModel.libraryState.favorites }
-    private var gutter: CGFloat { isRegular ? FoundryMetrics.tabletGutter : FoundryMetrics.gutter }
+    var isRegular: Bool { horizontalSizeClass == .regular }
+    var state: BrowseUiState { viewModel.browseState }
+    var favorites: [String] { viewModel.libraryState.favorites }
+    var gutter: CGFloat { isRegular ? FoundryMetrics.tabletGutter : FoundryMetrics.gutter }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -103,7 +103,7 @@ struct FilesView: View {
 
     // MARK: - Header (custom so the R emblem / back button share one animated leading slot)
 
-    private var filesHeader: some View {
+    var filesHeader: some View {
         HStack(spacing: 6) {
             leadingSlot
             Text("Files")
@@ -121,7 +121,7 @@ struct FilesView: View {
         .padding(.bottom, 2)
     }
 
-    private var leadingSlot: some View {
+    var leadingSlot: some View {
         ZStack {
             if isInsideFolder {
                 Button {
@@ -162,7 +162,7 @@ struct FilesView: View {
         )
     }
 
-    private var headerActions: some View {
+    var headerActions: some View {
         HStack(spacing: 0) {
             headerActionButton(systemName: "plus", label: "Upload") {
                 viewModel.presentUploadImporter()
@@ -182,7 +182,7 @@ struct FilesView: View {
         .shadow(color: Color.black.opacity(0.10), radius: 10, x: 0, y: 4)
     }
 
-    private func headerActionButton(
+    func headerActionButton(
         systemName: String,
         label: String,
         action: @escaping () -> Void
@@ -200,7 +200,7 @@ struct FilesView: View {
 
     // MARK: - Breadcrumb rail
 
-    private var breadcrumbRail: some View {
+    var breadcrumbRail: some View {
         let crumbs = state.breadcrumbs
         return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -248,7 +248,7 @@ struct FilesView: View {
 
     // MARK: - Solid search field (content layer — never glassed)
 
-    private var searchField: some View {
+    var searchField: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 16, weight: .medium))
@@ -312,7 +312,7 @@ struct FilesView: View {
 
     // MARK: - Content
 
-    private var externalOpenPromptBinding: Binding<Bool> {
+    var externalOpenPromptBinding: Binding<Bool> {
         Binding(
             get: { viewModel.externalOpenPrompt != nil },
             set: { presented in
@@ -323,23 +323,23 @@ struct FilesView: View {
         )
     }
 
-    private var isInsideFolder: Bool {
+    var isInsideFolder: Bool {
         !state.path.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")).isEmpty
     }
 
-    private var hasActiveSearchQuery: Bool {
+    var hasActiveSearchQuery: Bool {
         !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var isSearchMode: Bool {
+    var isSearchMode: Bool {
         state.searchResults != nil || hasActiveSearchQuery
     }
 
-    private var activeUploads: [UploadTask] {
+    var activeUploads: [UploadTask] {
         viewModel.uploadingUploads
     }
 
-    private var showTicker: Bool {
+    var showTicker: Bool {
         guard activeUploads.first != nil else { return false }
         if isSearchMode {
             let results = state.searchResults ?? []
@@ -349,7 +349,7 @@ struct FilesView: View {
     }
 
     @ViewBuilder
-    private var tickerSlot: some View {
+    var tickerSlot: some View {
         if showTicker, let first = activeUploads.first {
             FoundryUploadTicker(
                 task: first,
@@ -363,7 +363,7 @@ struct FilesView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    var content: some View {
         if isSearchMode {
             searchContent
         } else {
@@ -371,364 +371,9 @@ struct FilesView: View {
         }
     }
 
-    // MARK: Folder state machine
-
-    @ViewBuilder
-    private var folderContent: some View {
-        if state.loading && state.items.isEmpty {
-            FoundrySkeletonList(rows: isRegular ? 8 : 6, leadingInset: gutter)
-        } else if let error = state.error, state.items.isEmpty {
-            FoundryEmptyState(
-                icon: "exclamationmark.triangle",
-                tone: .danger,
-                style: .screen,
-                title: "Couldn't load this folder",
-                message: "\(error)\nCheck your connection or server, then try again.",
-                primaryTitle: "Try again",
-                primaryAction: { viewModel.refresh() },
-                secondaryTitle: state.path.isEmpty ? nil : "Go to Root",
-                secondaryAction: state.path.isEmpty ? nil : { viewModel.open(path: "") },
-                horizontalActions: isRegular
-            )
-            .padding(.top, isRegular ? 12 : 0)
-        } else if state.items.isEmpty {
-            FoundryEmptyState(
-                icon: "folder",
-                tone: .neutral,
-                style: .screen,
-                title: "This folder is empty",
-                message: "Upload a file here and it will show up in this list. Subfolders appear after they are created on the server.",
-                primaryTitle: "Upload a file",
-                primaryIcon: "arrow.up.to.line",
-                primaryAction: { viewModel.presentUploadImporter() },
-                horizontalActions: isRegular
-            )
-        } else {
-            if let error = state.error {
-                offlineBanner(error)
-            }
-            tickerSlot
-            ledger
-        }
-    }
-
-    private func offlineBanner(_ message: String) -> some View {
-        let cleaned = message.replacingOccurrences(of: " (showing cached files)", with: "")
-        return FoundryBanner(
-            tone: .warning,
-            title: "Offline — showing cached files",
-            message: cleaned,
-            icon: "wifi.slash",
-            actionTitle: "Retry",
-            action: { viewModel.refresh() }
-        )
-        .padding(.horizontal, gutter)
-        .padding(.bottom, 10)
-    }
-
-    @ViewBuilder
-    private var ledger: some View {
-        let dirs = state.items.filter { $0.isDir }
-        let files = state.items.filter { !$0.isDir }
-        if isRegular {
-            tabletLedger(dirs: dirs, files: files)
-        } else {
-            phoneLedger(dirs: dirs, files: files)
-        }
-        loadMoreFooter
-    }
-
-    @ViewBuilder
-    private func phoneLedger(dirs: [FileEntryDto], files: [FileEntryDto]) -> some View {
-        if !dirs.isEmpty {
-            FoundryLedgerHeader(
-                label: "Folders · \(dirs.count)",
-                trailing: state.error != nil ? "Cached" : nil,
-                leadingInset: FoundryMetrics.gutter,
-                trailingInset: FoundryMetrics.gutter
-            )
-            ForEach(dirs, id: \.path) { entry in
-                entryRow(
-                    entry,
-                    minHeight: FoundryMetrics.rowMinHeightPhone,
-                    leadingInset: FoundryMetrics.gutter,
-                    trailingInset: 2
-                )
-            }
-        }
-        if !files.isEmpty {
-            FoundryLedgerHeader(
-                label: "Files · \(files.count)",
-                trailing: "Name · Size",
-                leadingInset: FoundryMetrics.gutter,
-                trailingInset: FoundryMetrics.gutter
-            )
-            ForEach(files, id: \.path) { entry in
-                entryRow(
-                    entry,
-                    minHeight: FoundryMetrics.rowMinHeightPhone,
-                    leadingInset: FoundryMetrics.gutter,
-                    trailingInset: 2
-                )
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func tabletLedger(dirs: [FileEntryDto], files: [FileEntryDto]) -> some View {
-        HStack(alignment: .top, spacing: 22) {
-            if !dirs.isEmpty {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    FoundryLedgerHeader(
-                        label: "Folders · \(dirs.count)",
-                        trailing: state.error != nil ? "Cached" : nil,
-                        leadingInset: 8,
-                        trailingInset: 8
-                    )
-                    ForEach(dirs, id: \.path) { entry in
-                        entryRow(
-                            entry,
-                            minHeight: FoundryMetrics.rowMinHeightTablet,
-                            leadingInset: 16,
-                            trailingInset: 4
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            if !files.isEmpty {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    FoundryLedgerHeader(
-                        label: "Files · \(files.count)",
-                        trailing: "Name · Size",
-                        leadingInset: 8,
-                        trailingInset: 8
-                    )
-                    ForEach(files, id: \.path) { entry in
-                        entryRow(
-                            entry,
-                            minHeight: FoundryMetrics.rowMinHeightTablet,
-                            leadingInset: 16,
-                            trailingInset: 4
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 4)
-    }
-
-    private func rowMeta(for entry: FileEntryDto) -> String {
-        if entry.isDir {
-            return entry.modified.isEmpty ? "Folder" : "Folder · \(entry.modified)"
-        }
-        let sizeText = formatBytes(entry.size)
-        return entry.modified.isEmpty ? sizeText : "\(sizeText) · \(entry.modified)"
-    }
-
-    @ViewBuilder
-    private func entryRow(
-        _ entry: FileEntryDto,
-        minHeight: CGFloat,
-        leadingInset: CGFloat,
-        trailingInset: CGFloat
-    ) -> some View {
-        let target = FileActionTarget(entry: entry)
-        FoundryLedgerRow(
-            kind: target.kind,
-            name: entry.name,
-            meta: rowMeta(for: entry),
-            isFavourite: favorites.contains(entry.path),
-            showsChevron: entry.isDir,
-            minHeight: minHeight,
-            leadingInset: leadingInset,
-            trailingInset: trailingInset,
-            onTap: { viewModel.onEntryTap(entry) },
-            onMenu: { presentMenu(for: target) }
-        )
-        .popover(
-            isPresented: popoverBinding(for: entry.path),
-            attachmentAnchor: .rect(.bounds),
-            arrowEdge: .top
-        ) {
-            if let active = actionTarget, active.path == entry.path {
-                FileActionSheet(
-                    viewModel: viewModel,
-                    target: active,
-                    isPopover: true,
-                    onDismiss: { actionTarget = nil }
-                )
-                .frame(width: FoundryMetrics.popoverWidth)
-            }
-        }
-    }
-
-    // MARK: Search state machine
-
-    @ViewBuilder
-    private var searchContent: some View {
-        let query = state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        if state.searching || state.searchResults == nil {
-            searchingState(query: query)
-        } else if let error = state.error, (state.searchResults ?? []).isEmpty {
-            FoundryBanner(
-                tone: .error,
-                title: "Couldn't search",
-                message: error,
-                actionTitle: "Try again",
-                action: { viewModel.onSearchQueryChange(state.searchQuery) }
-            )
-            .padding(.horizontal, gutter)
-            .padding(.top, 8)
-            emptySearchState(query: query)
-        } else if let results = state.searchResults, results.isEmpty {
-            emptySearchState(query: query)
-        } else if let results = state.searchResults {
-            tickerSlot
-            FoundryLedgerHeader(
-                label: "Results · \(results.count)",
-                trailing: "For “\(query)”",
-                leadingInset: gutter,
-                trailingInset: gutter
-            )
-            if isRegular {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 26, alignment: .top),
-                        GridItem(.flexible(), spacing: 26, alignment: .top),
-                    ],
-                    alignment: .leading,
-                    spacing: 0
-                ) {
-                    ForEach(results, id: \.path) { hit in
-                        searchHitRow(
-                            hit,
-                            minHeight: FoundryMetrics.rowMinHeightTablet,
-                            leadingInset: 14,
-                            trailingInset: 4
-                        )
-                    }
-                }
-                .padding(.horizontal, 12)
-            } else {
-                ForEach(results, id: \.path) { hit in
-                    searchHitRow(
-                        hit,
-                        minHeight: FoundryMetrics.rowMinHeightPhone,
-                        leadingInset: FoundryMetrics.gutter,
-                        trailingInset: 2
-                    )
-                }
-            }
-        }
-    }
-
-    private func searchingState(query: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 9) {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(Color.foundryAccent)
-                Text("Searching for “\(query)”…")
-                    .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
-                    .tracking(0.6)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Color.foundryInkSecondary)
-                    .lineLimit(2)
-            }
-            .padding(.horizontal, gutter)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-            .accessibilityElement(children: .combine)
-            FoundrySkeletonList(rows: 4, leadingInset: gutter)
-        }
-    }
-
-    private func emptySearchState(query: String) -> some View {
-        FoundryEmptyState(
-            icon: "magnifyingglass",
-            tone: .neutral,
-            style: .screen,
-            title: "No matches for “\(query)”",
-            message: "Try a shorter name, or check the spelling. Search looks at file and folder names across your server.",
-            primaryTitle: "Clear search",
-            primaryAction: { viewModel.clearSearch() },
-            horizontalActions: isRegular
-        )
-    }
-
-    @ViewBuilder
-    private func searchHitRow(
-        _ hit: SearchHitDto,
-        minHeight: CGFloat,
-        leadingInset: CGFloat,
-        trailingInset: CGFloat
-    ) -> some View {
-        let target = FileActionTarget(hit: hit)
-        FoundryLedgerRow(
-            kind: target.kind,
-            name: hit.name,
-            meta: target.searchMetaLine,
-            highlightQuery: state.searchQuery,
-            isFavourite: favorites.contains(hit.path),
-            showsChevron: hit.isDir,
-            minHeight: minHeight,
-            leadingInset: leadingInset,
-            trailingInset: trailingInset,
-            onTap: { viewModel.onSearchHitTap(hit) },
-            onMenu: { presentMenu(for: target) }
-        )
-        .popover(
-            isPresented: popoverBinding(for: hit.path),
-            attachmentAnchor: .rect(.bounds),
-            arrowEdge: .top
-        ) {
-            if let active = actionTarget, active.path == hit.path {
-                FileActionSheet(
-                    viewModel: viewModel,
-                    target: active,
-                    isPopover: true,
-                    onDismiss: { actionTarget = nil }
-                )
-                .frame(width: FoundryMetrics.popoverWidth)
-            }
-        }
-    }
-
-    // MARK: - Load more footer
-
-    @ViewBuilder
-    private var loadMoreFooter: some View {
-        if state.nextCursor != nil {
-            HStack {
-                Spacer(minLength: 0)
-                FoundryButton(
-                    title: state.loadingMore ? "Loading…" : "Load more",
-                    variant: .secondary,
-                    isLoading: state.loadingMore,
-                    minHeight: 44,
-                    horizontalPadding: 18,
-                    action: { viewModel.loadMore() }
-                )
-                .disabled(state.loadingMore)
-                .accessibilityLabel(state.loadingMore ? "Loading more files" : "Load more files")
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, gutter)
-            .padding(.top, 16)
-            .padding(.bottom, 28)
-        } else {
-            Color.clear
-                .frame(height: 24)
-                .accessibilityHidden(true)
-        }
-    }
-
     // MARK: - Actions presentation helpers
 
-    private func presentMenu(for target: FileActionTarget) {
+    func presentMenu(for target: FileActionTarget) {
         if isRegular {
             actionTarget = target
         } else {
@@ -736,7 +381,7 @@ struct FilesView: View {
         }
     }
 
-    private func popoverBinding(for path: String) -> Binding<Bool> {
+    func popoverBinding(for path: String) -> Binding<Bool> {
         Binding(
             get: { isRegular && actionTarget?.path == path },
             set: { presented in
@@ -747,7 +392,7 @@ struct FilesView: View {
         )
     }
 
-    private func actionSheetHeight(for target: FileActionTarget) -> CGFloat {
+    func actionSheetHeight(for target: FileActionTarget) -> CGFloat {
         var rows = 3 // Rename, Favourite, Move to Trash
         if target.isDir {
             rows += 2 // Open folder, Download ZIP
@@ -761,267 +406,5 @@ struct FilesView: View {
         let rowHeight: CGFloat = 64
         let total = header + CGFloat(rows) * rowHeight + cancel + 20
         return min(max(total, 340), 640)
-    }
-}
-
-// MARK: - File actions sheet / popover
-
-struct FileActionSheet: View {
-    @ObservedObject var viewModel: AppViewModel
-    let target: FileActionTarget
-    var isPopover: Bool = false
-    let onDismiss: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var isFavourite: Bool {
-        viewModel.libraryState.favorites.contains(target.path)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            if isPopover {
-                actionsList
-            } else {
-                // The phone sheet uses a fixed detent; scrolling keeps every action reachable
-                // at large Dynamic Type sizes without clipping the list.
-                ScrollView {
-                    actionsList
-                }
-            }
-            cancelRow
-        }
-        .background(Color.foundrySurface.ignoresSafeArea())
-    }
-
-    private var actionsList: some View {
-        VStack(spacing: 0) {
-            actions
-        }
-        .padding(.horizontal, 8)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            FoundryTypeTile(kind: target.kind, size: 42)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(target.name)
-                    .font(.headline)
-                    .foregroundStyle(Color.foundryInk)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .fixedSize(horizontal: false, vertical: true)
-                if target.path != target.name {
-                    Text(target.path)
-                        .font(FoundryType.mono(11.5, relativeTo: .caption))
-                        .foregroundStyle(Color.foundryInkSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                Text(target.metaLine)
-                    .font(FoundryType.mono(11, relativeTo: .caption))
-                    .foregroundStyle(Color.foundryInkTertiary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 16)
-        .overlay(alignment: .bottom) {
-            FoundryRule()
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var actions: some View {
-        if target.isDir {
-            FoundryActionRow(
-                systemImage: "folder",
-                title: "Open folder",
-                tone: .primary,
-                showsChevron: true
-            ) {
-                dismissThen { viewModel.open(path: target.path) }
-            }
-            FoundryActionRow(
-                systemImage: "doc.zipper",
-                title: "Download ZIP",
-                subtitle: "Stream this folder as a ZIP archive"
-            ) {
-                onDismiss()
-                viewModel.downloadArchive(path: target.path, name: target.name)
-            }
-        } else {
-            primaryOpenAction
-            FoundryActionRow(
-                systemImage: "arrow.down.to.line",
-                title: "Download",
-                subtitle: "Save a copy to this device"
-            ) {
-                onDismiss()
-                viewModel.download(path: target.path)
-            }
-            FoundryActionRow(
-                systemImage: "square.and.arrow.up",
-                title: "Open externally",
-                subtitle: "Download and open in another app"
-            ) {
-                dismissThen { viewModel.requestExternalOpen(path: target.path, name: target.name) }
-            }
-            if target.isExtractable {
-                FoundryActionRow(
-                    systemImage: "archivebox",
-                    title: "Extract here",
-                    subtitle: "Unpack next to this archive on the server"
-                ) {
-                    onDismiss()
-                    viewModel.extractArchive(path: target.path)
-                }
-            }
-        }
-
-        FoundryActionRow(
-            systemImage: "pencil",
-            title: "Rename",
-            subtitle: target.isDir ? "Rename this folder and its contents" : "Change this file name"
-        ) {
-            dismissThen { viewModel.requestRename(path: target.path, name: target.name) }
-        }
-
-        FoundryActionRow(
-            systemImage: isFavourite ? "star.fill" : "star",
-            title: isFavourite ? "Remove from favourites" : "Add to favourites",
-            subtitle: isFavourite ? "Remove from Library → Favourites" : "Pin to Library → Favourites"
-        ) {
-            onDismiss()
-            viewModel.toggleFavorite(path: target.path)
-        }
-
-        if !target.isDir {
-            FoundryActionRow(
-                systemImage: "clock.arrow.circlepath",
-                title: "Version history",
-                subtitle: "View and restore earlier copies"
-            ) {
-                dismissThen { viewModel.openVersionHistory(path: target.path) }
-            }
-        }
-
-        FoundryRule()
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-
-        FoundryActionRow(
-            systemImage: "trash",
-            title: "Move to Trash",
-            subtitle: "Restorable from Library → Trash",
-            tone: .danger
-        ) {
-            dismissThen { viewModel.requestDelete(path: target.path) }
-        }
-    }
-
-    @ViewBuilder
-    private var primaryOpenAction: some View {
-        if target.isDocument {
-            FoundryActionRow(
-                systemImage: "doc.richtext",
-                title: "Preview document",
-                subtitle: "Open in Quick Look",
-                tone: .primary,
-                showsChevron: true
-            ) {
-                dismissThen { viewModel.performPrimaryAction(on: target) }
-            }
-        } else {
-            primaryOpenActionForKind
-        }
-    }
-
-    @ViewBuilder
-    private var primaryOpenActionForKind: some View {
-        switch target.kind {
-        case .text:
-            FoundryActionRow(
-                systemImage: "doc.text",
-                title: "Open in editor",
-                subtitle: "Edit text and save with conflict check",
-                tone: .primary,
-                showsChevron: true
-            ) {
-                dismissThen { viewModel.performPrimaryAction(on: target) }
-            }
-        case .image:
-            FoundryActionRow(
-                systemImage: "photo",
-                title: "Preview image",
-                subtitle: "Open full-screen viewer",
-                tone: .primary,
-                showsChevron: true
-            ) {
-                dismissThen { viewModel.performPrimaryAction(on: target) }
-            }
-        case .video:
-            FoundryActionRow(
-                systemImage: "film",
-                title: "Play video",
-                subtitle: "Signed HLS stream in the native player",
-                tone: .primary,
-                showsChevron: true
-            ) {
-                dismissThen { viewModel.performPrimaryAction(on: target) }
-            }
-        case .audio:
-            FoundryActionRow(
-                systemImage: "music.note",
-                title: "Play audio",
-                subtitle: "Signed media URL in the native player",
-                tone: .primary,
-                showsChevron: true
-            ) {
-                dismissThen { viewModel.performPrimaryAction(on: target) }
-            }
-        case .folder, .archive, .file:
-            EmptyView()
-        }
-    }
-
-    private var cancelRow: some View {
-        VStack(spacing: 0) {
-            FoundryRule()
-                .padding(.top, 6)
-            Button(action: onDismiss) {
-                Text("Cancel")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(Color.foundryInk)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 54)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(Color.foundrySurfaceRaised)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-            }
-            .buttonStyle(FoundryTactileButtonStyle())
-            .padding(.horizontal, 8)
-            .padding(.top, 8)
-            .padding(.bottom, isPopover ? 12 : 10)
-        }
-    }
-
-    /// Dismisses the sheet/popover first, then runs the action so alerts and covers
-    /// never try to present on top of a dismissing sheet.
-    private func dismissThen(_ work: @escaping @MainActor () -> Void) {
-        onDismiss()
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 380_000_000)
-            work()
-        }
     }
 }

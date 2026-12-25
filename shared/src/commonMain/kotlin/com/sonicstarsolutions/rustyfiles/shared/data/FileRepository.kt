@@ -5,9 +5,23 @@ import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.retryOnRateLimit
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
+import com.sonicstarsolutions.rustyfiles.shared.network.createDirectory
+import com.sonicstarsolutions.rustyfiles.shared.network.delete
+import com.sonicstarsolutions.rustyfiles.shared.network.downloadArchive
+import com.sonicstarsolutions.rustyfiles.shared.network.downloadTo
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.DirListingDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.SearchResultsDto
+import com.sonicstarsolutions.rustyfiles.shared.network.extractArchive
+import com.sonicstarsolutions.rustyfiles.shared.network.listDirectory
+import com.sonicstarsolutions.rustyfiles.shared.network.readBytes
+import com.sonicstarsolutions.rustyfiles.shared.network.readFileInfo
+import com.sonicstarsolutions.rustyfiles.shared.network.rename
+import com.sonicstarsolutions.rustyfiles.shared.network.saveText
+import com.sonicstarsolutions.rustyfiles.shared.network.search
+import com.sonicstarsolutions.rustyfiles.shared.network.signedHlsUrl
+import com.sonicstarsolutions.rustyfiles.shared.network.signedMediaUrl
+import com.sonicstarsolutions.rustyfiles.shared.network.thumbnail
 
 /** Text file content plus the validator needed for conflict-safe saves. */
 data class TextFile(

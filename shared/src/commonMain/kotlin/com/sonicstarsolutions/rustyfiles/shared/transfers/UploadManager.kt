@@ -12,6 +12,11 @@ import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
+import com.sonicstarsolutions.rustyfiles.shared.network.cancelUpload
+import com.sonicstarsolutions.rustyfiles.shared.network.createUpload
+import com.sonicstarsolutions.rustyfiles.shared.network.uploadChunk
+import com.sonicstarsolutions.rustyfiles.shared.network.uploadOffset
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -25,7 +30,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.random.Random
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import okio.buffer

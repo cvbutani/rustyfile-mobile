@@ -7,8 +7,11 @@ import com.sonicstarsolutions.rustyfiles.shared.data.FileCache
 import com.sonicstarsolutions.rustyfiles.shared.data.SyncStateStore
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.StatResult
+import com.sonicstarsolutions.rustyfiles.shared.network.changes
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.ChangeDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
+import com.sonicstarsolutions.rustyfiles.shared.network.listDirectory
+import com.sonicstarsolutions.rustyfiles.shared.network.stat
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
