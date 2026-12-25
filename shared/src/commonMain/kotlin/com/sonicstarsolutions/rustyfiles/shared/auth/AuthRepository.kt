@@ -4,6 +4,7 @@ import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.DefaultDispatcherProvider
 import com.sonicstarsolutions.rustyfiles.shared.core.DispatcherProvider
+import com.sonicstarsolutions.rustyfiles.shared.core.isUnauthorized
 import com.sonicstarsolutions.rustyfiles.shared.settings.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,14 +17,26 @@ import kotlinx.coroutines.withContext
 const val SESSION_REVOKED_MESSAGE: String =
     "Your API token was revoked or expired. Create a new token in the RustyFile web UI and reconnect."
 
-/** Validates a token against a server before it is persisted. */
+/**
+ * Checks a token against a server and says whose it is: `null` when the server is too old to
+ * tell (single owner).
+ */
 fun interface TokenValidator {
-    suspend fun validate(serverUrl: String, token: String): AppResult<Unit>
+    suspend fun validate(serverUrl: String, token: String): AppResult<Account?>
 }
 
 interface AuthRepository {
     /** Active server connection, or `null` when signed out / not yet restored. */
     val session: StateFlow<Session?>
+
+    /** Who is signed in; `null` when signed out, not yet fetched, or the server cannot say. */
+    val account: StateFlow<Account?>
+
+    /**
+     * Fetches the signed-in user. Drops local data that belongs to someone else, and ends the
+     * session when the server rejects the token (e.g. a disabled account).
+     */
+    suspend fun refreshAccount()
 
     /** User-facing reason when the last session ended because the token was rejected. */
     val sessionEndedReason: StateFlow<String?>
@@ -56,8 +69,8 @@ class StoredAuthRepository(
     private val settingsStore: SettingsStore,
     private val validator: TokenValidator,
     private val dispatchers: DispatcherProvider = DefaultDispatcherProvider,
-    /** Drops local server-derived data before a session for a different server starts. */
-    private val onServerChanged: suspend () -> Unit = {},
+    /** Drops local server-derived data that belongs to a different server or user. */
+    private val onDataOwnerChanged: suspend () -> Unit = {},
 ) : AuthRepository {
     private val _session = MutableStateFlow<Session?>(null)
     override val session: StateFlow<Session?> = _session.asStateFlow()
@@ -65,7 +78,16 @@ class StoredAuthRepository(
     private val _sessionEndedReason = MutableStateFlow<String?>(null)
     override val sessionEndedReason: StateFlow<String?> = _sessionEndedReason.asStateFlow()
 
+    private val _account = MutableStateFlow<Account?>(null)
+    override val account: StateFlow<Account?> = _account.asStateFlow()
+
     private val invalidateMutex = Mutex()
+
+    /**
+     * Guards the data owner. Separate from [invalidateMutex]: a wipe waits for transfers, which
+     * may be waiting to invalidate.
+     */
+    private val accountMutex = Mutex()
 
     override suspend fun restore() {
         val serverUrl = withContext(dispatchers.io) { settingsStore.serverUrl } ?: return
@@ -92,26 +114,54 @@ class StoredAuthRepository(
             return AppResult.Failure(AppError.Validation("API token is required"))
         }
 
-        when (val result = validator.validate(normalizedUrl, trimmedToken)) {
+        val account = when (val result = validator.validate(normalizedUrl, trimmedToken)) {
             is AppResult.Failure -> return result
-            is AppResult.Success -> Unit
+            is AppResult.Success -> result.value
         }
 
-        // Unknown owner counts as different: never replay data whose server is not known.
-        if (withContext(dispatchers.io) { settingsStore.dataServerUrl } != normalizedUrl) {
-            onServerChanged()
-        }
+        return accountMutex.withLock {
+            // Unknown owner counts as different: never replay data whose server or user is not
+            // known. An old server names no user, so both sides are null there.
+            val changed = withContext(dispatchers.io) {
+                settingsStore.dataServerUrl != normalizedUrl || settingsStore.dataOwner != account?.owner
+            }
+            if (changed) onDataOwnerChanged()
 
-        withContext(dispatchers.io) {
-            tokenStore.save(trimmedToken)
-            settingsStore.serverUrl = normalizedUrl
-            settingsStore.dataServerUrl = normalizedUrl
-        }
+            withContext(dispatchers.io) {
+                settingsStore.dataServerUrl = normalizedUrl
+                settingsStore.dataOwner = account?.owner
+                tokenStore.save(trimmedToken)
+                settingsStore.serverUrl = normalizedUrl
+            }
 
-        _sessionEndedReason.value = null
-        val session = Session(normalizedUrl)
-        _session.value = session
-        return AppResult.Success(session)
+            _account.value = account
+            _sessionEndedReason.value = null
+            val session = Session(normalizedUrl)
+            _session.value = session
+            AppResult.Success(session)
+        }
+    }
+
+    override suspend fun refreshAccount() {
+        accountMutex.withLock {
+            val serverUrl = _session.value?.serverUrl ?: return
+            val token = currentToken() ?: return
+            when (val result = validator.validate(serverUrl, token)) {
+                is AppResult.Failure -> if (result.error.isUnauthorized) invalidate(expiredToken = token)
+                is AppResult.Success -> {
+                    // Signed out while the server was answering.
+                    if (_session.value == null || currentToken() != token) return
+                    val account = result.value
+                    if (account != null) {
+                        val stored = withContext(dispatchers.io) { settingsStore.dataOwner }
+                        // No stored owner: the data was made with this same token.
+                        if (stored != null && stored != account.owner) onDataOwnerChanged()
+                        withContext(dispatchers.io) { settingsStore.dataOwner = account.owner }
+                    }
+                    _account.value = account
+                }
+            }
+        }
     }
 
     override suspend fun clear() {
@@ -119,7 +169,9 @@ class StoredAuthRepository(
             tokenStore.clear()
             settingsStore.serverUrl = null
             settingsStore.dataServerUrl = null
+            settingsStore.dataOwner = null
         }
+        _account.value = null
         _sessionEndedReason.value = null
         _session.value = null
     }
@@ -136,6 +188,7 @@ class StoredAuthRepository(
                 tokenStore.clear()
                 settingsStore.serverUrl = null
             }
+            _account.value = null
             _sessionEndedReason.value = reason
             _session.value = null
         }

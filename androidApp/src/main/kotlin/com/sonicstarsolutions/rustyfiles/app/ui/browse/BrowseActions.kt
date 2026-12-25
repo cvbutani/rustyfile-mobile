@@ -17,9 +17,11 @@ internal fun buildActionSheetActions(
     onMove: () -> Unit,
     onToggleFavourite: () -> Unit,
     onOpenVersions: () -> Unit,
+    onOpenDetails: () -> Unit,
     onMoveToTrash: () -> Unit,
     onCopy: () -> Unit,
     onDuplicate: () -> Unit,
+    onShare: () -> Unit,
     /** Null where there is no selection mode, as in search results. */
     onSelect: (() -> Unit)?,
 ): List<ActionSheetAction> {
@@ -133,12 +135,24 @@ internal fun buildActionSheetActions(
             onClick = onSelect,
         )
     }
+    actions += ActionSheetAction(
+        label = "Share link",
+        icon = FoundryIcons.Copy,
+        sublabel = "Anyone with the link can view and download",
+        onClick = onShare,
+    )
     // 4. Library
     actions += ActionSheetAction(
         label = if (isFavourite) "Remove from favourites" else "Add to favourites",
         icon = if (isFavourite) FoundryIcons.StarFill else FoundryIcons.Star,
         sublabel = if (isFavourite) "Remove from Library → Favourites" else "Pin to Library → Favourites",
         onClick = onToggleFavourite,
+    )
+    actions += ActionSheetAction(
+        label = "Tags and comments",
+        icon = FoundryIcons.Description,
+        sublabel = "Label it, or leave a note",
+        onClick = onOpenDetails,
     )
     if (!entry.isDir) {
         actions += ActionSheetAction(

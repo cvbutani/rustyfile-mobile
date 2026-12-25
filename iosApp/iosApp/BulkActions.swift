@@ -47,7 +47,7 @@ extension AppViewModel {
     /// The selected entries of the folder on screen.
     var selectedEntries: [FileEntryDto] {
         guard let selection = selectedPaths else { return [] }
-        return browseState.items.filter { selection.contains($0.path) }
+        return browseState.visibleItems.filter { selection.contains($0.path) }
     }
 
     func toggleTrashSelection(_ id: Int64) {

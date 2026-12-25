@@ -1,6 +1,7 @@
 import Foundation
 import Shared
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 // MARK: - File actions sheet / popover
@@ -142,12 +143,28 @@ struct FileActionSheet: View {
         }
 
         FoundryActionRow(
+            systemImage: "link",
+            title: "Share link",
+            subtitle: "Anyone with the link can view and download"
+        ) {
+            dismissThen { viewModel.requestShare(path: target.path, name: target.name) }
+        }
+
+        FoundryActionRow(
             systemImage: isFavourite ? "star.fill" : "star",
             title: isFavourite ? "Remove from favourites" : "Add to favourites",
             subtitle: isFavourite ? "Remove from Library → Favourites" : "Pin to Library → Favourites"
         ) {
             onDismiss()
             viewModel.toggleFavorite(path: target.path)
+        }
+
+        FoundryActionRow(
+            systemImage: "tag",
+            title: "Tags and comments",
+            subtitle: "Label it, or leave a note"
+        ) {
+            dismissThen { viewModel.openDetails(path: target.path) }
         }
 
         if !target.isDir {
@@ -272,3 +289,229 @@ struct FileActionSheet: View {
         }
     }
 }
+
+// MARK: - Tags and comments
+
+/// The tags and comments of the item named by `annotationsState.path`.
+struct DetailsSheet: View {
+    @ObservedObject var viewModel: AppViewModel
+    @State private var tagName = ""
+    @State private var tagColor = Self.colors[0]
+    @State private var draft = ""
+    @State private var editingId: Int64?
+
+    private static let colors = [
+        "#d9480f", "#e8a317", "#2b8a3e", "#0c8599", "#1c7ed6", "#7048e8", "#c2255c", "#868e96",
+    ]
+
+    var body: some View {
+        NavigationStack {
+            if let state = viewModel.annotationsState, let path = state.path {
+                List {
+                    if let error = state.error {
+                        Text(error).foregroundStyle(.red)
+                    }
+                    if !state.unsupported {
+                        tagSection(state, path: path)
+                        commentSection(state)
+                    }
+                }
+                .navigationTitle((path as NSString).lastPathComponent)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { viewModel.closeDetails() }
+                    }
+                }
+            }
+        }
+    }
+
+    private func tagSection(_ state: AnnotationsUiState, path: String) -> some View {
+        let applied = state.tagIdsOf(path: path)
+        return Section("Tags") {
+            ForEach(state.tags, id: \.id) { tag in
+                let on = applied.contains(KotlinLong(value: tag.id))
+                Button {
+                    viewModel.setTagged(tag.id, on: !on)
+                } label: {
+                    HStack {
+                        Circle().fill(Self.color(tag.color)).frame(width: 12, height: 12)
+                        Text(tag.name).foregroundStyle(Color.foundryInk)
+                        Spacer()
+                        if on { Image(systemName: "checkmark") }
+                    }
+                }
+                .disabled(state.busy)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            TextField("New tag", text: $tagName)
+            HStack {
+                ForEach(Self.colors, id: \.self) { value in
+                    Button {
+                        tagColor = value
+                    } label: {
+                        Circle()
+                            .fill(Self.color(value))
+                            .frame(width: 24, height: 24)
+                            .overlay(Circle().stroke(Color.foundryInk, lineWidth: tagColor == value ? 2 : 0))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Tag color \(value)")
+                }
+            }
+            Button("Add tag") {
+                viewModel.createTag(name: tagName, color: tagColor)
+                tagName = ""
+            }
+            .disabled(state.busy || tagName.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+
+    private func commentSection(_ state: AnnotationsUiState) -> some View {
+        Section("Comments") {
+            if let comments = state.comments {
+                ForEach(comments, id: \.id) { comment in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Self.byline(comment))
+                            .font(.caption)
+                            .foregroundStyle(Color.foundryInkSecondary)
+                        Text(comment.body)
+                        HStack(spacing: 16) {
+                            if comment.canEdit {
+                                Button("Edit") {
+                                    editingId = comment.id
+                                    draft = comment.body
+                                }
+                            }
+                            if comment.canDelete {
+                                Button("Delete", role: .destructive) {
+                                    viewModel.deleteComment(comment.id)
+                                }
+                                .disabled(state.busy)
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            } else if state.error == nil {
+                ProgressView()
+            }
+            TextField(editingId == nil ? "Add a comment" : "Edit comment", text: $draft, axis: .vertical)
+                .lineLimit(2...6)
+            HStack {
+                Button(editingId == nil ? "Comment" : "Save") {
+                    viewModel.saveComment(id: editingId, body: draft)
+                    editingId = nil
+                    draft = ""
+                }
+                .disabled(state.busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if editingId != nil {
+                    Spacer()
+                    Button("Cancel") {
+                        editingId = nil
+                        draft = ""
+                    }
+                }
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private static func byline(_ comment: CommentDto) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(comment.createdAt))
+        let when = date.formatted(date: .abbreviated, time: .shortened)
+        let edited = comment.updatedAt == nil ? "" : " · edited"
+        return "\(comment.username) · \(when)\(edited)"
+    }
+
+    private static func color(_ hex: String) -> Color {
+        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0x808080
+        return Color(
+            red: Double((value >> 16) & 0xff) / 255,
+            green: Double((value >> 8) & 0xff) / 255,
+            blue: Double(value & 0xff) / 255
+        )
+    }
+}
+
+// MARK: - Share link
+
+struct ShareRequest: Identifiable {
+    let path: String
+    let name: String
+    var id: String { path }
+}
+
+/// Creates a share link and copies it. The address cannot be asked for again.
+struct ShareLinkSheet: View {
+    @ObservedObject var viewModel: AppViewModel
+    let request: ShareRequest
+
+    @State private var password = ""
+    @State private var expiresInHours: Int32 = 0
+    @State private var downloadLimit = ""
+
+    private var creating: Bool { viewModel.shareState?.creating ?? false }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let link = viewModel.shareState?.createdLink {
+                    Section {
+                        Text(link)
+                            .font(FoundryType.mono(12, relativeTo: .caption))
+                            .textSelection(.enabled)
+                        Button("Copy link") {
+                            // Kept off other devices: whoever holds the link can open the files.
+                            UIPasteboard.general.setItems(
+                                [[UTType.plainText.identifier: link]],
+                                options: [.localOnly: true]
+                            )
+                            viewModel.postNotice("Link copied")
+                            viewModel.shareRequest = nil
+                        }
+                    } footer: {
+                        Text("Anyone with this link can view and download. Copy it now: it cannot be shown again.")
+                    }
+                } else {
+                    Section {
+                        SecureField("Password (optional)", text: $password)
+                            .textContentType(.newPassword)
+                        Picker("Expires after", selection: $expiresInHours) {
+                            Text("Never").tag(Int32(0))
+                            Text("1 day").tag(Int32(24))
+                            Text("7 days").tag(Int32(168))
+                            Text("30 days").tag(Int32(720))
+                        }
+                        TextField("Download limit (optional)", text: $downloadLimit)
+                            .keyboardType(.numberPad)
+                    }
+                    Section {
+                        Button(creating ? "Creating…" : "Create link") {
+                            viewModel.createShare(
+                                path: request.path,
+                                password: password,
+                                expiresInHours: expiresInHours,
+                                downloadLimit: downloadLimit
+                            )
+                        }
+                        .disabled(creating)
+                    } footer: {
+                        if let error = viewModel.shareState?.createError {
+                            Text(error).foregroundStyle(Color.foundryDanger)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Share \(request.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { viewModel.shareRequest = nil }
+                }
+            }
+        }
+    }
+}
+

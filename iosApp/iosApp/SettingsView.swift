@@ -32,7 +32,10 @@ struct SettingsView: View {
         }
         .background(Color.foundryGround.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .task { await viewModel.refreshCacheUsage() }
+        .task {
+            viewModel.refreshAccount()
+            await viewModel.refreshCacheUsage()
+        }
     }
 
     // MARK: - Header (same chevron back button as Files inside a folder)
@@ -81,6 +84,9 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader("Server")
             serverURLRow
+            if let account = viewModel.account {
+                accountRow(account)
+            }
             disconnectRow
         }
     }
@@ -122,6 +128,25 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func accountRow(_ account: Account) -> some View {
+        staticRow {
+            HStack(alignment: .center, spacing: 12) {
+                iconPlate("person.crop.circle")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Signed in as")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Color.foundryInk)
+                    Text("\(account.username) · \(account.role)")
+                        .font(FoundryType.mono(11.5, relativeTo: .caption))
+                        .foregroundStyle(Color.foundryInkSecondary)
+                        .lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var disconnectRow: some View {

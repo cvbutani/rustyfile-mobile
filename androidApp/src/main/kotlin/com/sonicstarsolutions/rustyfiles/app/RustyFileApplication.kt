@@ -38,7 +38,10 @@ class RustyFileApplication : Application() {
                 tempRoots = listOf(File(applicationContext.cacheDir, "open").absolutePath),
                 uploadStagingRoot = stagingRoot.absolutePath,
             ).also { it.stagedDirectories = stagingLedger::protectedDirectories },
-        )
+        ).also {
+            // Disconnect or another user: no staged file may be queued after the wipe.
+            it.beforeWipe = { uploadIntake.clear() }
+        }
     }
 
     val uploadIntake: UploadIntake by lazy {
@@ -59,11 +62,12 @@ class RustyFileApplication : Application() {
 
     /** In the application scope, so rotation cannot cancel the wipe halfway. */
     fun disconnectAndWipe() {
-        appScope.launch {
-            // First, so an upload still being staged cannot be queued after the wipe.
-            uploadIntake.clear()
-            container.disconnectAndWipe()
-        }
+        appScope.launch { container.disconnectAndWipe() }
+    }
+
+    /** In the application scope, so rotation cannot cancel a wipe halfway. */
+    fun refreshAccount() {
+        appScope.launch { container.authRepository.refreshAccount() }
     }
 
     /** True once the persisted session has been restored at cold start. */

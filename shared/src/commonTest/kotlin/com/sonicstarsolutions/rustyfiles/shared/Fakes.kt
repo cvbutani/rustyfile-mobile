@@ -1,5 +1,6 @@
 package com.sonicstarsolutions.rustyfiles.shared
 
+import com.sonicstarsolutions.rustyfiles.shared.auth.Account
 import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.auth.Session
 import com.sonicstarsolutions.rustyfiles.shared.auth.TokenStore
@@ -30,6 +31,7 @@ internal class FakeSettingsStore(
     override var serverUrl: String? = null,
     override var themeMode: ThemeMode = ThemeMode.SYSTEM,
     override var dataServerUrl: String? = null,
+    override var dataOwner: String? = null,
 ) : SettingsStore
 
 internal class TestDispatchers(private val dispatcher: CoroutineDispatcher) : DispatcherProvider {
@@ -52,6 +54,10 @@ internal class FakeAuthRepository(
         private set
     var lastInvalidatedToken: String? = null
         private set
+
+    override val account: StateFlow<Account?> = MutableStateFlow(null)
+
+    override suspend fun refreshAccount() = Unit
 
     override suspend fun restore() = Unit
 

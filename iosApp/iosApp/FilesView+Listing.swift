@@ -24,6 +24,17 @@ extension FilesView {
                 horizontalActions: isRegular
             )
             .padding(.top, isRegular ? 12 : 0)
+        } else if state.onlyPaths != nil && state.visibleItems.isEmpty && state.nextCursor == nil {
+            FoundryEmptyState(
+                icon: "tag",
+                tone: .neutral,
+                style: .screen,
+                title: "Nothing here has this tag",
+                message: "Choose another tag, or Any tag, to see the folder.",
+                primaryTitle: "Show everything",
+                primaryAction: { viewModel.setTagFilter(nil) },
+                horizontalActions: isRegular
+            )
         } else if state.items.isEmpty {
             FoundryEmptyState(
                 icon: "folder",
@@ -61,8 +72,8 @@ extension FilesView {
 
     @ViewBuilder
     var ledger: some View {
-        let dirs = state.items.filter { $0.isDir }
-        let files = state.items.filter { !$0.isDir }
+        let dirs = state.visibleItems.filter { $0.isDir }
+        let files = state.visibleItems.filter { !$0.isDir }
         if viewModel.isGridView {
             gridLedger(dirs: dirs, files: files)
         } else if isRegular {
@@ -71,6 +82,10 @@ extension FilesView {
             phoneLedger(dirs: dirs, files: files)
         }
         loadMoreFooter
+            // A tag filter covers the whole folder, not only the pages loaded so far.
+            .task(id: "\(state.onlyPaths != nil) \(state.nextCursor ?? "")") {
+                if state.onlyPaths != nil && state.nextCursor != nil { viewModel.loadMore() }
+            }
     }
 
     @ViewBuilder

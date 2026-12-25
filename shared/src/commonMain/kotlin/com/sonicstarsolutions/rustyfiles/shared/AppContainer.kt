@@ -4,6 +4,8 @@ import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.auth.StoredAuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.auth.TokenStore
 import com.sonicstarsolutions.rustyfiles.shared.auth.TokenValidator
+import com.sonicstarsolutions.rustyfiles.shared.core.AppError
+import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.DefaultDispatcherProvider
 import com.sonicstarsolutions.rustyfiles.shared.core.DispatcherProvider
 import com.sonicstarsolutions.rustyfiles.shared.data.BulkOperations
@@ -22,6 +24,13 @@ import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightDownloadQueue
 import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightUploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.HttpClientFactory
+import com.sonicstarsolutions.rustyfiles.shared.network.activity
+import com.sonicstarsolutions.rustyfiles.shared.network.createShare
+import com.sonicstarsolutions.rustyfiles.shared.network.listShares
+import com.sonicstarsolutions.rustyfiles.shared.network.revokeShare
+import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.presentation.annotations.AnnotationsStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.presentation.share.ShareStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.login.LoginStateHolder
@@ -36,6 +45,7 @@ import com.sonicstarsolutions.rustyfiles.shared.transfers.DownloadManager
 import com.sonicstarsolutions.rustyfiles.shared.transfers.FolderUploader
 import com.sonicstarsolutions.rustyfiles.shared.transfers.UploadManager
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.withContext
 
 /**
  * Manual dependency container for the shared module. One instance lives for the lifetime of the
@@ -49,10 +59,13 @@ class AppContainer(
     val settingsStore: SettingsStore,
     databaseDriverFactory: DatabaseDriverFactory,
     defaultServerUrl: String = DEFAULT_BASE_URL,
-    dispatchers: DispatcherProvider = DefaultDispatcherProvider,
+    private val dispatchers: DispatcherProvider = DefaultDispatcherProvider,
     cachePaths: CachePaths = CachePaths(),
 ) {
     private val database = RustyFileDatabase(databaseDriverFactory.createDriver())
+
+    /** Lets the platform drop what it holds itself, before the shared data goes. */
+    var beforeWipe: suspend () -> Unit = {}
 
     /** Reactive appearance preference (device-local, kept across disconnect). */
     val themeSettings: ThemeSettings = ThemeSettings(settingsStore)
@@ -70,7 +83,7 @@ class AppContainer(
             apiClientLazy.value.validateToken(serverUrl, token)
         },
         dispatchers = dispatchers,
-        onServerChanged = { wipeLocalData() },
+        onDataOwnerChanged = { wipeLocalData() },
     )
 
     private val apiClientLazy = lazy {
@@ -132,6 +145,48 @@ class AppContainer(
 
     val browseStateHolder: BrowseStateHolder = BrowseStateHolder(fileRepository, dispatchers)
 
+    val activityStateHolder: ActivityStateHolder = ActivityStateHolder(
+        fetch = { before ->
+            val serverUrl = authRepository.session.value?.serverUrl
+            val token = authRepository.currentToken()
+            if (serverUrl == null || token == null) {
+                AppResult.Failure(AppError.Validation("Not connected"))
+            } else {
+                apiClientLazy.value.activity(serverUrl, token, before)
+            }
+        },
+        dispatchers = dispatchers,
+    )
+
+    val annotationsStateHolder: AnnotationsStateHolder = AnnotationsStateHolder(
+        api = { apiClientLazy.value },
+        connection = {
+            val serverUrl = authRepository.session.value?.serverUrl
+            val token = authRepository.currentToken()
+            if (serverUrl == null || token == null) null else serverUrl to token
+        },
+        dispatchers = dispatchers,
+    )
+
+    val shareStateHolder: ShareStateHolder = ShareStateHolder(
+        list = { signedIn { serverUrl, token -> apiClientLazy.value.listShares(serverUrl, token) } },
+        add = { body -> signedIn { serverUrl, token -> apiClientLazy.value.createShare(serverUrl, token, body) } },
+        remove = { id -> signedIn { serverUrl, token -> apiClientLazy.value.revokeShare(serverUrl, token, id) } },
+        dispatchers = dispatchers,
+    )
+
+    private suspend fun <T> signedIn(
+        call: suspend (serverUrl: String, token: String) -> AppResult<T>,
+    ): AppResult<T> {
+        val serverUrl = authRepository.session.value?.serverUrl
+        val token = authRepository.currentToken()
+        return if (serverUrl == null || token == null) {
+            AppResult.Failure(AppError.Validation("Not connected"))
+        } else {
+            call(serverUrl, token)
+        }
+    }
+
     /**
      * Explicit disconnect: ends the session and drops every server-derived artifact on this
      * device (cached listings, transfer queues, staged files). Pending TUS uploads are
@@ -148,10 +203,18 @@ class AppContainer(
         wipeLocalData(cancelUploadsWith = connection)
     }
 
-    /** Drops cached listings, transfer queues and staged files. */
+    /** Drops cached listings, screen state, transfer queues and staged files. */
     private suspend fun wipeLocalData(cancelUploadsWith: Pair<String, String>? = null) {
+        beforeWipe()
         uploadManager.clearAll(cancelWith = cancelUploadsWith)
-        fileCache.reset()
+        withContext(dispatchers.main) {
+            browseStateHolder.reset()
+            libraryStateHolder.reset()
+            activityStateHolder.reset()
+            annotationsStateHolder.reset()
+            shareStateHolder.reset()
+        }
+        syncEngine.reset { fileCache.reset() }
         thumbnailLoader.clear()
         downloadManager.clearAll()
         cacheMaintenance.wipeAll()
@@ -171,6 +234,9 @@ class AppContainer(
         loginStateHolder.clear()
         browseStateHolder.clear()
         libraryStateHolder.clear()
+        activityStateHolder.clear()
+        annotationsStateHolder.clear()
+        shareStateHolder.clear()
         uploadManager.clear()
         downloadManager.clear()
         if (httpClientLazy.isInitialized()) {

@@ -10,8 +10,12 @@ import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.data.BulkOperations
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.data.LibraryRepository
+import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityUiState
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryUiState
+import com.sonicstarsolutions.rustyfiles.shared.presentation.share.ShareStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.presentation.share.ShareUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +28,8 @@ class LibraryViewModel(
     authRepository: AuthRepository,
     bulkOperations: BulkOperations,
     onFilesChanged: () -> Unit,
+    private val activityStateHolder: ActivityStateHolder,
+    private val shareStateHolder: ShareStateHolder,
 ) : ViewModel() {
     val state: StateFlow<LibraryUiState> = stateHolder.state
 
@@ -79,6 +85,23 @@ class LibraryViewModel(
         }
     }
 
+    val activity: StateFlow<ActivityUiState> = activityStateHolder.state
+
+    fun refreshActivity() = activityStateHolder.refresh()
+
+    fun loadOlderActivity() = activityStateHolder.loadOlder()
+
+    val shares: StateFlow<ShareUiState> = shareStateHolder.state
+
+    fun refreshShares() = shareStateHolder.refresh()
+
+    fun createShare(path: String, password: String, expiresInHours: Int, downloadLimit: String) =
+        shareStateHolder.create(path, password, expiresInHours, downloadLimit)
+
+    fun revokeShare(id: Long) = shareStateHolder.revoke(id)
+
+    fun dismissShare() = shareStateHolder.dismissCreate()
+
     fun loadVersions(path: String) = stateHolder.loadVersions(path)
 
     fun toggleFavorite(path: String) = stateHolder.toggleFavorite(path)
@@ -93,10 +116,20 @@ class LibraryViewModel(
             repository: LibraryRepository,
             authRepository: AuthRepository,
             bulkOperations: BulkOperations,
+            activityStateHolder: ActivityStateHolder,
+            shareStateHolder: ShareStateHolder,
             onFilesChanged: () -> Unit,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                LibraryViewModel(stateHolder, repository, authRepository, bulkOperations, onFilesChanged)
+                LibraryViewModel(
+                    stateHolder,
+                    repository,
+                    authRepository,
+                    bulkOperations,
+                    onFilesChanged,
+                    activityStateHolder,
+                    shareStateHolder,
+                )
             }
         }
     }

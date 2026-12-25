@@ -12,6 +12,7 @@ import com.sonicstarsolutions.rustyfiles.shared.network.dto.VersionDto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,6 +126,12 @@ class LibraryStateHolder(
                 }
             }
         }
+    }
+
+    /** Forgets everything loaded (sign-out, another user). */
+    fun reset() {
+        scope.coroutineContext.cancelChildren()
+        _state.value = LibraryUiState()
     }
 
     fun clear() {

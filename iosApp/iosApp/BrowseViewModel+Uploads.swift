@@ -143,6 +143,8 @@ extension AppViewModel {
         guard !urls.isEmpty else { return }
         // Capture the current browse directory once for the whole batch.
         let targetDirectory = container.browseStateHolder.state.value.path
+        // Goes up when local data is wiped; these files then belong to the previous user.
+        let wipes = container.uploadManager.wipeCount
 
         Task { @MainActor in
             var copies: [URL] = []
@@ -166,6 +168,11 @@ extension AppViewModel {
                let success = result as? AppResultSuccess<AnyObject>,
                let names = success.value as? Set<String> {
                 taken = names
+            }
+
+            guard wipes == container.uploadManager.wipeCount else {
+                copies.forEach { discardUploadCopy($0) }
+                return
             }
 
             var queued = 0
@@ -203,12 +210,14 @@ extension AppViewModel {
         guard count > 0 else { return }
         let items = Array(uploadConflicts.prefix(count))
         uploadConflicts.removeFirst(count)
+        let wipes = container.uploadManager.wipeCount
 
         Task { @MainActor in
             var queued = 0
             var resolved = false
             var lastFailure: String?
             for item in items {
+                guard wipes == container.uploadManager.wipeCount else { return }
                 switch item.source {
                 case .picked(let localURL):
                     guard let conflict else {

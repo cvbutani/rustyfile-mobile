@@ -7,3 +7,14 @@ package com.sonicstarsolutions.rustyfiles.shared.auth
 data class Session(
     val serverUrl: String,
 )
+
+/** The signed-in user, from `/api/auth/me`. */
+data class Account(
+    val id: Long,
+    val username: String,
+    val role: String,
+    val createdAt: String,
+) {
+    /** Identifies whose local data this is; survives a rename, differs for a recreated account. */
+    val owner: String get() = "$id:$createdAt"
+}

@@ -63,6 +63,8 @@ enum LibrarySection: Int, Hashable, CaseIterable {
     case recent
     case trash
     case versions
+    case activity
+    case links
 }
 
 /// SwiftUI state for the text editor screen.
@@ -438,6 +440,13 @@ final class AppViewModel: ObservableObject {
     var pendingLibraryOpen: String?
 
     @Published private(set) var session: Session?
+    /// Who is signed in; nil until the server answers, or when it is too old to say.
+    @Published private(set) var account: Account?
+    @Published private(set) var activityState: ActivityUiState?
+    @Published private(set) var annotationsState: AnnotationsUiState?
+    @Published private(set) var shareState: ShareUiState?
+    /// The file or folder whose share sheet is open.
+    @Published var shareRequest: ShareRequest?
     /// True after the persisted session has been restored and observed for the first time.
     @Published private(set) var startupReady = false
     private var didFinishStartup = false
@@ -539,7 +548,44 @@ final class AppViewModel: ObservableObject {
         Task { await self.observeThemeMode() }
         Task { await self.observeUploads() }
         Task { await self.observeDownloads() }
+        Task { await self.observeAccount() }
+        Task { await self.observeActivityState() }
+        Task { await self.observeAnnotations() }
+        Task { await self.observeShareState() }
         await observeSession()
+    }
+
+    private func observeAccount() async {
+        for await account in container.authRepository.account {
+            self.account = account
+        }
+    }
+
+    private func observeActivityState() async {
+        for await state in container.activityStateHolder.state {
+            self.activityState = state
+        }
+    }
+
+    private func observeAnnotations() async {
+        for await state in container.annotationsStateHolder.state {
+            // Nothing may stay selected out of sight.
+            if state.filter != annotationsState?.filter { selectedPaths = nil }
+            self.annotationsState = state
+            container.browseStateHolder.showOnly(paths: state.filteredPaths)
+        }
+    }
+
+    private func observeShareState() async {
+        for await state in container.shareStateHolder.state {
+            self.shareState = state
+        }
+    }
+
+    func refreshAccount() {
+        Task { @MainActor in
+            try? await container.authRepository.refreshAccount()
+        }
     }
 
     private func observeThemeMode() async {
@@ -553,6 +599,7 @@ final class AppViewModel: ObservableObject {
         for await session in container.authRepository.session {
             self.session = session
             if let session {
+                refreshAccount()
                 // The shared browse holder refreshes on creation, which happens before login.
                 // Refresh again when a session becomes available so login/restore lands on a listing.
                 if !wasConnected {
@@ -569,6 +616,8 @@ final class AppViewModel: ObservableObject {
                 wasConnected = true
             } else {
                 wasConnected = false
+                // URLSession caches by URL alone, so another user could be answered from it.
+                URLCache.shared.removeAllCachedResponses()
                 editor = nil
                 imagePreview = nil
                 closeMediaPlayer()
@@ -582,6 +631,7 @@ final class AppViewModel: ObservableObject {
                 namePromptText = ""
                 deletePrompt = nil
                 moveRequest = nil
+                shareRequest = nil
                 diskSpace = nil
                 uploadConflicts = []
                 askedUploadConflictIds = []
@@ -840,6 +890,7 @@ final class AppViewModel: ObservableObject {
         namePromptText = ""
         deletePrompt = nil
         moveRequest = nil
+        shareRequest = nil
         diskSpace = nil
         externalOpenPrompt = nil
         selectedTab = .files

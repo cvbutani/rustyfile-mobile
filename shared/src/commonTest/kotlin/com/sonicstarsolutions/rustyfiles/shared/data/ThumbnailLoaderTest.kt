@@ -98,6 +98,14 @@ class ThumbnailLoaderTest {
     }
 
     @Test
+    fun videosAreRequested() = runTest {
+        val loader = loader()
+
+        assertNotNull(loader.load(image("a.mp4", mime = "video/mp4")))
+        assertEquals(listOf("a.mp4" to 256), requests)
+    }
+
+    @Test
     fun nonImagesAreNeverRequestedAndClearForgetsEverything() = runTest {
         val loader = loader()
         assertNull(loader.load(image("a.txt", mime = "text/plain")))

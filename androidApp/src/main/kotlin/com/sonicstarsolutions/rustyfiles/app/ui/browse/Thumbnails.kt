@@ -60,7 +60,7 @@ internal fun Thumbnail(
     val memory = LocalThumbnailMemory.current
     val image by produceState(memory.get(entry), entry.path, entry.modified, entry.size) {
         value = memory.get(entry)
-        if (value != null || entry.isDir || !FileKinds.isImage(entry)) return@produceState
+        if (value != null || !FileKinds.hasThumbnail(entry)) return@produceState
         delay(SETTLE_MS)
         val bytes = source(entry) ?: return@produceState
         value = withContext(Dispatchers.Default) {

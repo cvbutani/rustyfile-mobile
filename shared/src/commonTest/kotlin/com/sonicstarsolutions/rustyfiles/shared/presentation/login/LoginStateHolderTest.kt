@@ -28,7 +28,7 @@ class LoginStateHolderTest {
         val repository = StoredAuthRepository(
             FakeTokenStore(),
             FakeSettingsStore(),
-            TokenValidator { _, _ -> AppResult.Success(Unit) },
+            TokenValidator { _, _ -> AppResult.Success(null) },
             dispatchers,
         )
         val holder = LoginStateHolder(repository, "http://srv", dispatchers)
@@ -105,7 +105,7 @@ class LoginStateHolderTest {
             FakeSettingsStore(),
             TokenValidator { _, _ ->
                 called = true
-                AppResult.Success(Unit)
+                AppResult.Success(null)
             },
             dispatchers,
         )
@@ -127,7 +127,7 @@ class LoginStateHolderTest {
         val repository = StoredAuthRepository(
             FakeTokenStore("rf_old"),
             FakeSettingsStore("http://srv"),
-            TokenValidator { _, _ -> AppResult.Success(Unit) },
+            TokenValidator { _, _ -> AppResult.Success(null) },
             dispatchers,
         )
         repository.restore()
@@ -152,7 +152,7 @@ class LoginStateHolderTest {
         val repository = StoredAuthRepository(
             FakeTokenStore("rf_old"),
             FakeSettingsStore("http://srv"),
-            TokenValidator { _, _ -> AppResult.Success(Unit) },
+            TokenValidator { _, _ -> AppResult.Success(null) },
             dispatchers,
         )
         repository.restore()
@@ -179,7 +179,7 @@ class LoginStateHolderTest {
             FakeSettingsStore(),
             TokenValidator { _, _ ->
                 calls++
-                AppResult.Success(Unit)
+                AppResult.Success(null)
             },
             dispatchers,
         )
@@ -204,7 +204,7 @@ class LoginStateHolderTest {
         val repository = StoredAuthRepository(
             FakeTokenStore(),
             FakeSettingsStore(),
-            TokenValidator { _, _ -> AppResult.Success(Unit) },
+            TokenValidator { _, _ -> AppResult.Success(null) },
             dispatchers,
         )
         val holder = LoginStateHolder(repository, "HTTPS://srv", dispatchers)

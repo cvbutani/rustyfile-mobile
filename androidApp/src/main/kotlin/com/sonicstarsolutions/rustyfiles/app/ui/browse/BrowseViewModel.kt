@@ -18,6 +18,7 @@ import com.sonicstarsolutions.rustyfiles.shared.domain.SearchScope
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
 import com.sonicstarsolutions.rustyfiles.shared.domain.FileKinds
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
+import com.sonicstarsolutions.rustyfiles.shared.presentation.annotations.AnnotationsStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseUiState
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
@@ -52,6 +53,7 @@ class BrowseViewModel(
     private val fileMover: FileMover,
     thumbnailLoader: ThumbnailLoader,
     bulkOperations: BulkOperations,
+    internal val annotations: AnnotationsStateHolder,
 ) : ViewModel() {
     val thumbnails: ThumbnailSource = { entry -> thumbnailLoader.load(entry) }
 
@@ -97,7 +99,7 @@ class BrowseViewModel(
     }
 
     fun selectAll() {
-        _selection.value = stateHolder.state.value.items.mapTo(mutableSetOf()) { it.path }
+        _selection.value = stateHolder.state.value.visibleItems.mapTo(mutableSetOf()) { it.path }
     }
 
     fun clearSelection() {
@@ -105,7 +107,7 @@ class BrowseViewModel(
     }
 
     private fun selected(): List<FileEntryDto> =
-        stateHolder.state.value.items.filter { it.path in _selection.value }
+        stateHolder.state.value.visibleItems.filter { it.path in _selection.value }
 
     fun moveSelection() = mover.startBulk(selected(), copy = false)
 
@@ -126,6 +128,15 @@ class BrowseViewModel(
 
     init {
         stateHolder.setSort(preferences.sort)
+        viewModelScope.launch {
+            annotations.state.map { it.filteredPaths }.distinctUntilChanged().collect {
+                stateHolder.showOnly(it)
+            }
+        }
+        viewModelScope.launch {
+            // Nothing may stay selected out of sight.
+            annotations.state.map { it.filter }.distinctUntilChanged().drop(1).collect { clearSelection() }
+        }
         viewModelScope.launch {
             // A selection belongs to the listing it was made in.
             stateHolder.state
@@ -258,6 +269,7 @@ class BrowseViewModel(
             fileMover: FileMover,
             thumbnailLoader: ThumbnailLoader,
             bulkOperations: BulkOperations,
+            annotations: AnnotationsStateHolder,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 BrowseViewModel(
@@ -275,6 +287,7 @@ class BrowseViewModel(
                     fileMover,
                     thumbnailLoader,
                     bulkOperations,
+                    annotations,
                 )
             }
         }

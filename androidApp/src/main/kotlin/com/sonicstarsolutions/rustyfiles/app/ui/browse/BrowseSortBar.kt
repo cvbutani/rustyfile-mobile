@@ -33,6 +33,9 @@ internal fun ListingBar(
     gridView: Boolean,
     onOpenSort: () -> Unit,
     onToggleGrid: () -> Unit,
+    /** Name of the tag filter, or `null` when there are no tags. */
+    tagLabel: String?,
+    onOpenTags: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = FoundryTheme.colors
@@ -53,6 +56,16 @@ internal fun ListingBar(
             )
         }
         Spacer(Modifier.weight(1f))
+        if (tagLabel != null) {
+            Text(
+                text = tagLabel,
+                style = FoundryTheme.type.monoMeta.copy(color = colors.inkSecondary),
+                maxLines = 1,
+                modifier = Modifier
+                    .clickable(role = Role.Button, onClickLabel = "Filter by tag", onClick = onOpenTags)
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
+            )
+        }
         FoundryIconButton(
             icon = if (gridView) FoundryIcons.ViewList else FoundryIcons.GridView,
             contentDescription = if (gridView) "Show as list" else "Show as grid",

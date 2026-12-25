@@ -13,6 +13,74 @@ extension AppViewModel {
         container.libraryStateHolder.refresh()
     }
 
+    func refreshActivity() {
+        container.activityStateHolder.refresh()
+    }
+
+    func loadOlderActivity() {
+        container.activityStateHolder.loadOlder()
+    }
+
+    // MARK: - Tags and comments
+
+    func refreshTags() {
+        container.annotationsStateHolder.refresh()
+    }
+
+    func setTagFilter(_ id: Int64?) {
+        container.annotationsStateHolder.setFilter(tagId: id.map { KotlinLong(value: $0) })
+    }
+
+    func openDetails(path: String) {
+        container.annotationsStateHolder.open(path: path)
+    }
+
+    func closeDetails() {
+        container.annotationsStateHolder.close()
+    }
+
+    func setTagged(_ id: Int64, on: Bool) {
+        container.annotationsStateHolder.setTagged(tagId: id, on: on)
+    }
+
+    func createTag(name: String, color: String) {
+        container.annotationsStateHolder.createTag(name: name, color: color)
+    }
+
+    func saveComment(id: Int64?, body: String) {
+        if let id {
+            container.annotationsStateHolder.editComment(id: id, body: body)
+        } else {
+            container.annotationsStateHolder.addComment(body: body)
+        }
+    }
+
+    func deleteComment(_ id: Int64) {
+        container.annotationsStateHolder.deleteComment(id: id)
+    }
+
+    func refreshShares() {
+        container.shareStateHolder.refresh()
+    }
+
+    func requestShare(path: String, name: String) {
+        container.shareStateHolder.dismissCreate()
+        shareRequest = ShareRequest(path: path, name: name)
+    }
+
+    func createShare(path: String, password: String, expiresInHours: Int32, downloadLimit: String) {
+        container.shareStateHolder.create(
+            path: path,
+            password: password,
+            expiresInHours: expiresInHours,
+            downloadLimit: downloadLimit
+        )
+    }
+
+    func revokeShare(id: Int64) {
+        container.shareStateHolder.revoke(id: id)
+    }
+
     func toggleFavorite(path: String, announce: Bool = false) {
         let wasFavourite = libraryState.favorites.contains(path)
         container.libraryStateHolder.toggleFavorite(path: path)
