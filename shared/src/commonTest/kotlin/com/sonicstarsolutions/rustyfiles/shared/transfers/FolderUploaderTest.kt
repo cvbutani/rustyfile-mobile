@@ -50,6 +50,7 @@ class FolderUploaderTest {
     private fun TestScope.uploader(
         dropCreates: Boolean = false,
         existingDirs: Set<String> = emptySet(),
+        existingFiles: Set<String> = emptySet(),
     ): FolderUploader {
         val json = headersOf(HttpHeaders.ContentType, "application/json")
         val engine = MockEngine { request ->
@@ -59,7 +60,9 @@ class FolderUploaderTest {
                     if (dropCreates) throw IllegalStateException("connection reset")
                     // Like the server: one level per request.
                     val parent = path.substringBeforeLast('/', "")
-                    if (path in existingDirs) {
+                    if (existingFiles.any { path.startsWith("$it/") }) {
+                        respond("""{"error":"Not a directory"}""", HttpStatusCode.InternalServerError, json)
+                    } else if (path in existingDirs || path in existingFiles) {
                         respond("""{"error":"Directory already exists"}""", HttpStatusCode.Conflict, json)
                     } else if (parent != "dst" && parent.isNotEmpty() && parent !in created + existingDirs) {
                         respond("""{"error":"Parent directory does not exist"}""", HttpStatusCode.NotFound, json)
@@ -68,6 +71,11 @@ class FolderUploaderTest {
                     respond("""{"message":"ok"}""", HttpStatusCode.Created, json)
                     }
                 }
+                path in existingFiles -> respond(
+                    """{"name":"f","path":"$path","is_dir":false,"size":1,"modified":"m"}""",
+                    HttpStatusCode.OK,
+                    json,
+                )
                 path in existingDirs && request.url.encodedPath.startsWith("/api/fs/") -> respond(
                     """{"path":"$path","items":[]}""",
                     HttpStatusCode.OK,
@@ -128,6 +136,43 @@ class FolderUploaderTest {
         assertEquals(listOf("dst/a/sub", "dst/a/x", "dst/a/sub/deeper", "dst/a/x/emptyleaf"), created)
         // "a" was already there, which is not an error.
         assertEquals(List(5) { BulkOutcome.DONE }, result.folders.map { it.outcome })
+    }
+
+    @Test
+    fun aFileHoldingTheTargetNameFailsThatFolderOnly() = runTest {
+        val result = uploader(existingFiles = setOf("dst/a"))
+            .enqueue("dst", emptyList(), listOf("a", "b/c"), UploadConflict.FAIL)
+
+        assertEquals(listOf("dst/b", "dst/b/c"), created)
+        assertEquals(
+            listOf("dst/a" to BulkOutcome.FAILED, "dst/b" to BulkOutcome.DONE, "dst/b/c" to BulkOutcome.DONE),
+            result.folders.map { it.path to it.outcome },
+        )
+    }
+
+    @Test
+    fun aFileHoldingAnAncestorNameFailsItsDescendantsWithoutSendingThem() = runTest {
+        val result = uploader(existingFiles = setOf("dst/a"))
+            .enqueue("dst", emptyList(), listOf("a/x/y", "b/c"), UploadConflict.FAIL)
+
+        assertEquals(listOf("dst/b", "dst/b/c"), created)
+        assertEquals(
+            mapOf(
+                "dst/a" to BulkOutcome.FAILED,
+                "dst/b" to BulkOutcome.DONE,
+                "dst/a/x" to BulkOutcome.FAILED,
+                "dst/b/c" to BulkOutcome.DONE,
+                "dst/a/x/y" to BulkOutcome.FAILED,
+            ),
+            result.folders.associate { it.path to it.outcome },
+        )
+    }
+
+    @Test
+    fun replaceWithoutAKnownTakenSetAppliesToEveryFile() = runTest {
+        uploader().enqueue("dst", selection, emptyList(), UploadConflict.REPLACE, taken = null)
+
+        assertEquals(List(2) { UploadConflict.REPLACE }, queue.tasks.values.map { it.conflict })
     }
 
     @Test

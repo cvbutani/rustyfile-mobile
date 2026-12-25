@@ -54,6 +54,9 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
+            stateHolder.state.collect { trash.prune(it.trash) }
+        }
+        viewModelScope.launch {
             authRepository.session.collect { session ->
                 // Another server's numbers must not survive a disconnect.
                 if (session == null) {

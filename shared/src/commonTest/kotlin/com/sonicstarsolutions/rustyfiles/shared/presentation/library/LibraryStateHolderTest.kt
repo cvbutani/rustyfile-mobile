@@ -60,8 +60,13 @@ private class FakeLibraryRepository : LibraryRepository {
     override suspend fun diskSpace() = check(
         com.sonicstarsolutions.rustyfiles.shared.network.dto.DiskSpaceDto(100, 40),
     )
+    var versionEntries = 1L
     override suspend fun systemStats() = check(
-        com.sonicstarsolutions.rustyfiles.shared.network.dto.SystemStatsDto(files = 1, totalBytes = 42),
+        com.sonicstarsolutions.rustyfiles.shared.network.dto.SystemStatsDto(
+            files = 1,
+            totalBytes = 42,
+            versionEntries = versionEntries,
+        ),
     )
 }
 
@@ -137,6 +142,21 @@ class LibraryStateHolderTest {
 
         assertEquals("docs/readme.txt", repository.versionsQuery)
         assertEquals("docs/readme.txt", holder.state.value.versionsPath)
+        holder.clear()
+    }
+
+    @Test
+    fun restoringAVersionRefreshesTheStats() = runTest {
+        val repository = FakeLibraryRepository()
+        val holder = holder(repository, StandardTestDispatcher(testScheduler))
+        holder.refresh()
+        advanceUntilIdle()
+
+        repository.versionEntries = 2
+        holder.restoreVersion(10)
+        advanceUntilIdle()
+
+        assertEquals(2, holder.state.value.stats?.versionEntries)
         holder.clear()
     }
 

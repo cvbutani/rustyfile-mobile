@@ -51,6 +51,15 @@ class TrashController(
         _state.update { it.copy(selection = entries.mapTo(mutableSetOf()) { entry -> entry.id }) }
     }
 
+    /** Drops selected ids that a reload no longer lists. */
+    fun prune(entries: List<TrashEntryDto>) {
+        _state.update {
+            val selection = it.selection ?: return@update it
+            val listed = entries.mapTo(mutableSetOf()) { entry -> entry.id }
+            it.copy(selection = selection.filterTo(mutableSetOf()) { id -> id in listed })
+        }
+    }
+
     fun restore(entries: List<TrashEntryDto>, rename: Boolean = false) {
         if (entries.isEmpty() || busy()) return
         val earlier = if (rename) _state.value.report else null

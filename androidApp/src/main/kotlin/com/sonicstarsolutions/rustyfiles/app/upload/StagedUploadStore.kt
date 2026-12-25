@@ -64,13 +64,13 @@ class StagedUploadStore(context: Context) : LedgerStore {
             .put("files", files)
             .put("emptyFolders", JSONArray(folder.emptyFolders))
             .putOpt("conflict", folder.conflict?.name)
-            .put("taken", JSONArray(folder.taken))
+            .putOpt("taken", folder.taken?.let { JSONArray(it) })
     }
 
     private fun folder(json: JSONObject): StagedFolder {
         val files = json.getJSONArray("files")
         val empty = json.getJSONArray("emptyFolders")
-        val taken = json.optJSONArray("taken") ?: JSONArray()
+        val taken = json.optJSONArray("taken")
         return StagedFolder(
             id = json.getString("id"),
             name = json.getString("name"),
@@ -82,7 +82,7 @@ class StagedUploadStore(context: Context) : LedgerStore {
             },
             emptyFolders = List(empty.length()) { empty.getString(it) },
             conflict = json.optString("conflict").takeIf { it.isNotEmpty() }?.let(UploadConflict::valueOf),
-            taken = List(taken.length()) { taken.getString(it) }.toSet(),
+            taken = taken?.let { names -> List(names.length()) { names.getString(it) }.toSet() },
         )
     }
 

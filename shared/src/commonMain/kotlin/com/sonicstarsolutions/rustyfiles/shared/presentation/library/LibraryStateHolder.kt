@@ -121,6 +121,7 @@ class LibraryStateHolder(
                 is AppResult.Success -> {
                     val path = _state.value.versionsPath
                     if (path != null) loadVersions(path)
+                    refreshStats()
                 }
             }
         }
@@ -128,6 +129,12 @@ class LibraryStateHolder(
 
     fun clear() {
         scope.cancel()
+    }
+
+    /** A restore adds a version; on failure the old numbers stay until the next refresh. */
+    private suspend fun refreshStats() {
+        val result = repository.systemStats()
+        if (result is AppResult.Success) _state.update { it.copy(stats = result.value) }
     }
 
     private suspend fun refreshTrash() {

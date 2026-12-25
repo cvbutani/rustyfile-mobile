@@ -32,7 +32,10 @@ data class FolderFileResult(
 data class FolderUploadResult(
     /** One per file, in the order given. */
     val files: List<FolderFileResult>,
-    /** One per folder that had to be created, by its full server path. */
+    /**
+     * One per folder needed, ancestors included, parents first, by its full server path. A
+     * folder that was already there is [BulkOutcome.DONE].
+     */
     val folders: List<PathResult>,
 )
 
@@ -140,6 +143,7 @@ class FolderUploader(
         val token = authRepository.currentToken()
         val results = mutableListOf<PathResult>()
         var stopped = false
+        val failed = mutableSetOf<String>()
         for (folder in wanted) {
             val path = join(destination, folder)
             val result = when {
@@ -147,9 +151,13 @@ class FolderUploader(
                 serverUrl == null || token == null ->
                     PathResult(path, BulkOutcome.FAILED, error = "Not connected")
                 stopped -> PathResult(path, BulkOutcome.NOT_SENT)
+                // Not sent: below a file the server answers 500, which would stop the run.
+                folder.substringBeforeLast('/', "") in failed ->
+                    PathResult(path, BulkOutcome.FAILED, error = NO_PARENT)
                 else -> createFolder(serverUrl, token, path)
             }
             if (result.outcome == BulkOutcome.UNKNOWN) stopped = true
+            if (result.outcome == BulkOutcome.FAILED) failed += folder
             results += result
         }
         return results
@@ -183,5 +191,6 @@ class FolderUploader(
 
     private companion object {
         const val INVALID_PATH = "Invalid file or folder name"
+        const val NO_PARENT = "The parent folder couldn't be created"
     }
 }

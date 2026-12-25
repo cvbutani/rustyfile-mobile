@@ -86,4 +86,20 @@ class BulkControllerTest {
         assertEquals(listOf(listOf(1L, 2L) to false, listOf(2L) to true), renamed)
         assertNull(trash.state.value.report)
     }
+
+    @Test
+    fun pruneDropsSelectedIdsNoLongerListed() {
+        val trash = TrashController(
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            restore = { _, _ -> TrashBulkResult(emptyList()) },
+            empty = { TrashBulkResult(emptyList()) },
+            onChanged = {},
+            onNotice = {},
+        )
+        val entries = listOf(1L, 2L).map { TrashEntryDto(it, "f$it", false, 1, 0) }
+        trash.startSelecting()
+        trash.selectAll(entries)
+        trash.prune(entries.drop(1))
+        assertEquals(setOf(2L), trash.state.value.selection)
+    }
 }
