@@ -20,6 +20,8 @@ struct MovePickerSheet: View {
     @State private var loadError: String?
     @State private var moveError: String?
     @State private var conflict: MoveResultConflict?
+    /// Folder the conflict was reported for; the resolution must target this one.
+    @State private var conflictFolder = ""
     @State private var reloadToken = 0
 
     private var entry: FileEntryDto { request.entry }
@@ -45,6 +47,7 @@ struct MovePickerSheet: View {
                         FoundryActionRow(systemImage: "arrow.turn.left.up", title: "Up one folder") {
                             folder = parent(of: folder)
                         }
+                        .disabled(moving)
                         .padding(.horizontal, 8)
                     }
                     folderList
@@ -59,7 +62,7 @@ struct MovePickerSheet: View {
                         .disabled(moving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Move here") { move(.fail) }
+                    Button("Move here") { move(.fail, into: folder) }
                         .disabled(moving || loading || !mover.canMoveInto(entry: entry, folder: folder))
                 }
             }
@@ -67,9 +70,9 @@ struct MovePickerSheet: View {
         .interactiveDismissDisabled(moving)
         .task(id: "\(folder)|\(reloadToken)") { await load() }
         .alert("Name already taken", isPresented: conflictBinding, presenting: conflict) { found in
-            Button("Keep both") { move(.keepBoth) }
+            Button("Keep both") { move(.keepBoth, into: conflictFolder) }
             if found.canReplace {
-                Button("Replace permanently", role: .destructive) { move(.replacePermanently) }
+                Button("Replace permanently", role: .destructive) { move(.replacePermanently, into: conflictFolder) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { found in
@@ -146,9 +149,8 @@ struct MovePickerSheet: View {
         loading = false
     }
 
-    private func move(_ resolution: MoveConflict) {
+    private func move(_ resolution: MoveConflict, into destination: String) {
         guard !moving else { return }
-        let destination = folder
         conflict = nil
         moveError = nil
         moving = true
@@ -160,6 +162,7 @@ struct MovePickerSheet: View {
                 case .moved:
                     viewModel.finishMove()
                 case .conflict(let found):
+                    conflictFolder = destination
                     conflict = found
                 case .failed(let failure):
                     moveError = viewModel.message(for: failure.error)
