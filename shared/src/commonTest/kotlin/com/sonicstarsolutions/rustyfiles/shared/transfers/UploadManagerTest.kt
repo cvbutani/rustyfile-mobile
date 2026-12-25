@@ -6,6 +6,7 @@ import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.isRateLimited
 import com.sonicstarsolutions.rustyfiles.shared.core.isUnauthorized
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadConflict
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
@@ -32,6 +33,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -490,6 +492,27 @@ class UploadManagerTest {
     }
 
     @Test
+    fun differentFilesWithTheSameNameAndSizeAreBothQueued() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        for (dir in listOf("/data/1", "/data/2")) {
+            fs.createDirectories(dir.toPath())
+            fs.write("$dir/same.bin".toPath()) { write(ByteArray(4)) }
+        }
+        val (manager, queue) = manager(fs, dispatcher) {
+            respond("", HttpStatusCode.NotFound)
+        }
+
+        for (mode in UploadConflict.entries) {
+            manager.enqueue("/data/1/same.bin", "", mode)
+            manager.enqueue("/data/2/same.bin", "", mode)
+        }
+
+        assertEquals(UploadConflict.entries.size * 2, queue.tasks.size)
+        manager.clear()
+    }
+
+    @Test
     fun enqueueRejectsUnreadableFiles() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val (manager, _) = manager(FakeFileSystem(), dispatcher) {
@@ -614,6 +637,195 @@ class UploadManagerTest {
 
         assertEquals(listOf("/api/tus/tus-123"), cancelled)
         assertTrue(queue.tasks.isEmpty())
+        manager.clear()
+    }
+
+    @Test
+    fun uploadsAnEmptyFileWithoutSendingChunks() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/empty.txt".toPath()) { }
+
+        var length: String? = null
+        var patchCount = 0
+        val (manager, queue) = manager(fs, dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Post -> {
+                    length = request.headers["Upload-Length"]
+                    respond("", HttpStatusCode.Created, headersOf(HttpHeaders.Location, "/api/tus/empty"))
+                }
+                else -> {
+                    patchCount++
+                    respond("", HttpStatusCode.NotFound)
+                }
+            }
+        }
+
+        val task = assertIs<AppResult.Success<UploadTask>>(manager.enqueue("/data/empty.txt", "")).value
+        assertIs<AppResult.Success<Unit>>(manager.processQueue())
+        advanceUntilIdle()
+
+        assertEquals("0", length)
+        assertEquals(0, patchCount)
+        val stored = queue.byId(task.id)!!
+        assertEquals(UploadState.COMPLETED, stored.state)
+        assertEquals(1f, stored.progress)
+        manager.clear()
+    }
+
+    private fun conflictFileSystem(): FakeFileSystem = FakeFileSystem().apply {
+        createDirectories("/data".toPath())
+        write("/data/a.txt".toPath()) { write(ByteArray(4)) }
+    }
+
+    private fun HttpRequestData.conflictMode(): String? = headers["Upload-Metadata"]
+        ?.split(',')
+        ?.firstOrNull { it.startsWith("conflict ") }
+        ?.let { Base64.Default.decode(it.removePrefix("conflict ")).decodeToString() }
+
+    @Test
+    fun uploadSendsTheChosenConflictMode() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val modes = mutableListOf<String?>()
+        val (manager, _) = manager(conflictFileSystem(), dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                modes += request.conflictMode()
+                respond("", HttpStatusCode.Created, headersOf(HttpHeaders.Location, "/api/tus/u"))
+            } else {
+                respond("", HttpStatusCode.NoContent, headersOf("Upload-Offset", "4"))
+            }
+        }
+
+        manager.enqueue("/data/a.txt", "one")
+        manager.enqueue("/data/a.txt", "two", UploadConflict.RENAME)
+        manager.enqueue("/data/a.txt", "three", UploadConflict.FAIL)
+        manager.processQueue()
+        advanceUntilIdle()
+
+        assertEquals(listOf<String?>("replace", "rename", "fail"), modes)
+        manager.clear()
+    }
+
+    @Test
+    fun refusedNameIsFlaggedAndCanBeResolved() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val (manager, queue) = manager(conflictFileSystem(), dispatcher) { request ->
+            when {
+                request.method == HttpMethod.Post && request.conflictMode() == "fail" -> respond(
+                    """{"error":"A file with that name already exists"}""",
+                    HttpStatusCode.Conflict,
+                )
+                request.method == HttpMethod.Post ->
+                    respond("", HttpStatusCode.Created, headersOf(HttpHeaders.Location, "/api/tus/u"))
+                else -> respond("", HttpStatusCode.NoContent, headersOf("Upload-Offset", "4"))
+            }
+        }
+
+        val id = assertIs<AppResult.Success<UploadTask>>(
+            manager.enqueue("/data/a.txt", "", UploadConflict.FAIL),
+        ).value.id
+        manager.processQueue()
+        advanceUntilIdle()
+
+        assertEquals(UploadState.FAILED, queue.byId(id)!!.state)
+        assertTrue(queue.byId(id)!!.isNameConflict)
+
+        manager.resolveConflict(id, UploadConflict.RENAME)
+        assertEquals(UploadConflict.RENAME, queue.byId(id)!!.conflict)
+        manager.processQueue()
+        advanceUntilIdle()
+
+        assertEquals(UploadState.COMPLETED, queue.byId(id)!!.state)
+        manager.clear()
+    }
+
+    @Test
+    fun nameTakenWhileUploadingIsFlaggedAndTheStagedUploadDiscarded() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val cancelled = mutableListOf<String>()
+        val (manager, queue) = manager(conflictFileSystem(), dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Post ->
+                    respond("", HttpStatusCode.Created, headersOf(HttpHeaders.Location, "/api/tus/u.fail"))
+                HttpMethod.Delete -> {
+                    cancelled += request.url.encodedPath
+                    respond("", HttpStatusCode.NoContent)
+                }
+                else -> respond(
+                    """{"error":"A file with that name already exists"}""",
+                    HttpStatusCode.Conflict,
+                )
+            }
+        }
+
+        val id = assertIs<AppResult.Success<UploadTask>>(
+            manager.enqueue("/data/a.txt", "", UploadConflict.FAIL),
+        ).value.id
+        manager.processQueue()
+        advanceUntilIdle()
+        assertTrue(queue.byId(id)!!.isNameConflict)
+
+        manager.resolveConflict(id, UploadConflict.REPLACE)
+
+        val stored = queue.byId(id)!!
+        assertEquals(listOf("/api/tus/u.fail"), cancelled)
+        assertNull(stored.tusId)
+        assertEquals(0L, stored.uploadedBytes)
+        assertEquals(UploadState.QUEUED, stored.state)
+        manager.clear()
+    }
+
+    @Test
+    fun offsetMismatchIsNotANameConflict() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val (manager, queue) = manager(conflictFileSystem(), dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                respond("", HttpStatusCode.Created, headersOf(HttpHeaders.Location, "/api/tus/u"))
+            } else {
+                respond("""{"error":"Upload offset mismatch"}""", HttpStatusCode.Conflict)
+            }
+        }
+
+        val id = assertIs<AppResult.Success<UploadTask>>(manager.enqueue("/data/a.txt", "")).value.id
+        manager.processQueue()
+        advanceUntilIdle()
+
+        assertEquals(UploadState.FAILED, queue.byId(id)!!.state)
+        assertFalse(queue.byId(id)!!.isNameConflict)
+        manager.clear()
+    }
+
+    @Test
+    fun existingNamesChecksEveryPageAndTheQueue() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        fun page(name: String, next: String) =
+            """{"path":"docs","items":[{"name":"$name","path":"docs/$name","is_dir":false,"size":1,"modified":"x"}],"next_cursor":$next}"""
+        val (manager, _) = manager(conflictFileSystem(), dispatcher) { request ->
+            val body = if (request.url.parameters["cursor"] == null) page("one.txt", "\"c\"") else page("two.txt", "null")
+            respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        manager.enqueue("/data/a.txt", "docs")
+
+        val result = manager.existingNames("docs", listOf("one.txt", "two.txt", "a.txt", "free.txt"))
+
+        assertEquals(
+            setOf("one.txt", "two.txt", "a.txt"),
+            assertIs<AppResult.Success<Set<String>>>(result).value,
+        )
+        manager.clear()
+    }
+
+    @Test
+    fun nothingExistsInAFolderThatIsNotThereYet() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val (manager, _) = manager(conflictFileSystem(), dispatcher) {
+            respond("""{"error":"Path not found"}""", HttpStatusCode.NotFound)
+        }
+
+        val result = manager.existingNames("nope", listOf("a.txt"))
+
+        assertEquals(emptySet(), assertIs<AppResult.Success<Set<String>>>(result).value)
         manager.clear()
     }
 

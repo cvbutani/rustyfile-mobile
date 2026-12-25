@@ -52,6 +52,17 @@ class SqlDelightCacheTest {
     }
 
     @Test
+    fun renameUpdatesTheMovedEntrysName() = runTest {
+        val cache = cache()
+        cache.upsert(listOf(entry("old", isDir = true), entry("old/a.txt")))
+
+        cache.rename("old", "moved/new")
+
+        assertEquals("new", cache.get("moved/new")?.name)
+        assertEquals("a.txt", cache.get("moved/new/a.txt")?.name)
+    }
+
+    @Test
     fun renameMovesTheSubtree() = runTest {
         val cache = cache()
         cache.upsert(listOf(entry("old", isDir = true), entry("old/a.txt")))

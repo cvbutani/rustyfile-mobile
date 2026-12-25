@@ -8,12 +8,15 @@ import com.sonicstarsolutions.rustyfiles.shared.core.DispatcherProvider
 import com.sonicstarsolutions.rustyfiles.shared.core.isRateLimited
 import com.sonicstarsolutions.rustyfiles.shared.core.isUnauthorized
 import com.sonicstarsolutions.rustyfiles.shared.core.message
+import com.sonicstarsolutions.rustyfiles.shared.data.NAME_TAKEN_MESSAGE
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadConflict
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.cancelUpload
 import com.sonicstarsolutions.rustyfiles.shared.network.createUpload
+import com.sonicstarsolutions.rustyfiles.shared.network.listDirectory
 import com.sonicstarsolutions.rustyfiles.shared.network.uploadChunk
 import com.sonicstarsolutions.rustyfiles.shared.network.uploadOffset
 import kotlin.random.Random
@@ -66,18 +69,32 @@ class UploadManager(
         }
     }
 
-    /** Queues a local file for upload into [destination]. */
-    suspend fun enqueue(localPath: String, destination: String): AppResult<UploadTask> {
+    /** Queues a local file for upload into [destination], replacing a file of the same name. */
+    suspend fun enqueue(localPath: String, destination: String): AppResult<UploadTask> =
+        enqueue(localPath, destination, UploadConflict.REPLACE)
+
+    /**
+     * Queues a local file with the user's choice for a taken name. Pass
+     * [UploadConflict.FAIL] when the user was not asked: the server then refuses
+     * a name that appeared since [existingNames] (or differs only in case).
+     */
+    suspend fun enqueue(
+        localPath: String,
+        destination: String,
+        conflict: UploadConflict,
+    ): AppResult<UploadTask> {
         val path = localPath.toPath()
         val size = runCatching { fileSystem.metadata(path).size }.getOrNull()
             ?: return AppResult.Failure(AppError.Validation("File not readable: $localPath"))
 
-        // Re-uploading the same file while it is still pending reuses the task.
+        // Re-queuing the same source while it is still pending reuses the task. A matching
+        // name and size is not enough: it may be a different file, which must not be lost.
         queue.pending()
             .firstOrNull {
-                it.destination == destination &&
-                    it.filename == path.name &&
-                    it.totalBytes == size
+                it.localPath == localPath &&
+                    it.destination == destination &&
+                    it.totalBytes == size &&
+                    it.conflict == conflict
             }
             ?.let { return AppResult.Success(it) }
 
@@ -87,10 +104,69 @@ class UploadManager(
             destination = destination,
             filename = path.name,
             totalBytes = size,
+            conflict = conflict,
         )
         queue.upsert(task)
         refresh()
         return AppResult.Success(task)
+    }
+
+    /**
+     * Which of [filenames] are already taken in [destination], on the server or
+     * by a pending upload. Call before queuing to ask Replace / Keep both / Skip.
+     */
+    suspend fun existingNames(
+        destination: String,
+        filenames: List<String>,
+    ): AppResult<Set<String>> {
+        val (serverUrl, token) = connection()
+            ?: return AppResult.Failure(AppError.Validation("Not connected"))
+        val wanted = filenames.toSet()
+        val taken = queue.pending()
+            .filter { it.destination == destination && it.filename in wanted }
+            .mapTo(mutableSetOf()) { it.filename }
+
+        var cursor: String? = null
+        do {
+            val listing = when (
+                val result = api.listDirectory(serverUrl, token, destination, limit = 200, cursor = cursor)
+            ) {
+                is AppResult.Failure -> {
+                    // The upload creates a missing folder, so nothing is taken there.
+                    if ((result.error as? AppError.Http)?.status == 404) break
+                    return result
+                }
+                is AppResult.Success -> result.value
+            }
+            listing.items.forEach { if (it.name in wanted) taken += it.name }
+            cursor = listing.nextCursor
+        } while (cursor != null && taken.size < wanted.size)
+
+        return AppResult.Success(taken)
+    }
+
+    /**
+     * Re-queues an upload that failed with [UploadTask.isNameConflict] under the
+     * user's new choice; use [remove] for Skip. The caller triggers processing.
+     */
+    suspend fun resolveConflict(id: String, conflict: UploadConflict) {
+        val task = queue.byId(id)?.takeIf { it.state == UploadState.FAILED } ?: return
+        // The server fixes the mode when an upload is created, so start a new one.
+        if (task.tusId != null) {
+            connection()?.let { (serverUrl, token) ->
+                api.cancelUpload(serverUrl, token, task.tusId)
+            }
+        }
+        queue.upsert(
+            task.copy(
+                conflict = conflict,
+                tusId = null,
+                uploadedBytes = 0,
+                state = UploadState.QUEUED,
+                error = null,
+            ),
+        )
+        refresh()
     }
 
     /** Starts draining the queue in the background (app process). */
@@ -188,7 +264,8 @@ class UploadManager(
             when (val current = api.uploadOffset(serverUrl, token, resumeId)) {
                 is AppResult.Failure -> {
                     val stale = (current.error as? AppError.Http)?.status == 404
-                    if (!stale) return fail(task, current.error)
+                    // HEAD finishes a fully sent upload, and has no body to say why it cannot.
+                    if (!stale) return fail(task, current.error.asNameTaken(task))
                     // The server expired or discarded the TUS upload. Retry from scratch.
                     resumeId = null
                 }
@@ -204,9 +281,10 @@ class UploadManager(
                     task.filename,
                     task.destination,
                     task.totalBytes,
+                    task.conflict,
                 )
             ) {
-                is AppResult.Failure -> return fail(task, created.error)
+                is AppResult.Failure -> return fail(task, created.error.asNameTaken(task))
                 is AppResult.Success -> {
                     resumeId = created.value
                     offset = 0L
@@ -276,6 +354,14 @@ class UploadManager(
         _completed.tryEmit(task.filename)
         return AppResult.Success(Unit)
     }
+
+    /** Gives a 409 from a `fail` upload the message [UploadTask.isNameConflict] looks for. */
+    private fun AppError.asNameTaken(task: UploadTask): AppError =
+        if (task.conflict == UploadConflict.FAIL && this is AppError.Http && status == 409) {
+            AppError.Http(status, NAME_TAKEN_MESSAGE)
+        } else {
+            this
+        }
 
     private suspend fun fail(task: UploadTask, error: AppError): AppResult<Unit> {
         val retryable = error.isRateLimited || error.isUnauthorized
