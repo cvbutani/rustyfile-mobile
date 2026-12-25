@@ -46,6 +46,7 @@ private data class ListRequest(
 private class FakeFileRepository : FileRepository {
     val listings = mutableMapOf<String, DirListingDto>()
     var searchResults = SearchResultsDto()
+    var searchFails = false
     val createdDirectories = mutableListOf<String>()
     val renamedPaths = mutableListOf<Pair<String, String>>()
     val deletedPaths = mutableListOf<String>()
@@ -69,7 +70,11 @@ private class FakeFileRepository : FileRepository {
 
     override suspend fun search(query: String, scope: SearchScope): AppResult<SearchResultsDto> {
         searchScopes += scope
-        return AppResult.Success(searchResults)
+        return if (searchFails) {
+            AppResult.Failure(AppError.Network("offline"))
+        } else {
+            AppResult.Success(searchResults)
+        }
     }
 
     override suspend fun readText(path: String): AppResult<TextFile> =
@@ -345,6 +350,57 @@ class BrowseStateHolderTest {
 
         assertEquals(listOf(SearchScope.NAMES, SearchScope.BOTH), repository.searchScopes)
         assertEquals(SearchScope.BOTH, holder.state.value.searchScope)
+        holder.clear()
+    }
+
+    @Test
+    fun retrySearchRunsTheSameQueryAgain() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeFileRepository().apply { searchFails = true }
+        val holder = holder(repository, dispatcher)
+        holder.onSearchQueryChange("a")
+        advanceUntilIdle()
+        assertEquals("offline", holder.state.value.error)
+
+        repository.searchFails = false
+        holder.retrySearch()
+        advanceUntilIdle()
+
+        assertEquals(2, repository.searchScopes.size)
+        assertNull(holder.state.value.error)
+        assertNotNull(holder.state.value.searchResults)
+        holder.clear()
+    }
+
+    @Test
+    fun retrySearchWithoutAQueryDoesNothing() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeFileRepository()
+        val holder = holder(repository, dispatcher)
+
+        holder.retrySearch()
+        advanceUntilIdle()
+
+        assertTrue(repository.searchScopes.isEmpty())
+        holder.clear()
+    }
+
+    @Test
+    fun aMoveOrDeleteRerunsTheActiveSearch() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeFileRepository()
+        val holder = holder(repository, dispatcher)
+        holder.onSearchQueryChange("a")
+        advanceUntilIdle()
+
+        holder.delete("a.txt")
+        advanceUntilIdle()
+        holder.rename("b.txt", "c.txt")
+        advanceUntilIdle()
+        holder.onFilesChanged()
+        advanceUntilIdle()
+
+        assertEquals(4, repository.searchScopes.size)
         holder.clear()
     }
 }

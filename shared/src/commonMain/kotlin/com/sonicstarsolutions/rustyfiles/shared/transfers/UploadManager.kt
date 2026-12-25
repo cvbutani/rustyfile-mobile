@@ -37,6 +37,14 @@ import okio.FileSystem
 import okio.Path.Companion.toPath
 import okio.buffer
 
+/** A file to queue under [filename] in [destination]. */
+internal data class UploadRequest(
+    val localPath: String,
+    val destination: String,
+    val filename: String,
+    val conflict: UploadConflict,
+)
+
 /**
  * Runs the persisted TUS upload queue.
  *
@@ -83,32 +91,45 @@ class UploadManager(
         destination: String,
         conflict: UploadConflict,
     ): AppResult<UploadTask> {
-        val path = localPath.toPath()
-        val size = runCatching { fileSystem.metadata(path).size }.getOrNull()
-            ?: return AppResult.Failure(AppError.Validation("File not readable: $localPath"))
+        val request = UploadRequest(localPath, destination, localPath.toPath().name, conflict)
+        return enqueueAll(listOf(request)).single()
+    }
 
-        // Re-queuing the same source while it is still pending reuses the task. A matching
-        // name and size is not enough: it may be a different file, which must not be lost.
-        queue.pending()
-            .firstOrNull {
+    /** Queues many files, reading the queue once. One result per request, in order. */
+    internal suspend fun enqueueAll(requests: List<UploadRequest>): List<AppResult<UploadTask>> {
+        val pending = queue.pending().toMutableList()
+        var added = false
+        val results = requests.map { request ->
+            val (localPath, destination, filename, conflict) = request
+            val size = runCatching { fileSystem.metadata(localPath.toPath()).size }.getOrNull()
+                ?: return@map AppResult.Failure(AppError.Validation("File not readable: $localPath"))
+
+            // Re-queuing the same source while it is still pending reuses the task. A matching
+            // name and size is not enough: it may be a different file, which must not be lost.
+            val same = pending.firstOrNull {
                 it.localPath == localPath &&
                     it.destination == destination &&
+                    it.filename == filename &&
                     it.totalBytes == size &&
                     it.conflict == conflict
             }
-            ?.let { return AppResult.Success(it) }
+            if (same != null) return@map AppResult.Success(same)
 
-        val task = UploadTask(
-            id = newId(),
-            localPath = localPath,
-            destination = destination,
-            filename = path.name,
-            totalBytes = size,
-            conflict = conflict,
-        )
-        queue.upsert(task)
-        refresh()
-        return AppResult.Success(task)
+            val task = UploadTask(
+                id = newId(),
+                localPath = localPath,
+                destination = destination,
+                filename = filename,
+                totalBytes = size,
+                conflict = conflict,
+            )
+            queue.upsert(task)
+            pending += task
+            added = true
+            AppResult.Success(task)
+        }
+        if (added) refresh()
+        return results
     }
 
     /**

@@ -57,7 +57,7 @@ class BrowseStateHolder(
     private val pageSize: Int? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.main)
-    private val search = MutableStateFlow("" to SearchScope.NAMES)
+    private val search = MutableStateFlow(SearchRequest())
     private var listingJob: Job? = null
     private var pageJob: Job? = null
 
@@ -70,7 +70,7 @@ class BrowseStateHolder(
             search
                 .debounce(SEARCH_DEBOUNCE_MS)
                 .distinctUntilChanged()
-                .collectLatest { (query, scope) ->
+                .collectLatest { (query, scope, _) ->
                     if (query.isBlank()) {
                         _state.update {
                             it.copy(searching = false, searchResults = null, searchTotal = 0)
@@ -164,13 +164,28 @@ class BrowseStateHolder(
 
     fun onSearchQueryChange(query: String) {
         _state.update { it.copy(searchQuery = query) }
-        search.update { query to it.second }
+        search.update { it.copy(query = query) }
     }
 
     /** Chooses what search matches, and re-runs the current query. */
     fun setSearchScope(scope: SearchScope) {
         _state.update { it.copy(searchScope = scope) }
-        search.update { it.first to scope }
+        search.update { it.copy(scope = scope) }
+    }
+
+    /** Runs the current query again, e.g. after it failed. Does nothing without a query. */
+    fun retrySearch() {
+        // A new value, so that distinctUntilChanged lets the same query through.
+        search.update { if (it.query.isBlank()) it else it.copy(attempt = it.attempt + 1) }
+    }
+
+    /**
+     * Re-lists the folder and re-runs the active search. Call after changing files outside this
+     * holder (move, copy, delete, restore).
+     */
+    fun onFilesChanged() {
+        refresh()
+        retrySearch()
     }
 
     /** Creates a directory relative to the current path, then reloads. */
@@ -204,13 +219,13 @@ class BrowseStateHolder(
             when (val result = block()) {
                 is AppResult.Failure ->
                     _state.update { it.copy(error = result.error.message()) }
-                is AppResult.Success -> refresh()
+                is AppResult.Success -> onFilesChanged()
             }
         }
     }
 
     fun clearSearch() {
-        search.update { "" to it.second }
+        search.update { it.copy(query = "") }
         _state.update {
             it.copy(searchQuery = "", searching = false, searchResults = null, searchTotal = 0)
         }
@@ -247,6 +262,12 @@ class BrowseStateHolder(
         }
         return crumbs
     }
+
+    private data class SearchRequest(
+        val query: String = "",
+        val scope: SearchScope = SearchScope.NAMES,
+        val attempt: Int = 0,
+    )
 
     private companion object {
         const val SEARCH_DEBOUNCE_MS = 300L
