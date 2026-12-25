@@ -4,6 +4,8 @@ import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.retryOnRateLimit
+import com.sonicstarsolutions.rustyfiles.shared.domain.FileSort
+import com.sonicstarsolutions.rustyfiles.shared.domain.SearchScope
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.createDirectory
 import com.sonicstarsolutions.rustyfiles.shared.network.delete
@@ -32,9 +34,21 @@ data class TextFile(
 
 /** File operations used by the presentation layer. Kept as an interface for test fakes. */
 interface FileRepository {
-    suspend fun list(path: String, cursor: String? = null): AppResult<DirListingDto>
+    /**
+     * One page of a directory. [limit] of `null` returns everything. A [cursor] only works with
+     * the same [path] and [sort] it came from.
+     */
+    suspend fun list(
+        path: String,
+        cursor: String? = null,
+        sort: FileSort = FileSort(),
+        limit: Int? = null,
+    ): AppResult<DirListingDto>
 
-    suspend fun search(query: String, scope: String = "names"): AppResult<SearchResultsDto>
+    suspend fun search(
+        query: String,
+        scope: SearchScope = SearchScope.NAMES,
+    ): AppResult<SearchResultsDto>
 
     suspend fun readText(path: String): AppResult<TextFile>
 
@@ -57,8 +71,15 @@ interface FileRepository {
     /** Creates a directory (parents included). */
     suspend fun createDirectory(path: String): AppResult<Unit>
 
-    /** Renames or moves a path. */
-    suspend fun rename(path: String, destination: String): AppResult<Unit>
+    /**
+     * Renames or moves a path. [overwrite] destroys the file at [destination]: it is not trashed
+     * and no version is kept.
+     */
+    suspend fun rename(
+        path: String,
+        destination: String,
+        overwrite: Boolean = false,
+    ): AppResult<Unit>
 
     /** Moves a path to the trash (or deletes permanently). */
     suspend fun delete(path: String, permanent: Boolean = false): AppResult<Unit>
@@ -106,8 +127,17 @@ class RemoteFileRepository(
         return block(connection.first, connection.second)
     }
 
-    override suspend fun list(path: String, cursor: String?): AppResult<DirListingDto> =
-        when (val result = withConnection { url, token -> api.listDirectory(url, token, path, cursor = cursor) }) {
+    override suspend fun list(
+        path: String,
+        cursor: String?,
+        sort: FileSort,
+        limit: Int?,
+    ): AppResult<DirListingDto> =
+        when (
+            val result = withConnection { url, token ->
+                api.listDirectory(url, token, path, limit = limit, cursor = cursor, sort = sort)
+            }
+        ) {
             is AppResult.Success -> {
                 // Populate the cache as the user browses (the sync engine keeps it fresh).
                 cache.upsert(result.value.items)
@@ -116,10 +146,10 @@ class RemoteFileRepository(
             is AppResult.Failure -> result
         }
 
-    override suspend fun search(query: String, scope: String): AppResult<SearchResultsDto> =
+    override suspend fun search(query: String, scope: SearchScope): AppResult<SearchResultsDto> =
         withConnection { url, token ->
             retryOnRateLimit(maxAttempts = 2, initialDelayMs = 750L) {
-                api.search(url, token, query, scope)
+                api.search(url, token, query, scope.wire)
             }
         }
 
@@ -161,8 +191,8 @@ class RemoteFileRepository(
     override suspend fun createDirectory(path: String): AppResult<Unit> =
         withConnection { url, token -> api.createDirectory(url, token, path) }
 
-    override suspend fun rename(path: String, destination: String): AppResult<Unit> =
-        withConnection { url, token -> api.rename(url, token, path, destination) }
+    override suspend fun rename(path: String, destination: String, overwrite: Boolean): AppResult<Unit> =
+        withConnection { url, token -> api.rename(url, token, path, destination, overwrite) }
 
     override suspend fun delete(path: String, permanent: Boolean): AppResult<Unit> =
         withConnection { url, token -> api.delete(url, token, path, permanent) }

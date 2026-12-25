@@ -2,16 +2,17 @@ package com.sonicstarsolutions.rustyfiles.shared.network
 
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.domain.FileSort
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.ChangesPageDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.DirListingDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileInfoDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.SearchResultsDto
+import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.put
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
-import io.ktor.client.request.delete
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -31,12 +32,18 @@ suspend fun ApiClient.listDirectory(
     path: String = "",
     limit: Int? = null,
     cursor: String? = null,
+    sort: FileSort = FileSort(),
 ): AppResult<DirListingDto> {
     val suffix = if (path.isBlank()) "/api/fs" else "/api/fs/${encodePath(path)}"
     return getJson(
         url(serverUrl, suffix),
         token,
         configure = {
+            // The default is left off so the request is the same as before sorting existed.
+            if (sort != FileSort()) {
+                parameter("sort", sort.field.wire)
+                parameter("order", sort.order.wire)
+            }
             if (limit != null) parameter("limit", limit)
             if (cursor != null) parameter("cursor", cursor)
         },
@@ -140,16 +147,20 @@ suspend fun ApiClient.createDirectory(serverUrl: String, token: String, path: St
         setBody(CreateDirectoryBody(type = "directory"))
     }.mapUnit()
 
-/** Renames or moves [path] to [destination]. */
+/**
+ * Renames or moves [path] to [destination]. A taken destination fails with 409 unless
+ * [overwrite], which destroys the replaced file (no trash entry, no version).
+ */
 suspend fun ApiClient.rename(
     serverUrl: String,
     token: String,
     path: String,
     destination: String,
+    overwrite: Boolean = false,
 ): AppResult<Unit> =
     send(HttpMethod.Patch, url(serverUrl, "/api/fs/${encodePath(path)}"), token) {
         contentType(ContentType.Application.Json)
-        setBody(RenameBody(destination))
+        setBody(RenameBody(destination, overwrite))
     }.mapUnit()
 
 /** Moves [path] to the trash, or deletes it permanently. */
@@ -168,7 +179,7 @@ suspend fun ApiClient.delete(
 private data class CreateDirectoryBody(val type: String)
 
 @Serializable
-private data class RenameBody(val destination: String)
+private data class RenameBody(val destination: String, val overwrite: Boolean = false)
 
 /** Result of [ApiClient.stat]: the server returns a listing for dirs and file info for files. */
 sealed interface StatResult {

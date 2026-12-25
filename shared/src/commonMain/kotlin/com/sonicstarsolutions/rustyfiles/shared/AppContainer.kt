@@ -6,17 +6,19 @@ import com.sonicstarsolutions.rustyfiles.shared.auth.TokenStore
 import com.sonicstarsolutions.rustyfiles.shared.auth.TokenValidator
 import com.sonicstarsolutions.rustyfiles.shared.core.DefaultDispatcherProvider
 import com.sonicstarsolutions.rustyfiles.shared.core.DispatcherProvider
+import com.sonicstarsolutions.rustyfiles.shared.data.DownloadQueue
+import com.sonicstarsolutions.rustyfiles.shared.data.FileMover
 import com.sonicstarsolutions.rustyfiles.shared.data.FileRepository
 import com.sonicstarsolutions.rustyfiles.shared.data.LibraryRepository
 import com.sonicstarsolutions.rustyfiles.shared.data.RemoteFileRepository
 import com.sonicstarsolutions.rustyfiles.shared.data.RemoteLibraryRepository
+import com.sonicstarsolutions.rustyfiles.shared.data.ThumbnailLoader
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.db.DatabaseDriverFactory
 import com.sonicstarsolutions.rustyfiles.shared.db.RustyFileDatabase
 import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightCache
 import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightDownloadQueue
 import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightUploadQueue
-import com.sonicstarsolutions.rustyfiles.shared.data.DownloadQueue
-import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.HttpClientFactory
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseStateHolder
@@ -84,6 +86,13 @@ class AppContainer(
     val fileRepository: FileRepository =
         RemoteFileRepository(apiClientLazy.value, authRepository, fileCache)
 
+    /** Row thumbnails, cached in memory. */
+    val thumbnailLoader: ThumbnailLoader =
+        ThumbnailLoader(fetch = { path, size -> fileRepository.thumbnail(path, size) })
+
+    /** Move-to-folder picker and move operation. */
+    val fileMover: FileMover = FileMover(fileRepository)
+
     val syncEngine: SyncEngine =
         SyncEngine(apiClientLazy.value, authRepository, fileCache, fileCache)
 
@@ -133,6 +142,7 @@ class AppContainer(
     private suspend fun wipeLocalData(cancelUploadsWith: Pair<String, String>? = null) {
         uploadManager.clearAll(cancelWith = cancelUploadsWith)
         fileCache.reset()
+        thumbnailLoader.clear()
         downloadManager.clearAll()
         cacheMaintenance.wipeAll()
     }

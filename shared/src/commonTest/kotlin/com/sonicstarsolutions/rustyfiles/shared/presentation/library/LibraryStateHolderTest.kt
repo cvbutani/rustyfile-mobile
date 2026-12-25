@@ -53,6 +53,9 @@ private class FakeLibraryRepository : LibraryRepository {
     override suspend fun versions(path: String) = check(versionsList)
     override suspend fun restoreVersion(id: Long) = check("a.txt")
     override suspend fun downloadVersion(id: Long, targetPath: String) = check(Unit)
+    override suspend fun diskSpace() = check(
+        com.sonicstarsolutions.rustyfiles.shared.network.dto.DiskSpaceDto(100, 40),
+    )
     override suspend fun systemStats() = check(
         com.sonicstarsolutions.rustyfiles.shared.network.dto.SystemStatsDto(files = 1, totalBytes = 42),
     )
