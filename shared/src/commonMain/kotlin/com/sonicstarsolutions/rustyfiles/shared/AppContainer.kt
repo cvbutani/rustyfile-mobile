@@ -6,6 +6,7 @@ import com.sonicstarsolutions.rustyfiles.shared.auth.TokenStore
 import com.sonicstarsolutions.rustyfiles.shared.auth.TokenValidator
 import com.sonicstarsolutions.rustyfiles.shared.core.DefaultDispatcherProvider
 import com.sonicstarsolutions.rustyfiles.shared.core.DispatcherProvider
+import com.sonicstarsolutions.rustyfiles.shared.data.BulkOperations
 import com.sonicstarsolutions.rustyfiles.shared.data.DownloadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.FileMover
 import com.sonicstarsolutions.rustyfiles.shared.data.FileRepository
@@ -32,6 +33,7 @@ import com.sonicstarsolutions.rustyfiles.shared.settings.SettingsStore
 import com.sonicstarsolutions.rustyfiles.shared.settings.ThemeSettings
 import com.sonicstarsolutions.rustyfiles.shared.sync.SyncEngine
 import com.sonicstarsolutions.rustyfiles.shared.transfers.DownloadManager
+import com.sonicstarsolutions.rustyfiles.shared.transfers.FolderUploader
 import com.sonicstarsolutions.rustyfiles.shared.transfers.UploadManager
 import io.ktor.client.HttpClient
 
@@ -100,6 +102,14 @@ class AppContainer(
 
     val uploadManager: UploadManager =
         UploadManager(apiClientLazy.value, authRepository, uploadQueue, dispatchers = dispatchers)
+
+    /** Recursive folder upload into [uploadQueue]. */
+    val folderUploader: FolderUploader =
+        FolderUploader(apiClientLazy.value, authRepository, uploadManager)
+
+    /** Copy, bulk move/delete/restore and empty trash. */
+    val bulkOperations: BulkOperations =
+        BulkOperations(apiClientLazy.value, authRepository, fileCache)
 
     val downloadQueue: DownloadQueue = SqlDelightDownloadQueue(database)
 
