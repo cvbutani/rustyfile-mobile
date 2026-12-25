@@ -21,6 +21,8 @@ object ActivityWording {
         "create_user" to "created the user",
         "update_user" to "changed the user",
         "delete_user" to "deleted the user",
+        "share" to "created a share link to",
+        "unshare" to "revoked a share link to",
     )
 
     private val clients = mapOf(
@@ -28,6 +30,7 @@ object ActivityWording {
         "api_token" to "App",
         "webdav" to "WebDAV",
         "signed_url" to "Link",
+        "share_link" to "Share link",
     )
 
     /** Shown when the server has no activity feed. */

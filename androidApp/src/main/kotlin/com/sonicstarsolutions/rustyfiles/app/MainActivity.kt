@@ -2,6 +2,7 @@ package com.sonicstarsolutions.rustyfiles.app
 
 import android.Manifest
 import android.app.Activity
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -67,6 +68,7 @@ import com.sonicstarsolutions.rustyfiles.app.ui.components.RootTab
 import com.sonicstarsolutions.rustyfiles.app.ui.components.serverHost
 import com.sonicstarsolutions.rustyfiles.app.ui.library.LibraryRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.library.LibraryViewModel
+import com.sonicstarsolutions.rustyfiles.app.ui.share.ShareDialog
 import com.sonicstarsolutions.rustyfiles.app.ui.library.VersionsRequest
 import com.sonicstarsolutions.rustyfiles.app.ui.login.LoginRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.login.LoginViewModel
@@ -371,6 +373,7 @@ private fun SignedInRoot(
             container.authRepository,
             container.bulkOperations,
             container.activityStateHolder,
+            container.shareStateHolder,
             onFilesChanged = container.browseStateHolder::onFilesChanged,
         ),
     )
@@ -444,6 +447,27 @@ private fun SignedInRoot(
         scope.launch { snackbarHostState.showSnackbar(message) }
     }
 
+    var shareTarget by remember { mutableStateOf<FileEntryDto?>(null) }
+    val openShare: (FileEntryDto) -> Unit = { entry ->
+        libraryViewModel.dismissShare()
+        shareTarget = entry
+    }
+    shareTarget?.let { entry ->
+        val shares by libraryViewModel.shares.collectAsStateWithLifecycle()
+        ShareDialog(
+            name = entry.name,
+            state = shares,
+            onCreate = { password, hours, limit ->
+                libraryViewModel.createShare(entry.path, password, hours, limit)
+            },
+            onDismiss = {
+                shareTarget = null
+                libraryViewModel.dismissShare()
+            },
+            onShowMessage = showMessage,
+        )
+    }
+
     // Detail routes (Settings / Editor / Image / Media) sit above the root shell.
     if (settingsOpen) {
         SettingsRoute(
@@ -474,6 +498,7 @@ private fun SignedInRoot(
                 versionsRequest = VersionsRequest(path, versionsNonce)
                 topLevelName = RootTab.Library.name
             },
+            onShare = openShare,
             modifier = Modifier.fillMaxSize(),
         )
         return
@@ -502,6 +527,7 @@ private fun SignedInRoot(
             onOpenSettings = { settingsOpen = true },
             onOpenTransfers = { selectTab(RootTab.Transfers) },
             onOpenVersions = openVersions,
+            onShare = openShare,
             onOpenPath = { path ->
                 browseViewModel.open(path)
                 selectTab(RootTab.Files)
@@ -564,6 +590,7 @@ private fun TopLevelContent(
     onOpenSettings: () -> Unit,
     onOpenTransfers: () -> Unit,
     onOpenVersions: (String) -> Unit,
+    onShare: (FileEntryDto) -> Unit,
     onOpenPath: (String) -> Unit,
     onBrowseFiles: () -> Unit,
     onShowMessage: (String) -> Unit,
@@ -576,6 +603,7 @@ private fun TopLevelContent(
             onOpenSettings = onOpenSettings,
             onOpenTransfers = onOpenTransfers,
             onOpenVersions = onOpenVersions,
+            onShare = onShare,
             modifier = modifier,
         )
         RootTab.Library -> LibraryRoute(

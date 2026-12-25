@@ -25,7 +25,11 @@ import com.sonicstarsolutions.rustyfiles.shared.db.SqlDelightUploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.HttpClientFactory
 import com.sonicstarsolutions.rustyfiles.shared.network.activity
+import com.sonicstarsolutions.rustyfiles.shared.network.createShare
+import com.sonicstarsolutions.rustyfiles.shared.network.listShares
+import com.sonicstarsolutions.rustyfiles.shared.network.revokeShare
 import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.presentation.share.ShareStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.login.LoginStateHolder
@@ -153,6 +157,25 @@ class AppContainer(
         dispatchers = dispatchers,
     )
 
+    val shareStateHolder: ShareStateHolder = ShareStateHolder(
+        list = { signedIn { serverUrl, token -> apiClientLazy.value.listShares(serverUrl, token) } },
+        add = { body -> signedIn { serverUrl, token -> apiClientLazy.value.createShare(serverUrl, token, body) } },
+        remove = { id -> signedIn { serverUrl, token -> apiClientLazy.value.revokeShare(serverUrl, token, id) } },
+        dispatchers = dispatchers,
+    )
+
+    private suspend fun <T> signedIn(
+        call: suspend (serverUrl: String, token: String) -> AppResult<T>,
+    ): AppResult<T> {
+        val serverUrl = authRepository.session.value?.serverUrl
+        val token = authRepository.currentToken()
+        return if (serverUrl == null || token == null) {
+            AppResult.Failure(AppError.Validation("Not connected"))
+        } else {
+            call(serverUrl, token)
+        }
+    }
+
     /**
      * Explicit disconnect: ends the session and drops every server-derived artifact on this
      * device (cached listings, transfer queues, staged files). Pending TUS uploads are
@@ -177,6 +200,7 @@ class AppContainer(
             browseStateHolder.reset()
             libraryStateHolder.reset()
             activityStateHolder.reset()
+            shareStateHolder.reset()
         }
         syncEngine.reset { fileCache.reset() }
         thumbnailLoader.clear()
@@ -199,6 +223,7 @@ class AppContainer(
         browseStateHolder.clear()
         libraryStateHolder.clear()
         activityStateHolder.clear()
+        shareStateHolder.clear()
         uploadManager.clear()
         downloadManager.clear()
         if (httpClientLazy.isInitialized()) {

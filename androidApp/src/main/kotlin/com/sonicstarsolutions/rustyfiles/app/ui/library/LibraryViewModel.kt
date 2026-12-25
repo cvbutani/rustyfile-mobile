@@ -14,6 +14,8 @@ import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivitySt
 import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityUiState
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryUiState
+import com.sonicstarsolutions.rustyfiles.shared.presentation.share.ShareStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.presentation.share.ShareUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +29,7 @@ class LibraryViewModel(
     bulkOperations: BulkOperations,
     onFilesChanged: () -> Unit,
     private val activityStateHolder: ActivityStateHolder,
+    private val shareStateHolder: ShareStateHolder,
 ) : ViewModel() {
     val state: StateFlow<LibraryUiState> = stateHolder.state
 
@@ -88,6 +91,17 @@ class LibraryViewModel(
 
     fun loadOlderActivity() = activityStateHolder.loadOlder()
 
+    val shares: StateFlow<ShareUiState> = shareStateHolder.state
+
+    fun refreshShares() = shareStateHolder.refresh()
+
+    fun createShare(path: String, password: String, expiresInHours: Int, downloadLimit: String) =
+        shareStateHolder.create(path, password, expiresInHours, downloadLimit)
+
+    fun revokeShare(id: Long) = shareStateHolder.revoke(id)
+
+    fun dismissShare() = shareStateHolder.dismissCreate()
+
     fun loadVersions(path: String) = stateHolder.loadVersions(path)
 
     fun toggleFavorite(path: String) = stateHolder.toggleFavorite(path)
@@ -103,6 +117,7 @@ class LibraryViewModel(
             authRepository: AuthRepository,
             bulkOperations: BulkOperations,
             activityStateHolder: ActivityStateHolder,
+            shareStateHolder: ShareStateHolder,
             onFilesChanged: () -> Unit,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -113,6 +128,7 @@ class LibraryViewModel(
                     bulkOperations,
                     onFilesChanged,
                     activityStateHolder,
+                    shareStateHolder,
                 )
             }
         }

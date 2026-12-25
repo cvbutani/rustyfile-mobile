@@ -59,6 +59,7 @@ fun BrowseRoute(
     onOpenSettings: () -> Unit,
     onOpenTransfers: () -> Unit,
     onOpenVersions: (String) -> Unit,
+    onShare: (FileEntryDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -164,6 +165,7 @@ fun BrowseRoute(
             onOpenExternally = viewModel::openExternally,
             onToggleFavorite = viewModel::toggleFavorite,
             onOpenVersions = onOpenVersions,
+            onShare = onShare,
             modifier = modifier,
             )
             moveState?.let { move ->
@@ -221,6 +223,7 @@ fun BrowseScreen(
     onOpenExternally: (FileEntryDto) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenVersions: (String) -> Unit,
+    onShare: (FileEntryDto) -> Unit,
     gridView: Boolean,
     onToggleGrid: () -> Unit,
     onSort: (FileSort) -> Unit,
@@ -504,5 +507,6 @@ fun BrowseScreen(
         onExtract = onExtract,
         onToggleFavorite = onToggleFavorite,
         onOpenVersions = onOpenVersions,
+        onShare = onShare,
     )
 }

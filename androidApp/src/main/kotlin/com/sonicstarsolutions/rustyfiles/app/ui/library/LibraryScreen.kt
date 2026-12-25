@@ -64,6 +64,7 @@ import com.sonicstarsolutions.rustyfiles.app.ui.components.formatRelativeDay
 import com.sonicstarsolutions.rustyfiles.app.ui.components.formatUnix
 import com.sonicstarsolutions.rustyfiles.app.ui.components.parentPath
 import com.sonicstarsolutions.rustyfiles.app.ui.components.tileKindForName
+import com.sonicstarsolutions.rustyfiles.app.ui.share.LinksTab
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryIcons
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.TrashEntryDto
@@ -71,14 +72,16 @@ import com.sonicstarsolutions.rustyfiles.shared.network.dto.VersionDto
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryUiState
 import com.sonicstarsolutions.rustyfiles.shared.domain.ActivityWording
 import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityUiState
+import com.sonicstarsolutions.rustyfiles.shared.presentation.share.ShareUiState
 
 /** A request from another screen (Files action sheet) to open Library → Versions for a path. */
 data class VersionsRequest(val path: String, val nonce: Int)
 
-private val LIBRARY_TABS = listOf("Favourites", "Recent", "Trash", "Versions", "Activity")
+private val LIBRARY_TABS = listOf("Favourites", "Recent", "Trash", "Versions", "Activity", "Links")
 
 private const val VERSIONS_TAB = 3
 private const val ACTIVITY_TAB = 4
+private const val LINKS_TAB = 5
 
 private fun looksLikeFolder(name: String): Boolean = !name.contains('.')
 
@@ -100,6 +103,7 @@ fun LibraryRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val storage by viewModel.storage.collectAsStateWithLifecycle()
     val activity by viewModel.activity.collectAsStateWithLifecycle()
+    val shares by viewModel.shares.collectAsStateWithLifecycle()
     var selectedTab by remember {
         mutableIntStateOf(if (initialVersionsPath != null || versionsRequest != null) 3 else 0)
     }
@@ -146,7 +150,11 @@ fun LibraryRoute(
             // Versions loads by path; a refresh there would only flash its spinner.
             if (it != VERSIONS_TAB) viewModel.refresh()
             if (it == ACTIVITY_TAB) viewModel.refreshActivity()
+            if (it == LINKS_TAB) viewModel.refreshShares()
         },
+        shares = shares,
+        onRefreshShares = viewModel::refreshShares,
+        onRevokeShare = viewModel::revokeShare,
         activity = activity,
         onRefreshActivity = viewModel::refreshActivity,
         onLoadOlderActivity = viewModel::loadOlderActivity,
@@ -204,6 +212,9 @@ fun LibraryScreen(
     activity: ActivityUiState = ActivityUiState(),
     onRefreshActivity: () -> Unit = {},
     onLoadOlderActivity: () -> Unit = {},
+    shares: ShareUiState = ShareUiState(),
+    onRefreshShares: () -> Unit = {},
+    onRevokeShare: (Long) -> Unit = {},
 ) {
     val colors = FoundryTheme.colors
     val type = FoundryTheme.type
@@ -213,7 +224,8 @@ fun LibraryScreen(
     val favouriteSet = remember(state.favorites) { state.favorites.toSet() }
 
     val showsActivity = selectedTab == ACTIVITY_TAB
-    val initialLoading = !showsActivity &&
+    val showsLinks = selectedTab == LINKS_TAB
+    val initialLoading = !showsActivity && !showsLinks &&
         state.loading &&
         state.stats == null &&
         state.favorites.isEmpty() &&
@@ -260,7 +272,7 @@ fun LibraryScreen(
 
             storage?.let { StorageMeter(it) }
 
-            state.error?.takeUnless { showsActivity }?.let { error ->
+            state.error?.takeUnless { showsActivity || showsLinks }?.let { error ->
                 Banner(
                     kind = BannerKind.Error,
                     title = "Couldn't refresh Library",
@@ -305,6 +317,11 @@ fun LibraryScreen(
                         onRetry = onRefreshActivity,
                         onLoadOlder = onLoadOlderActivity,
                     )
+                    LINKS_TAB -> LinksTab(
+                        state = shares,
+                        onRetry = onRefreshShares,
+                        onRevoke = onRevokeShare,
+                    )
                     else -> VersionsTab(
                         state = state,
                         path = versionsPath,
@@ -321,8 +338,16 @@ fun LibraryScreen(
                 Box(Modifier.fillMaxWidth().weight(1f)) { tabContent() }
             } else {
                 PullToRefreshBox(
-                    isRefreshing = if (showsActivity) activity.loading else state.loading,
-                    onRefresh = if (showsActivity) onRefreshActivity else onRefresh,
+                    isRefreshing = when {
+                        showsActivity -> activity.loading
+                        showsLinks -> shares.loading
+                        else -> state.loading
+                    },
+                    onRefresh = when {
+                        showsActivity -> onRefreshActivity
+                        showsLinks -> onRefreshShares
+                        else -> onRefresh
+                    },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) { tabContent() }
             }
