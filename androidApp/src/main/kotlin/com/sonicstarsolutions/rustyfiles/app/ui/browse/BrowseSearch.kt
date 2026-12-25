@@ -19,6 +19,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import com.sonicstarsolutions.rustyfiles.app.ui.components.TypeTile
+import com.sonicstarsolutions.rustyfiles.app.ui.theme.TileShape
+import com.sonicstarsolutions.rustyfiles.shared.domain.SearchScope
+import com.sonicstarsolutions.rustyfiles.shared.domain.SnippetSegment
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sonicstarsolutions.rustyfiles.app.ui.components.Banner
@@ -99,7 +107,11 @@ internal fun SearchBody(
         FoundryEmptyState(
             icon = FoundryIcons.Search,
             title = "No matches for “$query”",
-            body = "Try a different name, or clear the search to browse this folder.",
+            body = if (state.searchScope == SearchScope.NAMES) {
+                "Try a different name, turn on Search inside files, or clear the search."
+            } else {
+                "Try different words, or clear the search to browse this folder."
+            },
             actionLabel = "Clear search",
             onAction = onClearSearch,
             modifier = Modifier.padding(top = 24.dp),
@@ -191,6 +203,23 @@ private fun SearchResultRow(
     onOpenSheet: (FileEntryDto) -> Unit,
 ) {
     val entry = hit.toEntry()
+    val colors = FoundryTheme.colors
+    val segments = flattenSnippet(hit.snippetSegments)
+    val snippet = if (segments.isEmpty()) {
+        null
+    } else {
+        buildAnnotatedString {
+            segments.forEach { segment ->
+                if (segment.highlighted) {
+                    withStyle(SpanStyle(color = colors.accent, background = colors.accentTint)) {
+                        append(segment.text)
+                    }
+                } else {
+                    append(segment.text)
+                }
+            }
+        }
+    }
     LedgerRow(
         kind = tileKindFor(entry),
         title = hit.name,
@@ -203,8 +232,16 @@ private fun SearchResultRow(
         onMenuClick = { onOpenSheet(entry) },
         menuDescription = "Actions for ${hit.name}",
         minHeight = rowMinHeight,
+        secondMetaAnnotated = snippet,
+        leading = {
+            Thumbnail(entry, Modifier.size(36.dp).clip(TileShape)) { TypeTile(tileKindFor(entry)) }
+        },
     )
 }
+
+/** A snippet is a slice of a file; its line breaks and indentation would waste the two lines. */
+internal fun flattenSnippet(segments: List<SnippetSegment>): List<SnippetSegment> =
+    segments.map { it.copy(text = it.text.replace(Regex("\\s+"), " ")) }
 
 private fun SearchHitDto.toEntry(): FileEntryDto = FileEntryDto(
     name = name,

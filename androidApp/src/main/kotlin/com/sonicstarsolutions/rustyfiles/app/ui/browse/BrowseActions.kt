@@ -14,6 +14,7 @@ internal fun buildActionSheetActions(
     onExtract: () -> Unit,
     onOpenExternally: () -> Unit,
     onRename: () -> Unit,
+    onMove: () -> Unit,
     onToggleFavourite: () -> Unit,
     onOpenVersions: () -> Unit,
     onMoveToTrash: () -> Unit,
@@ -101,6 +102,12 @@ internal fun buildActionSheetActions(
         icon = FoundryIcons.Edit,
         sublabel = if (entry.isDir) "Rename this folder and its contents" else "Change this file name",
         onClick = onRename,
+    )
+    actions += ActionSheetAction(
+        label = "Move",
+        icon = FoundryIcons.FolderOpen,
+        sublabel = "Choose another folder",
+        onClick = onMove,
     )
     // 4. Library
     actions += ActionSheetAction(
