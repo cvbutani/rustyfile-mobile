@@ -64,6 +64,48 @@ extension FilesView {
         }
     }
 
+    var searchScopePicker: some View {
+        Picker(
+            "Search in",
+            selection: Binding(
+                get: { viewModel.browseState.searchScope },
+                set: { viewModel.setSearchScope($0) }
+            )
+        ) {
+            Text("Names").tag(SearchScope.names)
+            Text("Content").tag(SearchScope.content)
+            Text("Both").tag(SearchScope.both)
+        }
+        .pickerStyle(.segmented)
+        .frame(maxWidth: isRegular ? FoundryMetrics.searchMaxWidth : .infinity)
+        .padding(.horizontal, gutter)
+        .padding(.bottom, 8)
+    }
+
+    private var searchScopeDescription: String {
+        switch state.searchScope {
+        case .names: return "Search is looking at file and folder names."
+        case .content: return "Search is looking at file contents."
+        case .both: return "Search is looking at names and file contents."
+        }
+    }
+
+    /// The server's excerpt with matched terms highlighted; nil for name-only matches.
+    func snippetText(_ hit: SearchHitDto) -> AttributedString? {
+        let segments = hit.snippetSegments
+        guard !segments.isEmpty else { return nil }
+        var result = AttributedString()
+        for segment in segments {
+            var run = AttributedString(segment.text.replacingOccurrences(of: "\n", with: " "))
+            run.foregroundColor = segment.highlighted ? Color.foundryAccent : Color.foundryInkSecondary
+            if segment.highlighted {
+                run.backgroundColor = Color.foundryAccentTint
+            }
+            result.append(run)
+        }
+        return result
+    }
+
     func searchingState(query: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
@@ -91,7 +133,7 @@ extension FilesView {
             tone: .neutral,
             style: .screen,
             title: "No matches for “\(query)”",
-            message: "Try a shorter name, or check the spelling. Search looks at file and folder names across your server.",
+            message: "Try a shorter query, or check the spelling. \(searchScopeDescription)",
             primaryTitle: "Clear search",
             primaryAction: { viewModel.clearSearch() },
             horizontalActions: isRegular
@@ -111,6 +153,8 @@ extension FilesView {
             name: hit.name,
             meta: target.searchMetaLine,
             highlightQuery: state.searchQuery,
+            snippet: snippetText(hit),
+            thumbnail: ThumbnailRequest(entry: target.fileEntry, loader: viewModel.container.thumbnailLoader),
             isFavourite: favorites.contains(hit.path),
             showsChevron: hit.isDir,
             minHeight: minHeight,

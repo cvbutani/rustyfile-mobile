@@ -27,9 +27,18 @@ struct FilesView: View {
             filesHeader
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    breadcrumbRail
+                    HStack(spacing: 0) {
+                        breadcrumbRail
+                        if !isSearchMode {
+                            listingControls
+                                .padding(.trailing, gutter - 8)
+                        }
+                    }
                     searchField
                         .padding(.bottom, 10)
+                    if isSearchMode || searchFocused {
+                        searchScopePicker
+                    }
                     content
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -69,6 +78,12 @@ struct FilesView: View {
             .presentationDetents([.height(actionSheetHeight(for: target)), .large])
             .presentationDragIndicator(.visible)
         }
+        // On a separate view so it does not compete with the action sheet above.
+        .background(
+            Color.clear.sheet(item: $viewModel.moveRequest) { request in
+                MovePickerSheet(viewModel: viewModel, request: request)
+            }
+        )
         .fileImporter(
             isPresented: $viewModel.showingUploadImporter,
             allowedContentTypes: [.data],
@@ -393,7 +408,7 @@ struct FilesView: View {
     }
 
     func actionSheetHeight(for target: FileActionTarget) -> CGFloat {
-        var rows = 3 // Rename, Favourite, Move to Trash
+        var rows = 4 // Rename, Move, Favourite, Move to Trash
         if target.isDir {
             rows += 2 // Open folder, Download ZIP
         } else {

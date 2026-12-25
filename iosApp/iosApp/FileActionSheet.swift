@@ -134,6 +134,14 @@ struct FileActionSheet: View {
         }
 
         FoundryActionRow(
+            systemImage: "folder.badge.gearshape",
+            title: "Move to…",
+            subtitle: "Choose a destination folder"
+        ) {
+            dismissThen { viewModel.requestMove(target.fileEntry) }
+        }
+
+        FoundryActionRow(
             systemImage: isFavourite ? "star.fill" : "star",
             title: isFavourite ? "Remove from favourites" : "Add to favourites",
             subtitle: isFavourite ? "Remove from Library → Favourites" : "Pin to Library → Favourites"
