@@ -63,7 +63,9 @@ extension FilesView {
     var ledger: some View {
         let dirs = state.items.filter { $0.isDir }
         let files = state.items.filter { !$0.isDir }
-        if isRegular {
+        if viewModel.isGridView {
+            gridLedger(dirs: dirs, files: files)
+        } else if isRegular {
             tabletLedger(dirs: dirs, files: files)
         } else {
             phoneLedger(dirs: dirs, files: files)
@@ -92,7 +94,7 @@ extension FilesView {
         if !files.isEmpty {
             FoundryLedgerHeader(
                 label: "Files · \(files.count)",
-                trailing: "Name · Size",
+                trailing: sortSummary,
                 leadingInset: FoundryMetrics.gutter,
                 trailingInset: FoundryMetrics.gutter
             )
@@ -133,7 +135,7 @@ extension FilesView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     FoundryLedgerHeader(
                         label: "Files · \(files.count)",
-                        trailing: "Name · Size",
+                        trailing: sortSummary,
                         leadingInset: 8,
                         trailingInset: 8
                     )
@@ -173,6 +175,7 @@ extension FilesView {
             kind: target.kind,
             name: entry.name,
             meta: rowMeta(for: entry),
+            thumbnail: ThumbnailRequest(entry: entry, loader: viewModel.container.thumbnailLoader),
             isFavourite: favorites.contains(entry.path),
             showsChevron: entry.isDir,
             minHeight: minHeight,

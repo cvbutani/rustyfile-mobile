@@ -438,6 +438,10 @@ final class AppViewModel: ObservableObject {
     @Published var namePromptText = ""
     @Published var deletePrompt: BrowseDeletePrompt?
     @Published var externalOpenPrompt: ExternalOpenPrompt?
+    @Published var moveRequest: MoveRequest?
+    @Published var isGridView = ListingPreferences.isGrid
+    /// Disk free/total for the Library storage meter; nil until the server answers.
+    @Published var diskSpace: DiskSpaceDto?
 
     private var playerItemObservation: NSKeyValueObservation?
     private var playerStatusObservation: NSKeyValueObservation?
@@ -471,6 +475,7 @@ final class AppViewModel: ObservableObject {
         self.container = container
         self.loginStateHolder = container.loginStateHolder
         self.loginState = container.loginStateHolder.state.value
+        container.browseStateHolder.setSort(sort: ListingPreferences.sort)
         self.browseState = container.browseStateHolder.state.value
         self.libraryState = container.libraryStateHolder.state.value
         self.themeMode = container.settingsStore.themeMode
@@ -530,6 +535,8 @@ final class AppViewModel: ObservableObject {
                 namePrompt = nil
                 namePromptText = ""
                 deletePrompt = nil
+                moveRequest = nil
+                diskSpace = nil
                 uploadConflicts = []
                 askedUploadConflictIds = []
             }
@@ -784,6 +791,8 @@ final class AppViewModel: ObservableObject {
         namePrompt = nil
         namePromptText = ""
         deletePrompt = nil
+        moveRequest = nil
+        diskSpace = nil
         externalOpenPrompt = nil
         selectedTab = .files
         librarySection = .favourites

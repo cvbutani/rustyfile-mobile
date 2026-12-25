@@ -538,6 +538,9 @@ struct FoundryLedgerRow: View {
     let name: String
     let meta: String
     var highlightQuery: String = ""
+    /// Matched content excerpt shown under the metadata line.
+    var snippet: AttributedString? = nil
+    var thumbnail: ThumbnailRequest? = nil
     var isFavourite: Bool = false
     var showsChevron: Bool = false
     var minHeight: CGFloat = FoundryMetrics.rowMinHeightPhone
@@ -553,6 +556,7 @@ struct FoundryLedgerRow: View {
     private var accessibilityText: String {
         var text = "\(name), \(kind.typeLabel), \(meta)"
         if isFavourite { text += ", favourite" }
+        if let snippet { text += ", \(String(snippet.characters))" }
         return text
     }
 
@@ -560,7 +564,7 @@ struct FoundryLedgerRow: View {
         HStack(spacing: 0) {
             Button(action: onTap) {
                 HStack(spacing: 11) {
-                    FoundryTypeTile(kind: kind, size: FoundryMetrics.tileSize)
+                    FoundryThumbnailTile(kind: kind, size: FoundryMetrics.tileSize, request: thumbnail)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(foundryHighlighted(name, query: highlightQuery, baseColor: .foundryInk))
@@ -579,7 +583,14 @@ struct FoundryLedgerRow: View {
                             .lineLimit(nameLineLimit)
                             .truncationMode(.middle)
                             .multilineTextAlignment(.leading)
+                        if let snippet {
+                            Text(snippet)
+                                .font(.footnote)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+                                .multilineTextAlignment(.leading)
+                        }
                     }
+                    .padding(.vertical, snippet == nil ? 0 : 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                     if showsChevron {
@@ -1043,6 +1054,59 @@ struct FoundryStatsStrip: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value)")
+    }
+}
+
+/// Server disk usage: a ticked level plus free and total figures.
+struct FoundryStorageMeter: View {
+    let free: Int64
+    let total: Int64
+
+    private var usedFraction: Double {
+        min(max(Double(total - free) / Double(total), 0), 1)
+    }
+
+    private var isLow: Bool { usedFraction >= 0.9 }
+
+    private var summary: String {
+        "\(formatBytes(free)) free of \(formatBytes(total))"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(isLow ? "Storage · low space" : "Storage")
+                    .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
+                    .textCase(.uppercase)
+                    .foregroundStyle(isLow ? Color.foundryDanger : Color.foundryInkSecondary)
+                Spacer(minLength: 8)
+                Text(summary)
+                    .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
+                    .foregroundStyle(Color.foundryInk)
+                    .multilineTextAlignment(.trailing)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2).fill(Color.foundrySurfaceSunken)
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(isLow ? Color.foundryDanger : Color.foundryAccent)
+                        .frame(width: proxy.size.width * usedFraction)
+                    ForEach([0.25, 0.5, 0.75], id: \.self) { tick in
+                        Rectangle()
+                            .fill(Color.foundryRuleStrong)
+                            .frame(width: 1, height: 10)
+                            .offset(x: proxy.size.width * tick)
+                    }
+                }
+            }
+            .frame(height: 6)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.foundrySurface)
+        .overlay(alignment: .bottom) { FoundryRule() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Storage: \(summary)\(isLow ? ", low space" : "")")
     }
 }
 

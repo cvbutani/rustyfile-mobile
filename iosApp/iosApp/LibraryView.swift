@@ -33,6 +33,14 @@ struct LibraryView: View {
                     .padding(.horizontal, gutter)
             }
 
+            if let total = viewModel.diskSpace?.diskTotalBytes?.int64Value,
+               let free = viewModel.diskSpace?.diskFreeBytes?.int64Value,
+               total > 0 {
+                FoundryStorageMeter(free: free, total: total)
+                    .frame(maxWidth: FoundryMetrics.ledgerMaxWidth)
+                    .padding(.horizontal, gutter)
+            }
+
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let error = state.error, !error.isEmpty {
@@ -46,6 +54,7 @@ struct LibraryView: View {
             }
             .refreshable {
                 viewModel.refreshLibrary()
+                await viewModel.refreshDiskSpace()
             }
         }
         .background(Color.foundryGround.ignoresSafeArea())
@@ -53,6 +62,7 @@ struct LibraryView: View {
         .foundryScreenTitle()
         .task {
             viewModel.refreshLibrary()
+            await viewModel.refreshDiskSpace()
         }
         .task(id: state.versionsPath) {
             if let loaded = state.versionsPath, !loaded.isEmpty {
