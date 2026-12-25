@@ -1,17 +1,17 @@
-# RustyFile OpenAPI snapshot
+# RustyDrive OpenAPI snapshot
 
-`openapi.json` is a verbatim copy of the RustyFile backend contract
-(`RustyFile/tests/fixtures/openapi.json`, OpenAPI 3 document titled "RustyFile API", version `0.1.0`).
+`openapi.json` is a verbatim copy of the RustyDrive backend contract
+(`RustyDrive/tests/fixtures/openapi.json`, OpenAPI 3 document titled "RustyDrive API", version `0.1.0`).
 
-- **Source of truth:** the RustyFile repo. Refresh this snapshot whenever the backend contract
-  changes (the contract test in Phase 1/3 will diff it against the RustyFile fixture):
+- **Source of truth:** the RustyDrive repo. Refresh this snapshot whenever the backend contract
+  changes (the contract test in Phase 1/3 will diff it against the RustyDrive fixture):
 
   ```powershell
-  Copy-Item ..\RustyFile\tests\fixtures\openapi.json .\openapi\openapi.json
+  Copy-Item ..\RustyDrive\tests\fixtures\openapi.json .\openapi\openapi.json
   ```
 
   ```bash
-  cp ../RustyFile/tests/fixtures/openapi.json openapi/openapi.json
+  cp ../RustyDrive/tests/fixtures/openapi.json openapi/openapi.json
   ```
 
 - **Locked decision:** Kotlin DTOs and API interfaces are **generated** from this document, not
@@ -39,7 +39,7 @@ modelPackage=com.sonicstarsolutions.rustyfiles.shared.network.generated.model,\
 apiPackage=com.sonicstarsolutions.rustyfiles.shared.network.generated.api,\
 sourceFolder=src/commonMain/kotlin,\
 groupId=com.sonicstarsolutions.rustyfiles,\
-artifactId=rustyfile-api,\
+artifactId=rustydrive-api,\
 version=0.1.0
 ```
 

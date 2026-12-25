@@ -1,4 +1,4 @@
-# RustyFiles — Foundry Design System
+# RustyDrive — Foundry Design System
 
 Status: proposed, built and verified in the HTML prototype (`design/mock/index.html`). App code has not been changed. This file becomes the source of truth for the Compose + SwiftUI port once approved.
 
@@ -215,10 +215,10 @@ A horizontal gauge that makes resumable upload progress feel physical without bl
 ## 7. Components by screen
 
 ### Connect
-- Brand row (46px emblem + RUSTYFILES wordmark), title 52/0.94 max 8ch, lead 15.5/1.48 max 31ch.
+- Brand row (46px emblem + RUSTYDRIVE wordmark), title 52/0.94 max 8ch, lead 15.5/1.48 max 31ch.
 - Fields: Server URL (server icon), API Token (lock icon, hidden by default, 44px eye toggle). Both required; primary button disabled until both non-empty.
 - Inline help line with underlined `Settings → API Tokens` link opening the "Create an API token" sheet (3 numbered steps + Got it).
-- Error banner: `alert-circle`, title "Couldn't reach that server.", recovery "Check the address and that RustyFiles is running, then try again."
+- Error banner: `alert-circle`, title "Couldn't reach that server.", recovery "Check the address and that RustyDrive is running, then try again."
 - Connecting: spinner + "Checking server…"; success lands on Files root with snackbar `Connected to files.ironworks.dev`.
 - Security note: Android "Token encrypted with Android Keystore once verified." / iOS "Token stored in the iOS Keychain once verified. Nothing is saved while the check fails."
 - Tablet: two-column layout — brand/title/lead left, form + security note in a 440pt column right. The form panel is a solid Foundry surface on every platform; glass belongs to system chrome only (no glass Connect panel on iPad).

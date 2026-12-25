@@ -8,19 +8,19 @@ adaptive
 
 ## Users
 
-People who run or use a self-hosted RustyFile server and want to reach their files from an Android phone or tablet, or from an iPhone or iPad. They are usually away from a desk: checking a document, finding a file, uploading a photo or archive, extracting a backup, playing a recording, or recovering a previous version. The job is to get in, act on the right item, and get out without fighting the interface, whether they are holding a phone one-handed or working on a tablet at a desk.
+People who run or use a self-hosted RustyDrive server and want to reach their files from an Android phone or tablet, or from an iPhone or iPad. They are usually away from a desk: checking a document, finding a file, uploading a photo or archive, extracting a backup, playing a recording, or recovering a previous version. The job is to get in, act on the right item, and get out without fighting the interface, whether they are holding a phone one-handed or working on a tablet at a desk.
 
 ## Product Purpose
 
-RustyFiles is the native mobile and tablet client for the RustyFile backend. It lets a signed-in user browse directories, search, read and edit text files, preview images, play audio and video, download files and folders, extract archives, create folders, rename and move items to trash, queue resumable uploads, and manage favourites, recent files, trash, version history and server storage stats. Success means the common file task takes one or two obvious taps, works offline with cached listings, scales to tablet layouts, and never loses an edit or an upload.
+RustyDrive is the native mobile and tablet client for the RustyDrive backend. It lets a signed-in user browse directories, search, read and edit text files, preview images, play audio and video, download files and folders, extract archives, create folders, rename and move items to trash, queue resumable uploads, and manage favourites, recent files, trash, version history and server storage stats. Success means the common file task takes one or two obvious taps, works offline with cached listings, scales to tablet layouts, and never loses an edit or an upload.
 
 ## Positioning
 
-A private, self-hosted file client with shared Kotlin logic and true native UI on both platforms. The client talks directly to the user's own RustyFile server using a personal API token; uploads are persisted and resumable, text saves are conflict-safe through ETags, media uses short-lived signed URLs/HLS, and archive and file mutations happen on the server.
+A private, self-hosted file client with shared Kotlin logic and true native UI on both platforms. The client talks directly to the user's own RustyDrive server using a personal API token; uploads are persisted and resumable, text saves are conflict-safe through ETags, media uses short-lived signed URLs/HLS, and archive and file mutations happen on the server.
 
 ## Operating Context
 
-- Authentication uses a server URL plus an `rf_` personal API token created in the RustyFile web UI under Settings → API Tokens. The mobile app does not implement user login, password, 2FA, refresh, logout or token management endpoints.
+- Authentication uses a server URL plus an `rf_` personal API token created in the RustyDrive web UI under Settings → API Tokens. The mobile app does not implement user login, password, 2FA, refresh, logout or token management endpoints.
 - The token is validated with `GET /api/fs` before being stored in the Android Keystore (AES-GCM) or the iOS Keychain.
 - Browsing, search, mutations, archives, media signing, uploads and Library data all depend on the configured server.
 - Delta sync and a local SQLDelight cache keep listings available; an offline fallback can show cached files. Android runs sync through WorkManager (15-minute periodic + on-demand); iOS uses `BGTaskScheduler` (`com.sonicstarsolutions.rustyfiles.app.refresh`).
@@ -49,7 +49,7 @@ Current mobile capabilities the mock and native port must preserve:
 
 ## Brand Commitments
 
-- Name: RustyFiles.
+- Name: RustyDrive.
 - User-approved visual direction: **Foundry** — warm graphite, oxidized rust-orange accent, pale zinc ground; industrial archive / workshop field-manual mood; Barlow Condensed display, Barlow UI, DM Mono paths and metadata.
 - User-approved platform stance: **adaptive native in one shared visual world** — Material 3 structure on Android, HIG/SwiftUI structure on iOS. On iOS 26/27, Liquid Glass belongs to the system functional layer only; Foundry stays in the content layer. iOS 16 remains the minimum deployment target.
 - User-approved device scope: phones **and** tablets (Android tablets, iPad), with size-class-driven layouts rather than stretched phone UI.
