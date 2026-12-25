@@ -112,6 +112,11 @@ struct FilesView: View {
                 DetailsSheet(viewModel: viewModel)
             }
         )
+        .background(
+            Color.clear.sheet(item: $viewModel.shareRequest) { request in
+                ShareLinkSheet(viewModel: viewModel, request: request)
+            }
+        )
         // Tags follow renames and other people's changes.
         .task(id: state.items.map(\.path)) { viewModel.refreshTags() }
         // One importer for both: SwiftUI honours only one `fileImporter` per view.
@@ -471,7 +476,7 @@ struct FilesView: View {
     }
 
     func actionSheetHeight(for target: FileActionTarget) -> CGFloat {
-        var rows = 4 // Rename, Move, Favourite, Move to Trash
+        var rows = 5 // Rename, Move, Share, Favourite, Move to Trash
         if target.isDir {
             rows += 2 // Open folder, Download ZIP
         } else {

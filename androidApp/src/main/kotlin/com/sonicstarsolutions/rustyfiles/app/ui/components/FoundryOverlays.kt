@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,7 +76,7 @@ import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 // ── Dialogs ──────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun FoundryDialogScaffold(
+internal fun FoundryDialogScaffold(
     onDismissRequest: () -> Unit,
     dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
@@ -798,17 +799,20 @@ fun FoundryTabs(
     val colors = FoundryTheme.colors
     val type = FoundryTheme.type
     Column(modifier.fillMaxWidth()) {
+        // Equal widths truncate the labels past this many, so those scroll instead.
+        val scrolls = tabs.size > 5
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .height(48.dp)
+                .then(if (scrolls) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
             verticalAlignment = Alignment.Bottom,
         ) {
             tabs.forEachIndexed { index, label ->
                 val selected = index == selectedIndex
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .then(if (scrolls) Modifier.width(88.dp) else Modifier.weight(1f))
                         .height(48.dp)
                         .clickable(role = Role.Tab, onClick = { onSelect(index) })
                         .semantics { stateDescription = if (selected) "Selected" else "Not selected" },

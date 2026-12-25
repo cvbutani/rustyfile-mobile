@@ -41,6 +41,7 @@ internal fun BrowseDialogs(
     onOpenDetails: (String) -> Unit,
     onCopy: (FileEntryDto) -> Unit,
     onDuplicate: (FileEntryDto) -> Unit,
+    onShare: (FileEntryDto) -> Unit,
     onSelect: ((FileEntryDto) -> Unit)?,
 ) {
     // External viewer confirmation
@@ -144,6 +145,7 @@ internal fun BrowseDialogs(
             onMoveToTrash = { dialogs.deleteTarget = entry },
             onCopy = { onCopy(entry) },
             onDuplicate = { onDuplicate(entry) },
+            onShare = { onShare(entry) },
             onSelect = onSelect?.let { select -> { select(entry) } },
         )
         FoundryActionSheet(

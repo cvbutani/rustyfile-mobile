@@ -21,6 +21,7 @@ internal fun buildActionSheetActions(
     onMoveToTrash: () -> Unit,
     onCopy: () -> Unit,
     onDuplicate: () -> Unit,
+    onShare: () -> Unit,
     /** Null where there is no selection mode, as in search results. */
     onSelect: (() -> Unit)?,
 ): List<ActionSheetAction> {
@@ -134,6 +135,12 @@ internal fun buildActionSheetActions(
             onClick = onSelect,
         )
     }
+    actions += ActionSheetAction(
+        label = "Share link",
+        icon = FoundryIcons.Copy,
+        sublabel = "Anyone with the link can view and download",
+        onClick = onShare,
+    )
     // 4. Library
     actions += ActionSheetAction(
         label = if (isFavourite) "Remove from favourites" else "Add to favourites",

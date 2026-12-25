@@ -1,6 +1,7 @@
 import Foundation
 import Shared
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 // MARK: - File actions sheet / popover
@@ -139,6 +140,14 @@ struct FileActionSheet: View {
             subtitle: "Choose a destination folder"
         ) {
             dismissThen { viewModel.requestMove(target.fileEntry) }
+        }
+
+        FoundryActionRow(
+            systemImage: "link",
+            title: "Share link",
+            subtitle: "Anyone with the link can view and download"
+        ) {
+            dismissThen { viewModel.requestShare(path: target.path, name: target.name) }
         }
 
         FoundryActionRow(
@@ -425,3 +434,84 @@ struct DetailsSheet: View {
         )
     }
 }
+
+// MARK: - Share link
+
+struct ShareRequest: Identifiable {
+    let path: String
+    let name: String
+    var id: String { path }
+}
+
+/// Creates a share link and copies it. The address cannot be asked for again.
+struct ShareLinkSheet: View {
+    @ObservedObject var viewModel: AppViewModel
+    let request: ShareRequest
+
+    @State private var password = ""
+    @State private var expiresInHours: Int32 = 0
+    @State private var downloadLimit = ""
+
+    private var creating: Bool { viewModel.shareState?.creating ?? false }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let link = viewModel.shareState?.createdLink {
+                    Section {
+                        Text(link)
+                            .font(FoundryType.mono(12, relativeTo: .caption))
+                            .textSelection(.enabled)
+                        Button("Copy link") {
+                            // Kept off other devices: whoever holds the link can open the files.
+                            UIPasteboard.general.setItems(
+                                [[UTType.plainText.identifier: link]],
+                                options: [.localOnly: true]
+                            )
+                            viewModel.postNotice("Link copied")
+                            viewModel.shareRequest = nil
+                        }
+                    } footer: {
+                        Text("Anyone with this link can view and download. Copy it now: it cannot be shown again.")
+                    }
+                } else {
+                    Section {
+                        SecureField("Password (optional)", text: $password)
+                            .textContentType(.newPassword)
+                        Picker("Expires after", selection: $expiresInHours) {
+                            Text("Never").tag(Int32(0))
+                            Text("1 day").tag(Int32(24))
+                            Text("7 days").tag(Int32(168))
+                            Text("30 days").tag(Int32(720))
+                        }
+                        TextField("Download limit (optional)", text: $downloadLimit)
+                            .keyboardType(.numberPad)
+                    }
+                    Section {
+                        Button(creating ? "Creating…" : "Create link") {
+                            viewModel.createShare(
+                                path: request.path,
+                                password: password,
+                                expiresInHours: expiresInHours,
+                                downloadLimit: downloadLimit
+                            )
+                        }
+                        .disabled(creating)
+                    } footer: {
+                        if let error = viewModel.shareState?.createError {
+                            Text(error).foregroundStyle(Color.foundryDanger)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Share \(request.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { viewModel.shareRequest = nil }
+                }
+            }
+        }
+    }
+}
+

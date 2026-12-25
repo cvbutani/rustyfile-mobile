@@ -60,6 +60,7 @@ fun BrowseRoute(
     onOpenSettings: () -> Unit,
     onOpenTransfers: () -> Unit,
     onOpenVersions: (String) -> Unit,
+    onShare: (FileEntryDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -171,6 +172,7 @@ fun BrowseRoute(
             annotations = annotations,
             onFilterByTag = viewModel.annotations::setFilter,
             onOpenDetails = viewModel.annotations::open,
+            onShare = onShare,
             modifier = modifier,
             )
             DetailsSheet(
@@ -237,6 +239,7 @@ fun BrowseScreen(
     onOpenExternally: (FileEntryDto) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenVersions: (String) -> Unit,
+    onShare: (FileEntryDto) -> Unit,
     gridView: Boolean,
     onToggleGrid: () -> Unit,
     onSort: (FileSort) -> Unit,
@@ -546,5 +549,6 @@ fun BrowseScreen(
         onToggleFavorite = onToggleFavorite,
         onOpenVersions = onOpenVersions,
         onOpenDetails = onOpenDetails,
+        onShare = onShare,
     )
 }
