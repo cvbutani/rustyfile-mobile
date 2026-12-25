@@ -1,6 +1,7 @@
 package com.sonicstarsolutions.rustyfiles.shared.network
 
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.DiskSpaceDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FavoritesDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.RecentDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.RestoreTrashDto
@@ -16,6 +17,12 @@ suspend fun ApiClient.systemStats(serverUrl: String, token: String): AppResult<S
     url(serverUrl, "/api/system/stats"),
     token,
 ) { json.decodeFromString<SystemStatsDto>(it) }
+
+/** Free and total disk space only; cheap enough to call on every screen load. */
+suspend fun ApiClient.diskSpace(serverUrl: String, token: String): AppResult<DiskSpaceDto> = getJson(
+    url(serverUrl, "/api/system/disk"),
+    token,
+) { json.decodeFromString<DiskSpaceDto>(it) }
 
 // ── Library: trash, versions, favorites, recent ───────────────────────
 

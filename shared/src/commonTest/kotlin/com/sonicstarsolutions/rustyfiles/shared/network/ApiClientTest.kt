@@ -5,6 +5,11 @@ import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.isRateLimited
 import com.sonicstarsolutions.rustyfiles.shared.core.message
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.DirListingDto
+import com.sonicstarsolutions.rustyfiles.shared.domain.FileSort
+import com.sonicstarsolutions.rustyfiles.shared.domain.SortField
+import com.sonicstarsolutions.rustyfiles.shared.domain.SortDirection
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.DiskSpaceDto
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.SystemStatsDto
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -19,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ApiClientTest {
@@ -260,5 +266,41 @@ class ApiClientTest {
             api.recent("http://srv", "rf_x"),
         ).value
         assertEquals("a.txt", recent.entries.single().path)
+    }
+
+    @Test
+    fun listDirectorySendsSortOrderAndLimit() = runTest {
+        var query = ""
+        val api = client { request ->
+            query = request.url.encodedQuery
+            json("""{"path":"","items":[]}""")
+        }
+
+        api.listDirectory(
+            "http://srv",
+            "rf_abc",
+            limit = 50,
+            sort = FileSort(SortField.MODIFIED, SortDirection.DESCENDING),
+        )
+
+        assertEquals("sort=modified&order=desc&limit=50", query)
+    }
+
+    @Test
+    fun diskSpaceAndStatsReportFreeAndTotal() = runTest {
+        val api = client { request ->
+            if (request.url.encodedPath == "/api/system/disk") {
+                json("""{"disk_total_bytes":100,"disk_free_bytes":40}""")
+            } else {
+                json("""{"total_bytes":7,"disk_total_bytes":100}""")
+            }
+        }
+
+        val disk = assertIs<AppResult.Success<DiskSpaceDto>>(api.diskSpace("http://srv", "rf_abc"))
+        val stats = assertIs<AppResult.Success<SystemStatsDto>>(api.systemStats("http://srv", "rf_abc"))
+
+        assertEquals(DiskSpaceDto(100, 40), disk.value)
+        assertEquals(100L, stats.value.diskTotalBytes)
+        assertNull(stats.value.diskFreeBytes)
     }
 }

@@ -5,11 +5,16 @@ import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.data.FileRepository
 import com.sonicstarsolutions.rustyfiles.shared.data.TextFile
+import com.sonicstarsolutions.rustyfiles.shared.domain.FileSort
+import com.sonicstarsolutions.rustyfiles.shared.domain.SearchScope
+import com.sonicstarsolutions.rustyfiles.shared.domain.SortField
+import com.sonicstarsolutions.rustyfiles.shared.domain.SortDirection
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.DirListingDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.SearchHitDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.SearchResultsDto
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -31,6 +36,13 @@ private fun entry(name: String, isDir: Boolean = false) = FileEntryDto(
     extension = if (isDir) null else "txt",
 )
 
+private data class ListRequest(
+    val path: String,
+    val cursor: String?,
+    val sort: FileSort,
+    val limit: Int?,
+)
+
 private class FakeFileRepository : FileRepository {
     val listings = mutableMapOf<String, DirListingDto>()
     var searchResults = SearchResultsDto()
@@ -38,12 +50,27 @@ private class FakeFileRepository : FileRepository {
     val renamedPaths = mutableListOf<Pair<String, String>>()
     val deletedPaths = mutableListOf<String>()
 
-    override suspend fun list(path: String, cursor: String?): AppResult<DirListingDto> =
-        listings[path]?.let { AppResult.Success(it) }
-            ?: AppResult.Failure(AppError.Http(404, "Not found"))
+    val listRequests = mutableListOf<ListRequest>()
+    val searchScopes = mutableListOf<SearchScope>()
+    val cached = mutableListOf<FileEntryDto>()
+    var secondPageDelayMs = 0L
 
-    override suspend fun search(query: String, scope: String): AppResult<SearchResultsDto> =
-        AppResult.Success(searchResults)
+    override suspend fun list(
+        path: String,
+        cursor: String?,
+        sort: FileSort,
+        limit: Int?,
+    ): AppResult<DirListingDto> {
+        listRequests += ListRequest(path, cursor, sort, limit)
+        if (cursor != null) delay(secondPageDelayMs)
+        return listings[path]?.let { AppResult.Success(it) }
+            ?: AppResult.Failure(AppError.Http(404, "Not found"))
+    }
+
+    override suspend fun search(query: String, scope: SearchScope): AppResult<SearchResultsDto> {
+        searchScopes += scope
+        return AppResult.Success(searchResults)
+    }
 
     override suspend fun readText(path: String): AppResult<TextFile> =
         AppResult.Success(TextFile(path, "", null))
@@ -68,7 +95,11 @@ private class FakeFileRepository : FileRepository {
         return AppResult.Success(Unit)
     }
 
-    override suspend fun rename(path: String, destination: String): AppResult<Unit> {
+    override suspend fun rename(
+        path: String,
+        destination: String,
+        overwrite: Boolean,
+    ): AppResult<Unit> {
         renamedPaths += path to destination
         return AppResult.Success(Unit)
     }
@@ -90,7 +121,7 @@ private class FakeFileRepository : FileRepository {
     override suspend fun hlsUrl(path: String): AppResult<String> =
         AppResult.Success("http://srv/api/hls/playlist/$path")
 
-    override suspend fun cachedListing(path: String): List<FileEntryDto> = emptyList()
+    override suspend fun cachedListing(path: String): List<FileEntryDto> = cached
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -238,6 +269,82 @@ class BrowseStateHolderTest {
         advanceUntilIdle()
         assertEquals(listOf("photos/a.txt"), repository.deletedPaths)
 
+        holder.clear()
+    }
+
+    @Test
+    fun changingTheSortReloadsFromTheFirstPageAndPagingKeepsIt() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeFileRepository().apply {
+            listings[""] = DirListingDto(path = "", items = listOf(entry("a.txt")), nextCursor = "c1")
+        }
+        val holder = BrowseStateHolder(repository, TestDispatchers(dispatcher), pageSize = 1)
+        advanceUntilIdle()
+        val sort = FileSort(SortField.SIZE, SortDirection.DESCENDING)
+
+        holder.setSort(sort)
+        assertNull(holder.state.value.nextCursor)
+        advanceUntilIdle()
+        holder.loadMore()
+        advanceUntilIdle()
+
+        assertEquals(sort, holder.state.value.sort)
+        assertEquals(
+            listOf(ListRequest("", null, sort, 1), ListRequest("", "c1", sort, 1)),
+            repository.listRequests.takeLast(2),
+        )
+        holder.clear()
+    }
+
+    @Test
+    fun aPageStillLoadingIsDroppedWhenTheSortChanges() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeFileRepository().apply {
+            listings[""] = DirListingDto(path = "", items = listOf(entry("a.txt")), nextCursor = "c1")
+            secondPageDelayMs = 1_000
+        }
+        val holder = holder(repository, dispatcher)
+        advanceUntilIdle()
+
+        holder.loadMore()
+        advanceTimeBy(10)
+        holder.setSort(FileSort(SortField.MODIFIED))
+        advanceUntilIdle()
+
+        assertEquals(listOf("a.txt"), holder.state.value.items.map { it.name })
+        assertEquals(false, holder.state.value.loadingMore)
+        holder.clear()
+    }
+
+    @Test
+    fun offlineListingFollowsTheChosenSort() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeFileRepository().apply {
+            cached += listOf(entry("a.txt"), entry("b.txt"))
+        }
+        val holder = holder(repository, dispatcher)
+        advanceUntilIdle()
+
+        holder.setSort(FileSort(order = SortDirection.DESCENDING))
+        advanceUntilIdle()
+
+        assertEquals(listOf("b.txt", "a.txt"), holder.state.value.items.map { it.name })
+        holder.clear()
+    }
+
+    @Test
+    fun changingTheSearchScopeRunsTheSearchAgain() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeFileRepository()
+        val holder = holder(repository, dispatcher)
+
+        holder.onSearchQueryChange("hello")
+        advanceUntilIdle()
+        holder.setSearchScope(SearchScope.BOTH)
+        advanceUntilIdle()
+
+        assertEquals(listOf(SearchScope.NAMES, SearchScope.BOTH), repository.searchScopes)
+        assertEquals(SearchScope.BOTH, holder.state.value.searchScope)
         holder.clear()
     }
 }

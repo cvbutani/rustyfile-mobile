@@ -5,7 +5,9 @@ import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.addFavorite
+import com.sonicstarsolutions.rustyfiles.shared.network.diskSpace
 import com.sonicstarsolutions.rustyfiles.shared.network.downloadVersion
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.DiskSpaceDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.RecentEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.SystemStatsDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.TrashEntryDto
@@ -43,6 +45,8 @@ interface LibraryRepository {
     suspend fun downloadVersion(id: Long, targetPath: String): AppResult<Unit>
 
     suspend fun systemStats(): AppResult<SystemStatsDto>
+
+    suspend fun diskSpace(): AppResult<DiskSpaceDto>
 }
 
 class RemoteLibraryRepository(
@@ -115,4 +119,7 @@ class RemoteLibraryRepository(
 
     override suspend fun systemStats(): AppResult<SystemStatsDto> =
         withConnection { url, token -> api.systemStats(url, token) }
+
+    override suspend fun diskSpace(): AppResult<DiskSpaceDto> =
+        withConnection { url, token -> api.diskSpace(url, token) }
 }
