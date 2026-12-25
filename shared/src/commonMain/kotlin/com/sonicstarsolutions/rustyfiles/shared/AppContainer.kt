@@ -26,6 +26,7 @@ import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.HttpClientFactory
 import com.sonicstarsolutions.rustyfiles.shared.network.activity
 import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.presentation.annotations.AnnotationsStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.login.LoginStateHolder
@@ -153,6 +154,16 @@ class AppContainer(
         dispatchers = dispatchers,
     )
 
+    val annotationsStateHolder: AnnotationsStateHolder = AnnotationsStateHolder(
+        api = { apiClientLazy.value },
+        connection = {
+            val serverUrl = authRepository.session.value?.serverUrl
+            val token = authRepository.currentToken()
+            if (serverUrl == null || token == null) null else serverUrl to token
+        },
+        dispatchers = dispatchers,
+    )
+
     /**
      * Explicit disconnect: ends the session and drops every server-derived artifact on this
      * device (cached listings, transfer queues, staged files). Pending TUS uploads are
@@ -177,6 +188,7 @@ class AppContainer(
             browseStateHolder.reset()
             libraryStateHolder.reset()
             activityStateHolder.reset()
+            annotationsStateHolder.reset()
         }
         syncEngine.reset { fileCache.reset() }
         thumbnailLoader.clear()
@@ -199,6 +211,7 @@ class AppContainer(
         browseStateHolder.clear()
         libraryStateHolder.clear()
         activityStateHolder.clear()
+        annotationsStateHolder.clear()
         uploadManager.clear()
         downloadManager.clear()
         if (httpClientLazy.isInitialized()) {

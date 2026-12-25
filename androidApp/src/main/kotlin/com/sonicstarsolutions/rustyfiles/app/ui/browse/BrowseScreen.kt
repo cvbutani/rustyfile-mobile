@@ -50,6 +50,7 @@ import com.sonicstarsolutions.rustyfiles.shared.domain.FileKinds
 import com.sonicstarsolutions.rustyfiles.shared.domain.FileSort
 import com.sonicstarsolutions.rustyfiles.shared.domain.SearchScope
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
+import com.sonicstarsolutions.rustyfiles.shared.presentation.annotations.AnnotationsUiState
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseUiState
 
 @Composable
@@ -70,6 +71,9 @@ fun BrowseRoute(
 
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val bulk by viewModel.bulk.state.collectAsStateWithLifecycle()
+    val annotations by viewModel.annotations.state.collectAsStateWithLifecycle()
+    // Tags follow renames and other people's changes.
+    LaunchedEffect(state.items) { viewModel.annotations.refresh() }
 
     val context = LocalContext.current
     // Saved: the picker can return to a recreated process, where browsing restarts at the root.
@@ -164,7 +168,19 @@ fun BrowseRoute(
             onOpenExternally = viewModel::openExternally,
             onToggleFavorite = viewModel::toggleFavorite,
             onOpenVersions = onOpenVersions,
+            annotations = annotations,
+            onFilterByTag = viewModel.annotations::setFilter,
+            onOpenDetails = viewModel.annotations::open,
             modifier = modifier,
+            )
+            DetailsSheet(
+                state = annotations,
+                onSetTagged = viewModel.annotations::setTagged,
+                onCreateTag = viewModel.annotations::createTag,
+                onAddComment = viewModel.annotations::addComment,
+                onEditComment = viewModel.annotations::editComment,
+                onDeleteComment = viewModel.annotations::deleteComment,
+                onDismiss = viewModel.annotations::close,
             )
             moveState?.let { move ->
                 MovePicker(
@@ -238,6 +254,9 @@ fun BrowseScreen(
     onCopy: (FileEntryDto) -> Unit,
     onDuplicate: (FileEntryDto) -> Unit,
     bulkRunning: String?,
+    annotations: AnnotationsUiState,
+    onFilterByTag: (Long?) -> Unit,
+    onOpenDetails: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = FoundryTheme.colors
@@ -246,6 +265,13 @@ fun BrowseScreen(
 
     val dialogs = remember { BrowseDialogState() }
     var sortSheetOpen by remember { mutableStateOf(false) }
+    var tagSheetOpen by remember { mutableStateOf(false) }
+    // A tag filter covers the whole folder, not only the pages loaded so far.
+    LaunchedEffect(state.onlyPaths, state.nextCursor, state.loadingMore) {
+        if (state.onlyPaths != null && state.nextCursor != null && !state.loadingMore && state.error == null) {
+            onLoadMore()
+        }
+    }
 
     val query = state.searchQuery.trim()
     val inSearch = query.isNotEmpty()
@@ -375,6 +401,10 @@ fun BrowseScreen(
                     gridView = gridView,
                     onOpenSort = { sortSheetOpen = true },
                     onToggleGrid = onToggleGrid,
+                    tagLabel = annotations.tags.takeIf { it.isNotEmpty() }?.let { tags ->
+                        tags.firstOrNull { it.id == annotations.filter }?.name ?: "Any tag"
+                    },
+                    onOpenTags = { tagSheetOpen = true },
                     modifier = Modifier.padding(horizontal = if (isTablet) 16.dp else 4.dp),
                 )
             }
@@ -423,7 +453,7 @@ fun BrowseScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         BrowseBody(
-                            state = state,
+                            state = state.copy(items = state.visibleItems),
                             isTablet = isTablet,
                             favourites = favouriteSet,
                             onEntryClick = handleEntryClick,
@@ -471,6 +501,17 @@ fun BrowseScreen(
         )
     }
 
+    if (tagSheetOpen) {
+        TagFilterSheet(
+            state = annotations,
+            onSelect = {
+                tagSheetOpen = false
+                onFilterByTag(it)
+            },
+            onDismiss = { tagSheetOpen = false },
+        )
+    }
+
     if (confirmTrash) {
         FoundryConfirmDialog(
             title = "Move to trash?",
@@ -504,5 +545,6 @@ fun BrowseScreen(
         onExtract = onExtract,
         onToggleFavorite = onToggleFavorite,
         onOpenVersions = onOpenVersions,
+        onOpenDetails = onOpenDetails,
     )
 }

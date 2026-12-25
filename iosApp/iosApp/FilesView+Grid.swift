@@ -28,6 +28,8 @@ extension FilesView {
             }
             .accessibilityLabel("Sort, \(sortSummary)")
 
+            tagFilterMenu
+
             if !state.items.isEmpty {
                 Button {
                     if viewModel.selectedPaths == nil {
@@ -57,6 +59,33 @@ extension FilesView {
             }
             .buttonStyle(FoundryPressStyle(pressedBackground: .foundryAccentTint, cornerRadius: 22))
             .accessibilityLabel(viewModel.isGridView ? "Show as list" : "Show as grid")
+        }
+    }
+
+    @ViewBuilder
+    private var tagFilterMenu: some View {
+        if let annotations = viewModel.annotationsState, !annotations.tags.isEmpty {
+            Menu {
+                Button("Any tag") { viewModel.setTagFilter(nil) }
+                ForEach(annotations.tags, id: \.id) { tag in
+                    Button {
+                        viewModel.setTagFilter(tag.id)
+                    } label: {
+                        if annotations.filter?.int64Value == tag.id {
+                            Label(tag.name, systemImage: "checkmark")
+                        } else {
+                            Text(tag.name)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: annotations.filter == nil ? "tag" : "tag.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color.foundryAccent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Filter by tag")
         }
     }
 

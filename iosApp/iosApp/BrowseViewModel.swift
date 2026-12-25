@@ -442,6 +442,7 @@ final class AppViewModel: ObservableObject {
     /// Who is signed in; nil until the server answers, or when it is too old to say.
     @Published private(set) var account: Account?
     @Published private(set) var activityState: ActivityUiState?
+    @Published private(set) var annotationsState: AnnotationsUiState?
     /// True after the persisted session has been restored and observed for the first time.
     @Published private(set) var startupReady = false
     private var didFinishStartup = false
@@ -545,6 +546,7 @@ final class AppViewModel: ObservableObject {
         Task { await self.observeDownloads() }
         Task { await self.observeAccount() }
         Task { await self.observeActivityState() }
+        Task { await self.observeAnnotations() }
         await observeSession()
     }
 
@@ -557,6 +559,15 @@ final class AppViewModel: ObservableObject {
     private func observeActivityState() async {
         for await state in container.activityStateHolder.state {
             self.activityState = state
+        }
+    }
+
+    private func observeAnnotations() async {
+        for await state in container.annotationsStateHolder.state {
+            // Nothing may stay selected out of sight.
+            if state.filter != annotationsState?.filter { selectedPaths = nil }
+            self.annotationsState = state
+            container.browseStateHolder.showOnly(paths: state.filteredPaths)
         }
     }
 

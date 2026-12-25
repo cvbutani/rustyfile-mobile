@@ -362,6 +362,7 @@ private fun SignedInRoot(
             fileMover = container.fileMover,
             thumbnailLoader = container.thumbnailLoader,
             bulkOperations = container.bulkOperations,
+            annotations = container.annotationsStateHolder,
         ),
     )
     val libraryViewModel: LibraryViewModel = viewModel(

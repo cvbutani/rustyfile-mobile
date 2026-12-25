@@ -41,7 +41,13 @@ data class BrowseUiState(
     val searchTotal: Int = 0,
     val sort: FileSort = FileSort(),
     val searchScope: SearchScope = SearchScope.NAMES,
+    /** Paths (without a leading slash) the listing is limited to; `null` shows everything. */
+    val onlyPaths: Set<String>? = null,
 ) {
+    /** The entries of [items] the listing shows. */
+    val visibleItems: List<FileEntryDto>
+        get() = onlyPaths?.let { only -> items.filter { it.path.trimStart('/') in only } } ?: items
+
     val isSearching: Boolean get() = searchResults != null
 }
 
@@ -103,6 +109,11 @@ class BrowseStateHolder(
         if (sort == _state.value.sort) return
         _state.update { it.copy(sort = sort, items = emptyList(), nextCursor = null) }
         refresh()
+    }
+
+    /** Limits the listing to [paths], or lifts the limit with `null`. */
+    fun showOnly(paths: Set<String>?) {
+        _state.update { it.copy(onlyPaths = paths) }
     }
 
     fun refresh() {

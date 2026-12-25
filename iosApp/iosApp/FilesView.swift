@@ -22,6 +22,13 @@ struct FilesView: View {
     var favorites: [String] { viewModel.libraryState.favorites }
     var gutter: CGFloat { isRegular ? FoundryMetrics.tabletGutter : FoundryMetrics.gutter }
 
+    private var detailsBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.annotationsState?.path != nil },
+            set: { if !$0 { viewModel.closeDetails() } }
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             filesHeader
@@ -100,6 +107,13 @@ struct FilesView: View {
                 MovePickerSheet(viewModel: viewModel, request: request)
             }
         )
+        .background(
+            Color.clear.sheet(isPresented: detailsBinding) {
+                DetailsSheet(viewModel: viewModel)
+            }
+        )
+        // Tags follow renames and other people's changes.
+        .task(id: state.items.map(\.path)) { viewModel.refreshTags() }
         // One importer for both: SwiftUI honours only one `fileImporter` per view.
         .fileImporter(
             isPresented: $viewModel.showingUploadImporter,

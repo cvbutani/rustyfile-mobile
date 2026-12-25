@@ -122,7 +122,17 @@ internal fun BrowseBody(
                 )
             }
         }
-        state.items.isEmpty() -> {
+        state.items.isEmpty() && state.onlyPaths != null && state.nextCursor == null -> {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                FoundryEmptyState(
+                    icon = FoundryIcons.FolderOpen,
+                    title = "Nothing here has this tag",
+                    body = "Choose another tag, or Any tag, to see the folder.",
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            }
+        }
+        state.items.isEmpty() && state.onlyPaths == null -> {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 FoundryEmptyState(
                     icon = FoundryIcons.FolderOpen,

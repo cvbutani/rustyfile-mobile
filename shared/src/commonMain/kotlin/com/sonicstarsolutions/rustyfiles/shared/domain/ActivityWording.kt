@@ -21,6 +21,14 @@ object ActivityWording {
         "create_user" to "created the user",
         "update_user" to "changed the user",
         "delete_user" to "deleted the user",
+        "create_tag" to "created a tag",
+        "update_tag" to "changed a tag",
+        "delete_tag" to "deleted a tag",
+        "tag" to "tagged",
+        "untag" to "removed a tag from",
+        "comment" to "commented on",
+        "edit_comment" to "edited a comment on",
+        "delete_comment" to "deleted a comment on",
     )
 
     private val clients = mapOf(
@@ -37,7 +45,8 @@ object ActivityWording {
     /** What happened, as the end of the sentence "<user> …". */
     fun describe(entry: ActivityEntryDto): String {
         val verb = verbs[entry.action] ?: entry.action
-        if (entry.action == "sign_in") return verb
+        // These name no file.
+        if (entry.action in setOf("sign_in", "create_tag", "update_tag", "delete_tag")) return verb
         val source = entry.path ?: "something private"
         return if (entry.action == "copy" || entry.action == "move" || entry.action == "extract") {
             "$verb $source to ${entry.destPath ?: "a private folder"}"

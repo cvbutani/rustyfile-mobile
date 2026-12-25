@@ -21,7 +21,7 @@ struct FilesSelectionBar: View {
 
     var body: some View {
         let count = viewModel.selectedEntries.count
-        let total = viewModel.browseState.items.count
+        let total = viewModel.browseState.visibleItems.count
         VStack(spacing: 4) {
             FoundryRule()
             HStack {
@@ -32,7 +32,7 @@ struct FilesSelectionBar: View {
                 FoundryButton(title: count == total ? "Select none" : "Select all", variant: .text) {
                     viewModel.selectedPaths = count == total
                         ? []
-                        : Set(viewModel.browseState.items.map { $0.path })
+                        : Set(viewModel.browseState.visibleItems.map { $0.path })
                 }
                 FoundryButton(title: "Done", variant: .text) { viewModel.stopSelecting() }
             }

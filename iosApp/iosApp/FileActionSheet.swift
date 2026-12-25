@@ -150,6 +150,14 @@ struct FileActionSheet: View {
             viewModel.toggleFavorite(path: target.path)
         }
 
+        FoundryActionRow(
+            systemImage: "tag",
+            title: "Tags and comments",
+            subtitle: "Label it, or leave a note"
+        ) {
+            dismissThen { viewModel.openDetails(path: target.path) }
+        }
+
         if !target.isDir {
             FoundryActionRow(
                 systemImage: "clock.arrow.circlepath",
@@ -270,5 +278,150 @@ struct FileActionSheet: View {
             try? await Task.sleep(nanoseconds: 380_000_000)
             work()
         }
+    }
+}
+
+// MARK: - Tags and comments
+
+/// The tags and comments of the item named by `annotationsState.path`.
+struct DetailsSheet: View {
+    @ObservedObject var viewModel: AppViewModel
+    @State private var tagName = ""
+    @State private var tagColor = Self.colors[0]
+    @State private var draft = ""
+    @State private var editingId: Int64?
+
+    private static let colors = [
+        "#d9480f", "#e8a317", "#2b8a3e", "#0c8599", "#1c7ed6", "#7048e8", "#c2255c", "#868e96",
+    ]
+
+    var body: some View {
+        NavigationStack {
+            if let state = viewModel.annotationsState, let path = state.path {
+                List {
+                    if let error = state.error {
+                        Text(error).foregroundStyle(.red)
+                    }
+                    if !state.unsupported {
+                        tagSection(state, path: path)
+                        commentSection(state)
+                    }
+                }
+                .navigationTitle((path as NSString).lastPathComponent)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { viewModel.closeDetails() }
+                    }
+                }
+            }
+        }
+    }
+
+    private func tagSection(_ state: AnnotationsUiState, path: String) -> some View {
+        let applied = state.tagIdsOf(path: path)
+        return Section("Tags") {
+            ForEach(state.tags, id: \.id) { tag in
+                let on = applied.contains(KotlinLong(value: tag.id))
+                Button {
+                    viewModel.setTagged(tag.id, on: !on)
+                } label: {
+                    HStack {
+                        Circle().fill(Self.color(tag.color)).frame(width: 12, height: 12)
+                        Text(tag.name).foregroundStyle(Color.foundryInk)
+                        Spacer()
+                        if on { Image(systemName: "checkmark") }
+                    }
+                }
+                .disabled(state.busy)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            TextField("New tag", text: $tagName)
+            HStack {
+                ForEach(Self.colors, id: \.self) { value in
+                    Button {
+                        tagColor = value
+                    } label: {
+                        Circle()
+                            .fill(Self.color(value))
+                            .frame(width: 24, height: 24)
+                            .overlay(Circle().stroke(Color.foundryInk, lineWidth: tagColor == value ? 2 : 0))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Tag color \(value)")
+                }
+            }
+            Button("Add tag") {
+                viewModel.createTag(name: tagName, color: tagColor)
+                tagName = ""
+            }
+            .disabled(state.busy || tagName.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+
+    private func commentSection(_ state: AnnotationsUiState) -> some View {
+        Section("Comments") {
+            if let comments = state.comments {
+                ForEach(comments, id: \.id) { comment in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Self.byline(comment))
+                            .font(.caption)
+                            .foregroundStyle(Color.foundryInkSecondary)
+                        Text(comment.body)
+                        HStack(spacing: 16) {
+                            if comment.canEdit {
+                                Button("Edit") {
+                                    editingId = comment.id
+                                    draft = comment.body
+                                }
+                            }
+                            if comment.canDelete {
+                                Button("Delete", role: .destructive) {
+                                    viewModel.deleteComment(comment.id)
+                                }
+                                .disabled(state.busy)
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            } else if state.error == nil {
+                ProgressView()
+            }
+            TextField(editingId == nil ? "Add a comment" : "Edit comment", text: $draft, axis: .vertical)
+                .lineLimit(2...6)
+            HStack {
+                Button(editingId == nil ? "Comment" : "Save") {
+                    viewModel.saveComment(id: editingId, body: draft)
+                    editingId = nil
+                    draft = ""
+                }
+                .disabled(state.busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if editingId != nil {
+                    Spacer()
+                    Button("Cancel") {
+                        editingId = nil
+                        draft = ""
+                    }
+                }
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private static func byline(_ comment: CommentDto) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(comment.createdAt))
+        let when = date.formatted(date: .abbreviated, time: .shortened)
+        let edited = comment.updatedAt == nil ? "" : " · edited"
+        return "\(comment.username) · \(when)\(edited)"
+    }
+
+    private static func color(_ hex: String) -> Color {
+        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0x808080
+        return Color(
+            red: Double((value >> 16) & 0xff) / 255,
+            green: Double((value >> 8) & 0xff) / 255,
+            blue: Double(value & 0xff) / 255
+        )
     }
 }

@@ -17,6 +17,7 @@ internal fun buildActionSheetActions(
     onMove: () -> Unit,
     onToggleFavourite: () -> Unit,
     onOpenVersions: () -> Unit,
+    onOpenDetails: () -> Unit,
     onMoveToTrash: () -> Unit,
     onCopy: () -> Unit,
     onDuplicate: () -> Unit,
@@ -139,6 +140,12 @@ internal fun buildActionSheetActions(
         icon = if (isFavourite) FoundryIcons.StarFill else FoundryIcons.Star,
         sublabel = if (isFavourite) "Remove from Library → Favourites" else "Pin to Library → Favourites",
         onClick = onToggleFavourite,
+    )
+    actions += ActionSheetAction(
+        label = "Tags and comments",
+        icon = FoundryIcons.Description,
+        sublabel = "Label it, or leave a note",
+        onClick = onOpenDetails,
     )
     if (!entry.isDir) {
         actions += ActionSheetAction(
