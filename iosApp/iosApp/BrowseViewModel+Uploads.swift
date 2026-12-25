@@ -10,7 +10,113 @@ extension AppViewModel {
     // MARK: - Uploads
 
     func presentUploadImporter() {
+        uploadImporterPicksFolder = false
         showingUploadImporter = true
+    }
+
+    func presentFolderImporter() {
+        uploadImporterPicksFolder = true
+        showingUploadImporter = true
+    }
+
+    /// Stages a picked folder in the app sandbox and queues it, keeping its structure and empty
+    /// folders, for the current browse directory. Taken names wait for the user's choice.
+    func enqueueFolderUpload(_ folder: URL) {
+        guard bulkBusy == nil else {
+            notice = "Wait for the current operation to finish"
+            return
+        }
+        let destination = container.browseStateHolder.state.value.path
+        let epoch = bulkEpoch
+        bulkBusy = "Preparing “\(folder.lastPathComponent)”…"
+
+        Task { @MainActor in
+            let staged = await Task.detached(priority: .userInitiated) {
+                stageFolder(folder)
+            }.value
+            guard epoch == bulkEpoch else {
+                staged.files.forEach { discardUploadCopy($0.url) }
+                return
+            }
+
+            var failures = staged.failures
+            var unknown = false
+            var queued = 0
+            var conflicts: [UploadConflictItem] = []
+            do {
+                let all = staged.files.map { LocalUpload(localPath: $0.url.path, relativePath: $0.relativePath) }
+                // Empty when the server cannot be asked: refused names are asked about later.
+                var taken: Set<String> = []
+                if !all.isEmpty,
+                   let result = try? await container.folderUploader.existing(destination: destination, files: all),
+                   let success = result as? AppResultSuccess<AnyObject>,
+                   let names = success.value as? Set<String> {
+                    taken = names
+                }
+                guard epoch == bulkEpoch else {
+                    staged.files.forEach { discardUploadCopy($0.url) }
+                    return
+                }
+
+                for file in staged.files where taken.contains(file.relativePath) {
+                    let parent = (file.relativePath as NSString).deletingLastPathComponent
+                    conflicts.append(UploadConflictItem(
+                        id: file.url.path,
+                        filename: file.url.lastPathComponent,
+                        destination: [destination, parent].filter { !$0.isEmpty }.joined(separator: "/"),
+                        source: .picked(file.url)
+                    ))
+                }
+
+                let result = try await container.folderUploader.enqueue(
+                    destination: destination,
+                    files: all.filter { !taken.contains($0.relativePath) },
+                    emptyFolders: staged.folders,
+                    conflict: .fail
+                )
+                for folderResult in result.folders where folderResult.outcome != .done {
+                    let detail: String
+                    if folderResult.outcome == .unknown {
+                        unknown = true
+                        detail = "No answer; the folder may have been created"
+                    } else if folderResult.outcome == .notSent {
+                        detail = "Folder not created: not sent"
+                    } else {
+                        detail = folderResult.error ?? "Folder not created"
+                    }
+                    failures.append(BulkReport.Line(name: folderResult.path, detail: detail))
+                }
+                let urls = Dictionary(
+                    staged.files.map { ($0.relativePath, $0.url) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                for file in result.files {
+                    if file.task != nil {
+                        queued += 1
+                        if let url = urls[file.relativePath] { releaseStaged(url) }
+                    } else {
+                        failures.append(BulkReport.Line(name: file.relativePath, detail: file.error ?? "Not queued"))
+                        if let url = urls[file.relativePath] { discardUploadCopy(url) }
+                    }
+                }
+            } catch {
+                failures.append(BulkReport.Line(name: folder.lastPathComponent, detail: error.localizedDescription))
+                unknown = true
+            }
+            guard epoch == bulkEpoch else { return }
+
+            bulkBusy = nil
+            finishQueuing(queued: queued, lastFailure: nil)
+            uploadConflicts.append(contentsOf: conflicts)
+            if !failures.isEmpty {
+                bulkReport = BulkReport(
+                    title: "Folder upload problems",
+                    message: unknown ? BulkReport.unknownMessage : "",
+                    lines: failures
+                )
+            }
+            container.browseStateHolder.onFilesChanged()
+        }
     }
 
     /// Copies picked documents into the app sandbox and queues them for the current
@@ -169,6 +275,8 @@ extension AppViewModel {
                 // A pending upload of the same file was reused, so this copy is not needed.
                 if task.localPath != localURL.path {
                     discardUploadCopy(localURL)
+                } else {
+                    releaseStaged(localURL)
                 }
                 return nil
             }
@@ -195,7 +303,13 @@ extension AppViewModel {
 
     /// Removes the per-upload sandbox folder holding `localURL`.
     private func discardUploadCopy(_ localURL: URL) {
+        releaseStaged(localURL)
         try? FileManager.default.removeItem(at: localURL.deletingLastPathComponent())
+    }
+
+    /// Ends Clear cache protection once a copy is queued (the queue protects it) or dropped.
+    private func releaseStaged(_ localURL: URL) {
+        StagingRegistry.shared.remove(localURL.deletingLastPathComponent().path)
     }
 
     /// Copies a security-scoped picker URL into Application Support and returns the
@@ -236,4 +350,91 @@ extension AppViewModel {
             try? await container.uploadManager.remove(id: id)
         }
     }
+}
+
+private struct StagedFolder {
+    var files: [(url: URL, relativePath: String)] = []
+    /// Every directory, relative to the destination; `FolderUploader` creates the ones needed.
+    var folders: [String] = []
+    var failures: [BulkReport.Line] = []
+}
+
+/// Copies a security-scoped folder into the upload sandbox. Each file gets its own directory,
+/// like a single pick, so finishing or skipping one never removes another.
+private func stageFolder(_ root: URL) -> StagedFolder {
+    let fileManager = FileManager.default
+    var staged = StagedFolder()
+    let scoped = root.startAccessingSecurityScopedResource()
+    defer {
+        if scoped { root.stopAccessingSecurityScopedResource() }
+    }
+
+    let rootName = root.lastPathComponent
+    let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey]
+    guard let base = try? uploadSandboxDirectory(),
+          let enumerator = fileManager.enumerator(
+              at: root,
+              includingPropertiesForKeys: keys,
+              options: [.producesRelativePathURLs],
+              errorHandler: { url, error in
+                  staged.failures.append(BulkReport.Line(name: url.lastPathComponent, detail: error.localizedDescription))
+                  return true
+              }
+          ) else {
+        staged.failures.append(BulkReport.Line(name: rootName, detail: "The folder could not be read"))
+        return staged
+    }
+    staged.folders.append(rootName)
+
+    for case let item as URL in enumerator {
+        var source = item
+        var relative = item.relativePath
+        var name = item.lastPathComponent
+        if name == ".DS_Store" { continue }
+        // An iCloud file that is not downloaded is listed as a hidden `.name.icloud` placeholder.
+        let placeholder = name.hasPrefix(".") && name.hasSuffix(".icloud")
+        if placeholder {
+            name = String(name.dropFirst().dropLast(".icloud".count))
+            source = item.deletingLastPathComponent().appendingPathComponent(name)
+            let parent = (relative as NSString).deletingLastPathComponent
+            relative = (parent as NSString).appendingPathComponent(name)
+        }
+        let relativePath = "\(rootName)/\(relative)"
+        let values = try? item.resourceValues(forKeys: Set(keys))
+        if values?.isDirectory == true {
+            staged.folders.append(relativePath)
+            continue
+        }
+        guard placeholder || values?.isRegularFile == true else {
+            staged.failures.append(BulkReport.Line(name: relativePath, detail: "Not a regular file"))
+            continue
+        }
+
+        let holder = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let target = holder.appendingPathComponent(name)
+        StagingRegistry.shared.insert(holder.path)
+        var coordinationError: NSError?
+        var copyError: Error?
+        do {
+            try fileManager.createDirectory(at: holder, withIntermediateDirectories: true)
+            // Coordinated so that a file provider downloads the file first.
+            NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) { readable in
+                do {
+                    try fileManager.copyItem(at: readable, to: target)
+                } catch {
+                    copyError = error
+                }
+            }
+        } catch {
+            copyError = error
+        }
+        if let failure = copyError ?? coordinationError {
+            StagingRegistry.shared.remove(holder.path)
+            try? fileManager.removeItem(at: holder)
+            staged.failures.append(BulkReport.Line(name: relativePath, detail: failure.localizedDescription))
+        } else {
+            staged.files.append((url: target, relativePath: relativePath))
+        }
+    }
+    return staged
 }

@@ -47,6 +47,22 @@ struct FilesView: View {
             .refreshable {
                 viewModel.refresh()
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if viewModel.selectedPaths != nil && !isSearchMode {
+                    FilesSelectionBar(viewModel: viewModel)
+                }
+            }
+            .confirmationDialog(
+                "Move to trash?",
+                isPresented: trashItemsBinding,
+                titleVisibility: .visible,
+                presenting: viewModel.trashItemsPrompt
+            ) { paths in
+                Button("Move to trash", role: .destructive) { viewModel.trashItems(paths) }
+                Button("Cancel", role: .cancel) {}
+            } message: { paths in
+                Text("\(viewModel.itemCount(paths.count)) can be restored from Library → Trash.")
+            }
         }
         .background(Color.foundryGround.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -84,15 +100,20 @@ struct FilesView: View {
                 MovePickerSheet(viewModel: viewModel, request: request)
             }
         )
+        // One importer for both: SwiftUI honours only one `fileImporter` per view.
         .fileImporter(
             isPresented: $viewModel.showingUploadImporter,
-            allowedContentTypes: [.data],
-            allowsMultipleSelection: true
+            allowedContentTypes: viewModel.uploadImporterPicksFolder ? [.folder] : [.data],
+            allowsMultipleSelection: !viewModel.uploadImporterPicksFolder
         ) { result in
             switch result {
             case .success(let urls):
                 Task { @MainActor in
-                    viewModel.enqueueUploads(urls)
+                    if viewModel.uploadImporterPicksFolder {
+                        if let folder = urls.first { viewModel.enqueueFolderUpload(folder) }
+                    } else {
+                        viewModel.enqueueUploads(urls)
+                    }
                 }
             case .failure(let error):
                 Task { @MainActor in
@@ -113,7 +134,18 @@ struct FilesView: View {
         .onChange(of: viewModel.browseState.path) { _ in
             actionTarget = nil
             sheetTarget = nil
+            viewModel.stopSelecting()
         }
+        .onChange(of: isSearchMode) { searching in
+            if searching { viewModel.stopSelecting() }
+        }
+    }
+
+    private var trashItemsBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.trashItemsPrompt != nil },
+            set: { if !$0 { viewModel.trashItemsPrompt = nil } }
+        )
     }
 
     // MARK: - Header (custom so the R emblem / back button share one animated leading slot)
@@ -179,9 +211,26 @@ struct FilesView: View {
 
     var headerActions: some View {
         HStack(spacing: 0) {
-            headerActionButton(systemName: "plus", label: "Upload") {
-                viewModel.presentUploadImporter()
+            Menu {
+                Button {
+                    viewModel.presentUploadImporter()
+                } label: {
+                    Label("Upload files", systemImage: "doc")
+                }
+                Button {
+                    viewModel.presentFolderImporter()
+                } label: {
+                    Label("Upload folder", systemImage: "folder")
+                }
+                .disabled(viewModel.bulkBusy != nil)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Color.foundryAccent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Upload")
             headerActionButton(systemName: "folder.badge.plus", label: "New folder") {
                 viewModel.requestNewFolder()
             }

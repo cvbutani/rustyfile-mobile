@@ -229,10 +229,43 @@ private struct MainShellView: View {
                     Text(viewModel.namePromptMessage)
                 }
         }
+        // Held back while the upload conflict sheet is up: only one sheet can show.
+        .background(
+            Color.clear.sheet(item: bulkReportBinding) { report in
+                BulkReportSheet(viewModel: viewModel, report: report)
+            }
+        )
+        .overlay(alignment: .top) {
+            if let busy = viewModel.bulkBusy {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(busy)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.foundryInk)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(Color.foundrySurfaceRaised))
+                .padding(.horizontal, 16)
+                .allowsHitTesting(false)
+            }
+        }
         // On the outer container so it does not compete with the sheets on `shell`.
         .sheet(isPresented: uploadConflictBinding) {
             UploadConflictSheet(viewModel: viewModel)
         }
+    }
+
+    private var bulkReportBinding: Binding<BulkReport?> {
+        Binding(
+            get: { viewModel.uploadConflicts.isEmpty ? viewModel.bulkReport : nil },
+            set: { report in
+                // A dismissal forced by the conflict sheet must not lose the report.
+                if viewModel.uploadConflicts.isEmpty { viewModel.bulkReport = report }
+            }
+        )
     }
 
     private var uploadConflictBinding: Binding<Bool> {

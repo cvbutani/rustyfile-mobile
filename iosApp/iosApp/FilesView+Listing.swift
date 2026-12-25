@@ -181,7 +181,8 @@ extension FilesView {
             minHeight: minHeight,
             leadingInset: leadingInset,
             trailingInset: trailingInset,
-            onTap: { viewModel.onEntryTap(entry) },
+            selected: viewModel.selectedPaths?.contains(entry.path),
+            onTap: { tapEntry(entry) },
             onMenu: { presentMenu(for: target) }
         )
         .popover(
@@ -198,6 +199,15 @@ extension FilesView {
                 )
                 .frame(width: FoundryMetrics.popoverWidth)
             }
+        }
+    }
+
+    /// Opens the entry, or toggles it while selecting.
+    func tapEntry(_ entry: FileEntryDto) {
+        if viewModel.selectedPaths != nil {
+            viewModel.toggleSelection(entry.path)
+        } else {
+            viewModel.onEntryTap(entry)
         }
     }
 

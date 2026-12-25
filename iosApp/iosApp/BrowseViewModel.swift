@@ -380,6 +380,44 @@ func uploadSandboxDirectory() throws -> URL {
     return uploads
 }
 
+/// Sandbox folders that are staged but not queued yet, so Clear cache leaves them alone.
+final class StagingRegistry: @unchecked Sendable {
+    static let shared = StagingRegistry()
+    private let lock = NSLock()
+    private var folders: Set<String> = []
+
+    func insert(_ folder: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        folders.insert(folder)
+    }
+
+    func remove(_ folder: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        folders.remove(folder)
+    }
+
+    func snapshot() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return folders
+    }
+}
+
+/// Outside the main actor: Kotlin asks for the staged folders from a background thread.
+private func makeCachePaths(temp: URL) -> CachePaths {
+    let paths = CachePaths(
+        tempRoots: [
+            temp.appendingPathComponent("preview", isDirectory: true).path,
+            temp.appendingPathComponent("external", isDirectory: true).path,
+        ],
+        uploadStagingRoot: (try? uploadSandboxDirectory())?.path
+    )
+    paths.stagedDirectories = { StagingRegistry.shared.snapshot() }
+    return paths
+}
+
 @MainActor
 final class AppViewModel: ObservableObject {
     let container: AppContainer
@@ -429,6 +467,20 @@ final class AppViewModel: ObservableObject {
     @Published var versionsLookupPath: String = ""
 
     @Published var showingUploadImporter = false
+    /// Whether the importer picks a folder instead of files.
+    @Published var uploadImporterPicksFolder = false
+
+    // Bulk actions; `nil` selection means not selecting.
+    @Published var selectedPaths: Set<String>?
+    @Published var selectedTrashIds: Set<Int64>?
+    @Published var trashItemsPrompt: [String]?
+    @Published var restorePrompt: [TrashEntryDto]?
+    /// Number of items shown in the empty-trash confirmation.
+    @Published var emptyTrashPrompt: Int?
+    @Published var bulkReport: BulkReport?
+    /// Label of the running bulk operation or folder preparation.
+    @Published var bulkBusy: String?
+    var bulkEpoch = 0
     /// Uploads waiting for a Replace / Keep both / Skip choice; the first one is on screen.
     @Published var uploadConflicts: [UploadConflictItem] = []
     /// Refused uploads already asked about, so a dismissed prompt does not come straight back.
@@ -464,13 +516,7 @@ final class AppViewModel: ObservableObject {
             databaseDriverFactory: IosDatabaseDriverFactory(),
             defaultServerUrl: "http://localhost:8080",
             dispatchers: DefaultDispatcherProvider.shared,
-            cachePaths: CachePaths(
-                tempRoots: [
-                    temp.appendingPathComponent("preview", isDirectory: true).path,
-                    temp.appendingPathComponent("external", isDirectory: true).path,
-                ],
-                uploadStagingRoot: (try? uploadSandboxDirectory())?.path
-            )
+            cachePaths: makeCachePaths(temp: temp)
         )
         self.container = container
         self.loginStateHolder = container.loginStateHolder
@@ -539,6 +585,7 @@ final class AppViewModel: ObservableObject {
                 diskSpace = nil
                 uploadConflicts = []
                 askedUploadConflictIds = []
+                resetBulkState()
             }
             if !didFinishStartup {
                 didFinishStartup = true
@@ -786,6 +833,7 @@ final class AppViewModel: ObservableObject {
         notice = nil
         showingUploadImporter = false
         uploadConflicts = []
+        resetBulkState()
         libraryPrompt = nil
         pendingTrashRestore = nil
         namePrompt = nil

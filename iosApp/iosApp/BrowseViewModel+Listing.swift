@@ -59,7 +59,7 @@ extension AppViewModel {
     }
 
     func requestMove(_ entry: FileEntryDto) {
-        moveRequest = MoveRequest(entry: entry)
+        moveRequest = MoveRequest(entries: [entry])
     }
 
     /// The ledger (not a toast) confirms a move; stale search results are dropped.
