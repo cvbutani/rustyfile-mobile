@@ -1215,23 +1215,6 @@ struct FoundryCastStamp: View {
     }
 }
 
-struct FoundryCurrentTag: View {
-    var body: some View {
-        Text("Current")
-            .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
-            .tracking(0.75)
-            .textCase(.uppercase)
-            .foregroundStyle(Color.foundryAccent)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .overlay(
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .stroke(Color.foundryAccent, lineWidth: 1)
-            )
-            .accessibilityLabel("Current version")
-    }
-}
-
 struct FoundryStreamTag: View {
     let text: String
 

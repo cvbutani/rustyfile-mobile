@@ -13,6 +13,8 @@ data class StagedFolder(
     val emptyFolders: List<String>,
     /** `null` until it is known that no name is taken or the user has chosen. */
     val conflict: UploadConflict? = null,
+    /** The relative paths the user was asked about; only these may be replaced. */
+    val taken: Set<String> = emptySet(),
 )
 
 /** A file copied into the app cache that is not in the upload queue yet. */

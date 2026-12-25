@@ -73,8 +73,9 @@ struct LibraryView: View {
         } message: { count in
             Text("Everything in the trash (\(viewModel.itemCount(count))) will be permanently deleted. This cannot be undone.")
         }
-        .onChange(of: viewModel.librarySection) { _ in
+        .onChange(of: viewModel.librarySection) { section in
             viewModel.selectedTrashIds = nil
+            if section != .versions { viewModel.refreshLibrary() }
         }
         .background(Color.foundryGround.ignoresSafeArea())
         .navigationTitle("Library")
@@ -490,9 +491,9 @@ struct LibraryView: View {
                     leadingInset: 16,
                     trailingInset: 16
                 )
-                let newestVersion = state.versions.map { $0.version }.max()
+                // The server lists prior copies only, so none of these is the current file.
                 ForEach(state.versions, id: \.id) { version in
-                    versionRow(version, isCurrent: version.version == newestVersion)
+                    versionRow(version)
                 }
             }
         } else {
@@ -508,25 +509,20 @@ struct LibraryView: View {
         }
     }
 
-    private func versionRow(_ version: VersionDto, isCurrent: Bool) -> some View {
+    private func versionRow(_ version: VersionDto) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Text("v\(version.version)")
                 .font(FoundryType.display(25, weight: .semibold, relativeTo: .title3))
-                .foregroundStyle(isCurrent ? Color.foundryAccent : Color.foundryInk)
+                .foregroundStyle(Color.foundryInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: 48, alignment: .leading)
                 .accessibilityLabel("Version \(version.version)")
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(formatBytes(version.sizeBytes))
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.foundryInk)
-                    if isCurrent {
-                        FoundryCurrentTag()
-                    }
-                }
+                Text(formatBytes(version.sizeBytes))
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.foundryInk)
                 Text(formatTimestamp(version.createdAt))
                     .font(FoundryType.mono(11.5, relativeTo: .caption))
                     .foregroundStyle(Color.foundryInkSecondary)
@@ -535,20 +531,18 @@ struct LibraryView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !isCurrent {
-                Button {
-                    viewModel.requestRestoreVersion(id: version.id, version: version.version, path: version.path)
-                } label: {
-                    Text("Restore")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.foundryAccent)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .padding(.horizontal, 4)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(FoundryPressStyle(pressedBackground: .foundryAccentTint, cornerRadius: 10))
-                .accessibilityLabel("Restore version \(version.version)")
+            Button {
+                viewModel.requestRestoreVersion(id: version.id, version: version.version, path: version.path)
+            } label: {
+                Text("Restore")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.foundryAccent)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(FoundryPressStyle(pressedBackground: .foundryAccentTint, cornerRadius: 10))
+            .accessibilityLabel("Restore version \(version.version)")
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)

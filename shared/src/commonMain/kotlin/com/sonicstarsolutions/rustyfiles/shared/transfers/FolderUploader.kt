@@ -74,6 +74,19 @@ class FolderUploader(
         files: List<LocalUpload>,
         emptyFolders: List<String>,
         conflict: UploadConflict,
+    ): FolderUploadResult = enqueue(destination, files, emptyFolders, conflict, taken = null)
+
+    /**
+     * As above, for a choice made about the [taken] relative paths only: any other file is
+     * never replaced, so a name that appeared since the question was asked is asked about.
+     * A null [taken] applies [conflict] to every file.
+     */
+    suspend fun enqueue(
+        destination: String,
+        files: List<LocalUpload>,
+        emptyFolders: List<String>,
+        conflict: UploadConflict,
+        taken: Set<String>?,
     ): FolderUploadResult {
         val folders = createFolders(destination, files, emptyFolders)
         val safe = files.filter { isSafe(it.relativePath) }
@@ -83,7 +96,13 @@ class FolderUploader(
                     localPath = it.localPath,
                     destination = join(destination, it.relativePath.substringBeforeLast('/', "")),
                     filename = it.relativePath.substringAfterLast('/'),
-                    conflict = conflict,
+                    conflict = if (
+                        conflict == UploadConflict.REPLACE && taken != null && it.relativePath !in taken
+                    ) {
+                        UploadConflict.FAIL
+                    } else {
+                        conflict
+                    },
                 )
             },
         ).iterator()
@@ -106,22 +125,22 @@ class FolderUploader(
         files: List<LocalUpload>,
         emptyFolders: List<String>,
     ): List<PathResult> {
-        val wanted = (
+        val named = (
             files.filter { isSafe(it.relativePath) }.map { it.relativePath.substringBeforeLast('/', "") } +
                 emptyFolders
-            ).filter { it.isNotEmpty() }.distinct()
-        // The server creates parents too, so only the deepest folders need a request.
-        val parents = mutableSetOf<String>()
-        for (folder in wanted) {
-            var parent = folder.substringBeforeLast('/', "")
-            while (parent.isNotEmpty() && parents.add(parent)) parent = parent.substringBeforeLast('/', "")
-        }
+            ).filter { it.isNotEmpty() }
+        // The server creates one level per request, so every ancestor is needed, parents first.
+        val wanted = named.flatMap { folder ->
+            if (!isSafe(folder)) return@flatMap listOf(folder)
+            val segments = folder.split('/')
+            segments.indices.map { segments.take(it + 1).joinToString("/") }
+        }.distinct().sortedBy { folder -> folder.count { it == '/' } }
 
         val serverUrl = authRepository.session.value?.serverUrl
         val token = authRepository.currentToken()
         val results = mutableListOf<PathResult>()
         var stopped = false
-        for (folder in wanted.filter { it !in parents }) {
+        for (folder in wanted) {
             val path = join(destination, folder)
             val result = when {
                 !isSafe(folder) -> PathResult(path, BulkOutcome.FAILED, error = INVALID_PATH)

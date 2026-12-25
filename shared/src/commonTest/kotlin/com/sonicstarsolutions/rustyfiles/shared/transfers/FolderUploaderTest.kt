@@ -47,16 +47,32 @@ class FolderUploaderTest {
         listOf("1", "2", "3").forEach { write("/staged/$it".toPath()) { writeUtf8("data") } }
     }
 
-    private fun TestScope.uploader(dropCreates: Boolean = false): FolderUploader {
+    private fun TestScope.uploader(
+        dropCreates: Boolean = false,
+        existingDirs: Set<String> = emptySet(),
+    ): FolderUploader {
         val json = headersOf(HttpHeaders.ContentType, "application/json")
         val engine = MockEngine { request ->
             val path = request.url.encodedPath.removePrefix("/api/fs/")
             when {
                 request.method == HttpMethod.Post -> {
                     if (dropCreates) throw IllegalStateException("connection reset")
+                    // Like the server: one level per request.
+                    val parent = path.substringBeforeLast('/', "")
+                    if (path in existingDirs) {
+                        respond("""{"error":"Directory already exists"}""", HttpStatusCode.Conflict, json)
+                    } else if (parent != "dst" && parent.isNotEmpty() && parent !in created + existingDirs) {
+                        respond("""{"error":"Parent directory does not exist"}""", HttpStatusCode.NotFound, json)
+                    } else {
                     created += path
                     respond("""{"message":"ok"}""", HttpStatusCode.Created, json)
+                    }
                 }
+                path in existingDirs && request.url.encodedPath.startsWith("/api/fs/") -> respond(
+                    """{"path":"$path","items":[]}""",
+                    HttpStatusCode.OK,
+                    json,
+                )
                 path == "dst/trip" -> respond(
                     """{"path":"dst/trip","items":[{"name":"a.jpg","path":"dst/trip/a.jpg","is_dir":false,"size":1,"modified":"m"}]}""",
                     HttpStatusCode.OK,
@@ -87,14 +103,41 @@ class FolderUploaderTest {
     fun createsFoldersAndQueuesEveryFileWithTheChoice() = runTest {
         val result = uploader().enqueue("dst", selection, listOf("trip/empty/deeper"), UploadConflict.RENAME)
 
-        assertEquals(listOf("dst/trip/day%201", "dst/trip/empty/deeper"), created.sorted())
+        assertEquals(
+            listOf("dst/trip", "dst/trip/day%201", "dst/trip/empty", "dst/trip/empty/deeper"),
+            created,
+        )
         assertEquals(
             listOf("dst/trip" to "a.jpg", "dst/trip/day 1" to "b.jpg"),
             queue.tasks.values.map { it.destination to it.filename },
         )
         assertEquals(listOf(UploadConflict.RENAME, UploadConflict.RENAME), queue.tasks.values.map { it.conflict })
         assertEquals(listOf("trip/a.jpg", "trip/day 1/b.jpg"), result.files.map { it.relativePath })
-        assertEquals(listOf(BulkOutcome.DONE, BulkOutcome.DONE), result.folders.map { it.outcome })
+        assertEquals(List(4) { BulkOutcome.DONE }, result.folders.map { it.outcome })
+    }
+
+    @Test
+    fun createsEveryAncestorOfNestedAndEmptyFoldersParentsFirst() = runTest {
+        val result = uploader(existingDirs = setOf("dst/a")).enqueue(
+            "dst",
+            listOf(LocalUpload("/staged/1", "a/sub/deeper/c.txt")),
+            listOf("a/x/emptyleaf"),
+            UploadConflict.FAIL,
+        )
+
+        assertEquals(listOf("dst/a/sub", "dst/a/x", "dst/a/sub/deeper", "dst/a/x/emptyleaf"), created)
+        // "a" was already there, which is not an error.
+        assertEquals(List(5) { BulkOutcome.DONE }, result.folders.map { it.outcome })
+    }
+
+    @Test
+    fun replaceAppliesToTakenFilesOnly() = runTest {
+        uploader().enqueue("dst", selection, emptyList(), UploadConflict.REPLACE, taken = setOf("trip/a.jpg"))
+
+        assertEquals(
+            listOf(UploadConflict.REPLACE, UploadConflict.FAIL),
+            queue.tasks.values.map { it.conflict },
+        )
     }
 
     @Test
@@ -123,7 +166,7 @@ class FolderUploaderTest {
             .enqueue("dst", selection, listOf("x", "y"), UploadConflict.FAIL)
 
         assertEquals(
-            listOf(BulkOutcome.UNKNOWN, BulkOutcome.NOT_SENT, BulkOutcome.NOT_SENT),
+            listOf(BulkOutcome.UNKNOWN) + List(3) { BulkOutcome.NOT_SENT },
             result.folders.map { it.outcome },
         )
         assertEquals(2, queue.tasks.size)

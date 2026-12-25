@@ -194,7 +194,11 @@ class UploadIntake(
             mutex.withLock {
                 val folder = ledger.folders().firstOrNull { it.id == conflict.folder.id } ?: return@withLock
                 val (skipped, kept) = folder.files.partition { choice == null && it.relativePath in conflict.taken }
-                val chosen = folder.copy(files = kept, conflict = choice ?: UploadConflict.FAIL)
+                val chosen = folder.copy(
+                    files = kept,
+                    conflict = choice ?: UploadConflict.FAIL,
+                    taken = conflict.taken,
+                )
                 // Recorded before queuing, so a restart goes on with the same answer.
                 ledger.update(chosen)
                 skipped.forEach { delete(it.localPath) }
@@ -321,6 +325,7 @@ class UploadIntake(
             waiting,
             folder.emptyFolders,
             folder.conflict ?: UploadConflict.FAIL,
+            folder.taken,
         )
         ledger.remove(folder)
         outcome.queued += result.files.count { it.task != null }

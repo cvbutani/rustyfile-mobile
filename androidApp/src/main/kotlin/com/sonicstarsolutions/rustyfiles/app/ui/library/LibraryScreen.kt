@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,7 +57,6 @@ import com.sonicstarsolutions.rustyfiles.app.ui.components.LedgerGroupHeader
 import com.sonicstarsolutions.rustyfiles.app.ui.components.LedgerRow
 import com.sonicstarsolutions.rustyfiles.app.ui.components.PourSpinner
 import com.sonicstarsolutions.rustyfiles.app.ui.components.SkeletonLedger
-import com.sonicstarsolutions.rustyfiles.app.ui.components.Stamp
 import com.sonicstarsolutions.rustyfiles.app.ui.components.StatsStrip
 import com.sonicstarsolutions.rustyfiles.app.ui.components.baseName
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.formatBytes
@@ -71,6 +74,8 @@ import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryUiSt
 data class VersionsRequest(val path: String, val nonce: Int)
 
 private val LIBRARY_TABS = listOf("Favourites", "Recent", "Trash", "Versions")
+
+private const val VERSIONS_TAB = 3
 
 private fun looksLikeFolder(name: String): Boolean = !name.contains('.')
 
@@ -132,7 +137,11 @@ fun LibraryRoute(
         state = state,
         storage = storage,
         selectedTab = selectedTab,
-        onSelectTab = { selectedTab = it },
+        onSelectTab = {
+            selectedTab = it
+            // Versions loads by path; a refresh there would only flash its spinner.
+            if (it != VERSIONS_TAB) viewModel.refresh()
+        },
         versionsPath = versionsPath,
         onVersionsPathChange = { versionsPath = it },
         versionsReset = versionsReset,
@@ -161,6 +170,7 @@ fun LibraryRoute(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
@@ -253,7 +263,7 @@ fun LibraryScreen(
                 return@Column
             }
 
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            val tabContent: @Composable () -> Unit = {
                 when (selectedTab) {
                     0 -> FavouritesTab(
                         favorites = state.favorites,
@@ -288,6 +298,15 @@ fun LibraryScreen(
                         onBrowseFiles = onBrowseFiles,
                     )
                 }
+            }
+            if (selectedTab == VERSIONS_TAB) {
+                Box(Modifier.fillMaxWidth().weight(1f)) { tabContent() }
+            } else {
+                PullToRefreshBox(
+                    isRefreshing = state.loading,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                ) { tabContent() }
             }
         }
     }
@@ -363,7 +382,10 @@ private fun FavouritesTab(
     onShowMessage: (String) -> Unit,
 ) {
     if (favorites.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             FoundryEmptyState(
                 icon = FoundryIcons.Star,
                 title = "Nothing pinned yet",
@@ -418,7 +440,10 @@ private fun RecentTab(
 ) {
     val colors = FoundryTheme.colors
     if (state.recent.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             FoundryEmptyState(
                 icon = FoundryIcons.History,
                 title = "No recent activity",
@@ -475,7 +500,10 @@ private fun TrashTab(
     val idle = actions.running == null
     BackHandler(enabled = selection != null) { controller.stopSelecting() }
     if (state.trash.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             FoundryEmptyState(
                 icon = FoundryIcons.Delete,
                 title = "Trash is empty",
@@ -643,7 +671,7 @@ private fun VersionsTab(
                 )
             }
             else -> {
-                val currentId = state.versions.firstOrNull()?.id
+                // The server lists prior copies only, so none of these is the current file.
                 LazyColumn(Modifier.fillMaxSize()) {
                     item {
                         LedgerGroupHeader(
@@ -652,7 +680,6 @@ private fun VersionsTab(
                         )
                     }
                     items(state.versions, key = { it.id }) { version ->
-                        val isCurrent = version.id == currentId
                         Column(Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier
@@ -663,28 +690,20 @@ private fun VersionsTab(
                             ) {
                                 Text(
                                     text = "v${version.version}",
-                                    style = type.versionNumber.copy(
-                                        color = if (isCurrent) colors.accent else colors.ink,
-                                    ),
+                                    style = type.versionNumber.copy(color = colors.ink),
                                     maxLines = 1,
                                     modifier = Modifier.widthIn(min = 52.dp).padding(end = 12.dp),
                                 )
                                 Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = formatBytes(version.sizeBytes),
-                                            style = type.rowName.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 15.5.sp,
-                                                color = colors.ink,
-                                            ),
-                                            maxLines = 1,
-                                        )
-                                        if (isCurrent) {
-                                            Spacer(Modifier.width(8.dp))
-                                            Stamp("CURRENT", color = colors.accent)
-                                        }
-                                    }
+                                    Text(
+                                        text = formatBytes(version.sizeBytes),
+                                        style = type.rowName.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 15.5.sp,
+                                            color = colors.ink,
+                                        ),
+                                        maxLines = 1,
+                                    )
                                     Spacer(Modifier.height(3.dp))
                                     Text(
                                         text = formatUnix(version.createdAt),
@@ -693,15 +712,13 @@ private fun VersionsTab(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                if (!isCurrent) {
-                                    Spacer(Modifier.width(8.dp))
-                                    FoundryButton(
-                                        text = "Restore",
-                                        onClick = { onRestore(version) },
-                                        style = FoundryButtonStyle.Tonal,
-                                        height = 48.dp,
-                                    )
-                                }
+                                Spacer(Modifier.width(8.dp))
+                                FoundryButton(
+                                    text = "Restore",
+                                    onClick = { onRestore(version) },
+                                    style = FoundryButtonStyle.Tonal,
+                                    height = 48.dp,
+                                )
                             }
                             HorizontalDivider(color = colors.rule, thickness = 1.dp)
                         }

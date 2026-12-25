@@ -64,9 +64,11 @@ class LibraryStateHolder(
     }
 
     fun loadVersions(path: String) {
+        // The server keys history by root-relative path; "/a.txt" would match nothing.
+        val relative = path.trimStart('/')
         scope.launch {
-            _state.update { it.copy(loading = true, error = null, versionsPath = path) }
-            when (val result = repository.versions(path)) {
+            _state.update { it.copy(loading = true, error = null, versionsPath = relative) }
+            when (val result = repository.versions(relative)) {
                 is AppResult.Failure -> fail(result)
                 is AppResult.Success ->
                     _state.update { it.copy(loading = false, versions = result.value) }
