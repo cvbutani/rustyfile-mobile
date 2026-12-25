@@ -116,6 +116,9 @@ suspend fun ApiClient.uploadOffset(
     }
     if (response.status.isSuccess()) {
         AppResult.Success(response.headers["Upload-Offset"]?.toLongOrNull() ?: 0L)
+    } else if (response.status.value == 507) {
+        // HEAD finishes a fully sent upload and has no body to carry the server's message.
+        AppResult.Failure(AppError.Http(507, "Storage quota exceeded"))
     } else {
         AppResult.Failure(response.toApiError(token))
     }

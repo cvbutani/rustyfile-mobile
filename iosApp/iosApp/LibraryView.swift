@@ -20,6 +20,7 @@ struct LibraryView: View {
                 Text("Recent").tag(LibrarySection.recent)
                 Text("Trash").tag(LibrarySection.trash)
                 Text("Versions").tag(LibrarySection.versions)
+                Text("Activity").tag(LibrarySection.activity)
             }
             .pickerStyle(.segmented)
             .frame(maxWidth: FoundryMetrics.ledgerMaxWidth)
@@ -43,7 +44,7 @@ struct LibraryView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if let error = state.error, !error.isEmpty {
+                    if viewModel.librarySection != .activity, let error = state.error, !error.isEmpty {
                         errorBanner(error)
                     }
                     sectionContent
@@ -53,7 +54,11 @@ struct LibraryView: View {
                 .padding(.bottom, 28)
             }
             .refreshable {
-                viewModel.refreshLibrary()
+                if viewModel.librarySection == .activity {
+                    viewModel.refreshActivity()
+                } else {
+                    viewModel.refreshLibrary()
+                }
                 await viewModel.refreshDiskSpace()
             }
         }
@@ -76,12 +81,14 @@ struct LibraryView: View {
         .onChange(of: viewModel.librarySection) { section in
             viewModel.selectedTrashIds = nil
             if section != .versions { viewModel.refreshLibrary() }
+            if section == .activity { viewModel.refreshActivity() }
         }
         .background(Color.foundryGround.ignoresSafeArea())
         .navigationTitle("Library")
         .foundryScreenTitle()
         .task {
             viewModel.refreshLibrary()
+            if viewModel.librarySection == .activity { viewModel.refreshActivity() }
             await viewModel.refreshDiskSpace()
         }
         .task(id: state.versionsPath) {
@@ -145,7 +152,91 @@ struct LibraryView: View {
             }
         case .versions:
             versionsSection
+        case .activity:
+            activitySection
         }
+    }
+
+    // MARK: Activity
+
+    @ViewBuilder
+    private var activitySection: some View {
+        if let activity = viewModel.activityState, !activity.entries.isEmpty {
+            FoundryLedgerHeader(
+                label: "Activity",
+                trailing: "Newest first",
+                leadingInset: 16,
+                trailingInset: 16
+            )
+            ForEach(activity.entries, id: \.id) { entry in
+                activityRow(entry)
+            }
+            activityFooter(activity)
+        } else if viewModel.activityState?.loading ?? true {
+            FoundrySkeletonList(rows: 4, leadingInset: 16)
+        } else if viewModel.activityState?.unsupported == true {
+            FoundryEmptyState(
+                icon: "clock",
+                tone: .rust,
+                style: .inline,
+                title: "Activity unavailable",
+                message: ActivityWording.shared.unsupportedMessage
+            )
+        } else if let error = viewModel.activityState?.error {
+            FoundryEmptyState(
+                icon: "exclamationmark.triangle",
+                tone: .rust,
+                style: .inline,
+                title: "Couldn't load activity",
+                message: error,
+                primaryTitle: "Try again",
+                primaryAction: { viewModel.refreshActivity() }
+            )
+        } else {
+            FoundryEmptyState(
+                icon: "clock",
+                tone: .rust,
+                style: .inline,
+                title: "No activity yet",
+                message: "Sign-ins and file changes appear here."
+            )
+        }
+    }
+
+    private func activityRow(_ entry: ActivityEntryDto) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("\(entry.username) \(ActivityWording.shared.describe(entry: entry))")
+                .font(.callout)
+                .foregroundStyle(Color.foundryInk)
+            Text("\(formatTimestamp(entry.ts)) · \(ActivityWording.shared.clientLabel(client: entry.client))")
+                .font(FoundryType.mono(11.5, relativeTo: .caption))
+                .foregroundStyle(Color.foundryInkSecondary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) { FoundryRule() }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func activityFooter(_ activity: ActivityUiState) -> some View {
+        VStack(spacing: 8) {
+            if let error = activity.error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(Color.foundryDanger)
+            }
+            if activity.loadingOlder {
+                ProgressView()
+                    .tint(Color.foundryAccent)
+            } else if activity.nextBefore != nil {
+                Button("Show older") { viewModel.loadOlderActivity() }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(16)
     }
 
     // MARK: Favourites

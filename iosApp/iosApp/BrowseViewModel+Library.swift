@@ -13,6 +13,14 @@ extension AppViewModel {
         container.libraryStateHolder.refresh()
     }
 
+    func refreshActivity() {
+        container.activityStateHolder.refresh()
+    }
+
+    func loadOlderActivity() {
+        container.activityStateHolder.loadOlder()
+    }
+
     func toggleFavorite(path: String, announce: Bool = false) {
         let wasFavourite = libraryState.favorites.contains(path)
         container.libraryStateHolder.toggleFavorite(path: path)

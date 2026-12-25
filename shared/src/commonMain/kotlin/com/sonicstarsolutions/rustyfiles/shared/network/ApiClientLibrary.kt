@@ -1,6 +1,7 @@
 package com.sonicstarsolutions.rustyfiles.shared.network
 
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.ActivityPageDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.DiskSpaceDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FavoritesDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.RecentDto
@@ -11,6 +12,21 @@ import com.sonicstarsolutions.rustyfiles.shared.network.dto.TrashListDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.VersionListDto
 import io.ktor.client.request.parameter
 import io.ktor.http.HttpMethod
+
+/** One page of the activity feed, newest first; [before] is the previous page's `nextBefore`. */
+suspend fun ApiClient.activity(
+    serverUrl: String,
+    token: String,
+    before: Long? = null,
+    limit: Int = 50,
+): AppResult<ActivityPageDto> = getJson(
+    url(serverUrl, "/api/activity"),
+    token,
+    configure = {
+        parameter("limit", limit)
+        if (before != null) parameter("before", before)
+    },
+) { json.decodeFromString<ActivityPageDto>(it) }
 
 /** Storage usage of the served root and internal directories. */
 suspend fun ApiClient.systemStats(serverUrl: String, token: String): AppResult<SystemStatsDto> = getJson(

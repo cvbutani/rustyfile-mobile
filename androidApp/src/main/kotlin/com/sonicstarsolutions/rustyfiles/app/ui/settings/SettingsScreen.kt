@@ -86,7 +86,10 @@ fun SettingsRoute(
         if (code != null) "Version $name ($code)" else "Version $name"
     }
 
-    LaunchedEffect(viewModel) { viewModel.refreshStats() }
+    LaunchedEffect(viewModel) {
+        viewModel.refreshStats()
+        viewModel.refreshAccount()
+    }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             onShowMessage(event.text)
@@ -215,6 +218,15 @@ fun SettingsScreen(
                     },
                 )
                 HorizontalDivider(color = colors.rule, thickness = 1.dp)
+                state.account?.let { account ->
+                    SettingsInfoRow(
+                        title = "Signed in as",
+                        horizontal = horizontal,
+                        leadingIcon = FoundryIcons.Lock,
+                        value = "${account.username} · ${account.role}",
+                    )
+                    HorizontalDivider(color = colors.rule, thickness = 1.dp)
+                }
                 SettingsActionRow(
                     title = "Disconnect server",
                     subtitle = "Remove the stored token and clear offline data",

@@ -23,6 +23,12 @@ interface SettingsStore {
      */
     var dataServerUrl: String?
 
+    /**
+     * [com.sonicstarsolutions.rustyfiles.shared.auth.Account.owner] of the user that data
+     * belongs to, or `null` when the server does not say.
+     */
+    var dataOwner: String?
+
     /** Appearance override; defaults to [ThemeMode.SYSTEM]. */
     var themeMode: ThemeMode
 }

@@ -62,6 +62,10 @@ class UploadManager(
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val mutex = Mutex()
 
+    /** Goes up on every [clearAll], so work started before a sign-out can tell. */
+    var wipeCount: Int = 0
+        private set
+
     private val _uploads = MutableStateFlow<List<UploadTask>>(emptyList())
     val uploads: StateFlow<List<UploadTask>> = _uploads.asStateFlow()
 
@@ -252,6 +256,7 @@ class UploadManager(
      * session) so sign-out and local cleanup are never blocked by the network.
      */
     suspend fun clearAll(cancelWith: Pair<String, String>? = null) = mutex.withLock {
+        wipeCount += 1
         val tasks = queue.all()
         val credentials = cancelWith ?: connection()
         val tusIds = tasks.mapNotNull { it.tusId }

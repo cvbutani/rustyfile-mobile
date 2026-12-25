@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.sonicstarsolutions.rustyfiles.shared.AppContainer
+import com.sonicstarsolutions.rustyfiles.shared.auth.Account
 import com.sonicstarsolutions.rustyfiles.shared.settings.CacheUsage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,6 +20,8 @@ import kotlinx.coroutines.launch
 
 data class SettingsUiState(
     val serverUrl: String = "",
+    /** `null` when not known yet, or the server is too old to say. */
+    val account: Account? = null,
     /** Null while the shared cache maintenance layer is measuring. */
     val cacheUsage: CacheUsage? = null,
     val clearingCache: Boolean = false,
@@ -52,6 +55,16 @@ class SettingsViewModel(
                 _state.update { it.copy(serverUrl = session?.serverUrl.orEmpty()) }
             }
         }
+        viewModelScope.launch {
+            container.authRepository.account.collect { account ->
+                _state.update { it.copy(account = account) }
+            }
+        }
+    }
+
+    /** Re-reads who is signed in; a role can change while the app runs. */
+    fun refreshAccount() {
+        viewModelScope.launch { container.authRepository.refreshAccount() }
     }
 
     /** Re-measures removable cache usage; called when Settings opens or re-enters composition. */

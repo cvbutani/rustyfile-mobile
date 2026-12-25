@@ -63,6 +63,7 @@ enum LibrarySection: Int, Hashable, CaseIterable {
     case recent
     case trash
     case versions
+    case activity
 }
 
 /// SwiftUI state for the text editor screen.
@@ -438,6 +439,9 @@ final class AppViewModel: ObservableObject {
     var pendingLibraryOpen: String?
 
     @Published private(set) var session: Session?
+    /// Who is signed in; nil until the server answers, or when it is too old to say.
+    @Published private(set) var account: Account?
+    @Published private(set) var activityState: ActivityUiState?
     /// True after the persisted session has been restored and observed for the first time.
     @Published private(set) var startupReady = false
     private var didFinishStartup = false
@@ -539,7 +543,27 @@ final class AppViewModel: ObservableObject {
         Task { await self.observeThemeMode() }
         Task { await self.observeUploads() }
         Task { await self.observeDownloads() }
+        Task { await self.observeAccount() }
+        Task { await self.observeActivityState() }
         await observeSession()
+    }
+
+    private func observeAccount() async {
+        for await account in container.authRepository.account {
+            self.account = account
+        }
+    }
+
+    private func observeActivityState() async {
+        for await state in container.activityStateHolder.state {
+            self.activityState = state
+        }
+    }
+
+    func refreshAccount() {
+        Task { @MainActor in
+            try? await container.authRepository.refreshAccount()
+        }
     }
 
     private func observeThemeMode() async {
@@ -553,6 +577,7 @@ final class AppViewModel: ObservableObject {
         for await session in container.authRepository.session {
             self.session = session
             if let session {
+                refreshAccount()
                 // The shared browse holder refreshes on creation, which happens before login.
                 // Refresh again when a session becomes available so login/restore lands on a listing.
                 if !wasConnected {
@@ -569,6 +594,8 @@ final class AppViewModel: ObservableObject {
                 wasConnected = true
             } else {
                 wasConnected = false
+                // URLSession caches by URL alone, so another user could be answered from it.
+                URLCache.shared.removeAllCachedResponses()
                 editor = nil
                 imagePreview = nil
                 closeMediaPlayer()

@@ -13,7 +13,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AuthRepositoryTest {
-    private val successValidator = TokenValidator { _, _ -> AppResult.Success(Unit) }
+    private val successValidator = TokenValidator { _, _ -> AppResult.Success(null) }
 
     @Test
     fun restoreLoadsPersistedSession() = runTest {
@@ -52,7 +52,7 @@ class AuthRepositoryTest {
             settingsStore,
             TokenValidator { url, token ->
                 validated = url to token
-                AppResult.Success(Unit)
+                AppResult.Success(null)
             },
         )
 
@@ -91,7 +91,7 @@ class AuthRepositoryTest {
             FakeSettingsStore(),
             TokenValidator { _, _ ->
                 called = true
-                AppResult.Success(Unit)
+                AppResult.Success(null)
             },
         )
 
@@ -182,7 +182,7 @@ class AuthRepositoryTest {
             FakeTokenStore("rf_old"),
             FakeSettingsStore("http://srv"),
             successValidator,
-            onServerChanged = { wipes++ },
+            onDataOwnerChanged = { wipes++ },
         )
         repository.restore()
         repository.invalidate(expiredToken = "rf_old")
@@ -200,7 +200,7 @@ class AuthRepositoryTest {
             tokenStore,
             FakeSettingsStore("http://srv"),
             successValidator,
-            onServerChanged = { tokensDuringWipe += tokenStore.token },
+            onDataOwnerChanged = { tokensDuringWipe += tokenStore.token },
         )
         repository.restore()
         repository.invalidate(expiredToken = "rf_old")
@@ -218,7 +218,7 @@ class AuthRepositoryTest {
             FakeTokenStore(),
             FakeSettingsStore(dataServerUrl = "http://srv"),
             TokenValidator { _, _ -> AppResult.Failure(AppError.Http(401, "Invalid token")) },
-            onServerChanged = { wipes++ },
+            onDataOwnerChanged = { wipes++ },
         )
 
         repository.saveSession("http://other", "rf_bad")

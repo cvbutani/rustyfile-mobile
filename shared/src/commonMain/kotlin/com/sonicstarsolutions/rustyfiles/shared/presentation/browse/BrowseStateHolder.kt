@@ -68,7 +68,8 @@ class BrowseStateHolder(
         refresh()
         scope.launch {
             search
-                .debounce(SEARCH_DEBOUNCE_MS)
+                // Clearing is immediate, so a search in flight is cancelled at once.
+                .debounce { if (it.query.isBlank()) 0L else SEARCH_DEBOUNCE_MS }
                 .distinctUntilChanged()
                 .collectLatest { (query, scope, _) ->
                     if (query.isBlank()) {
@@ -245,6 +246,14 @@ class BrowseStateHolder(
                 it.copy(searching = false, error = result.error.message())
             }
         }
+    }
+
+    /** Forgets everything listed or searched (sign-out, another user). */
+    fun reset() {
+        listingJob?.cancel()
+        pageJob?.cancel()
+        search.value = SearchRequest()
+        _state.update { BrowseUiState(sort = it.sort) }
     }
 
     fun clear() {

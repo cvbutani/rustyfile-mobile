@@ -91,7 +91,12 @@ class FolderUploader(
         conflict: UploadConflict,
         taken: Set<String>?,
     ): FolderUploadResult {
+        val startedIn = uploads.wipeCount
         val folders = createFolders(destination, files, emptyFolders)
+        // Signed out meanwhile: these files must not enter the next user's queue.
+        if (uploads.wipeCount != startedIn) {
+            return FolderUploadResult(files.map { FolderFileResult(it.relativePath, error = "Signed out") }, folders)
+        }
         val safe = files.filter { isSafe(it.relativePath) }
         val queued = uploads.enqueueAll(
             safe.map {

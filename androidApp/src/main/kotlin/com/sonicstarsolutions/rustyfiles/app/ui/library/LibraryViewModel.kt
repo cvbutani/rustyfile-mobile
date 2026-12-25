@@ -10,6 +10,8 @@ import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.data.BulkOperations
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.data.LibraryRepository
+import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityStateHolder
+import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityUiState
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryUiState
 import kotlinx.coroutines.Job
@@ -24,6 +26,7 @@ class LibraryViewModel(
     authRepository: AuthRepository,
     bulkOperations: BulkOperations,
     onFilesChanged: () -> Unit,
+    private val activityStateHolder: ActivityStateHolder,
 ) : ViewModel() {
     val state: StateFlow<LibraryUiState> = stateHolder.state
 
@@ -79,6 +82,12 @@ class LibraryViewModel(
         }
     }
 
+    val activity: StateFlow<ActivityUiState> = activityStateHolder.state
+
+    fun refreshActivity() = activityStateHolder.refresh()
+
+    fun loadOlderActivity() = activityStateHolder.loadOlder()
+
     fun loadVersions(path: String) = stateHolder.loadVersions(path)
 
     fun toggleFavorite(path: String) = stateHolder.toggleFavorite(path)
@@ -93,10 +102,18 @@ class LibraryViewModel(
             repository: LibraryRepository,
             authRepository: AuthRepository,
             bulkOperations: BulkOperations,
+            activityStateHolder: ActivityStateHolder,
             onFilesChanged: () -> Unit,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                LibraryViewModel(stateHolder, repository, authRepository, bulkOperations, onFilesChanged)
+                LibraryViewModel(
+                    stateHolder,
+                    repository,
+                    authRepository,
+                    bulkOperations,
+                    onFilesChanged,
+                    activityStateHolder,
+                )
             }
         }
     }

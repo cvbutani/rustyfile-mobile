@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity() {
                                     Manifest.permission.ACCESS_LOCAL_NETWORK,
                                 )
                             }
+                            app.refreshAccount()
                             SyncWorker.schedule(this@MainActivity)
                             SyncWorker.syncNow(this@MainActivity)
                             if (container.uploadManager.uploads.value.any {
@@ -369,6 +370,7 @@ private fun SignedInRoot(
             container.libraryRepository,
             container.authRepository,
             container.bulkOperations,
+            container.activityStateHolder,
             onFilesChanged = container.browseStateHolder::onFilesChanged,
         ),
     )

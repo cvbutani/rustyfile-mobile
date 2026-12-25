@@ -1,7 +1,9 @@
 package com.sonicstarsolutions.rustyfiles.shared.network
 
+import com.sonicstarsolutions.rustyfiles.shared.auth.Account
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.MeDto
 import io.ktor.client.HttpClient
 import io.ktor.client.content.ProgressListener
 import io.ktor.client.plugins.onDownload
@@ -43,12 +45,24 @@ class ApiClient(
     /** Called with the rejected token whenever an authenticated request returns HTTP 401. */
     private val onUnauthorized: suspend (String) -> Unit = {},
 ) {
-    /** Verifies that `token` is accepted by the server at `serverUrl`. */
-    suspend fun validateToken(serverUrl: String, token: String): AppResult<Unit> =
-        when (val result = getText(url(serverUrl, "/api/fs"), token, notifyUnauthorized = false)) {
-            is AppResult.Failure -> result
-            is AppResult.Success -> AppResult.Success(Unit)
+    /**
+     * Verifies that `token` is accepted by the server at `serverUrl` and says whose it is.
+     * A server without `/api/auth/me` is checked with a listing instead and names nobody.
+     */
+    suspend fun validateToken(serverUrl: String, token: String): AppResult<Account?> {
+        val me = getJson(url(serverUrl, "/api/auth/me"), token, notifyUnauthorized = false) {
+            json.decodeFromString<MeDto>(it).user.toAccount()
         }
+        if (me !is AppResult.Failure) return me
+        val error = me.error
+        // Unreadable rather than 404: an old server may answer unknown paths with its web page.
+        val unknownRoute = error is AppError.Unexpected || (error is AppError.Http && error.status == 404)
+        if (!unknownRoute) return me
+        return when (val result = getText(url(serverUrl, "/api/fs"), token, notifyUnauthorized = false)) {
+            is AppResult.Failure -> result
+            is AppResult.Success -> AppResult.Success(null)
+        }
+    }
 
     internal suspend fun streamToFile(
         url: String,

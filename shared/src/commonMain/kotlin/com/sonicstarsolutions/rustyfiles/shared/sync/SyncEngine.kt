@@ -77,6 +77,9 @@ class SyncEngine(
         AppResult.Success(if (applied == 0) SyncOutcome.UpToDate else SyncOutcome.Applied(applied))
     }
 
+    /** Runs [clear] between syncs, so a sync in flight cannot refill what it dropped. */
+    suspend fun reset(clear: suspend () -> Unit) = mutex.withLock { clear() }
+
     /** Forces a full tree walk (e.g. a manual refresh action). */
     suspend fun fullSync(): AppResult<SyncOutcome> = mutex.withLock {
         val connection = connection()

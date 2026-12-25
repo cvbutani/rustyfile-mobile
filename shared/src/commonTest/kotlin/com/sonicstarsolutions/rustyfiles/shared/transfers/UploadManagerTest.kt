@@ -235,6 +235,29 @@ class UploadManagerTest {
     }
 
     @Test
+    fun anUploadOverTheQuotaFailsWithTheServersMessage() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fs = FakeFileSystem()
+        fs.createDirectories("/data".toPath())
+        fs.write("/data/big.bin".toPath()) { write(ByteArray(4)) }
+        var creates = 0
+        val (manager, queue) = manager(fs, dispatcher) {
+            creates++
+            respond("""{"error":"Storage quota exceeded"}""", HttpStatusCode(507, "Insufficient Storage"))
+        }
+
+        val task = assertIs<AppResult.Success<UploadTask>>(manager.enqueue("/data/big.bin", "")).value
+        // A successful pass, so the worker does not schedule a retry.
+        assertIs<AppResult.Success<Unit>>(manager.processQueue())
+        manager.processQueue()
+        advanceUntilIdle()
+
+        assertEquals(UploadState.FAILED, queue.byId(task.id)!!.state)
+        assertEquals("Storage quota exceeded", queue.byId(task.id)!!.error)
+        assertEquals(1, creates)
+    }
+
+    @Test
     fun failedUploadIsMarkedAndCanBeRetried() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val fs = FakeFileSystem()

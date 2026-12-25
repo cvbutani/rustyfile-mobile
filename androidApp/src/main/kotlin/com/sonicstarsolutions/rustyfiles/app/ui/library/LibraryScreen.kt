@@ -69,13 +69,16 @@ import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.TrashEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.VersionDto
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryUiState
+import com.sonicstarsolutions.rustyfiles.shared.domain.ActivityWording
+import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityUiState
 
 /** A request from another screen (Files action sheet) to open Library → Versions for a path. */
 data class VersionsRequest(val path: String, val nonce: Int)
 
-private val LIBRARY_TABS = listOf("Favourites", "Recent", "Trash", "Versions")
+private val LIBRARY_TABS = listOf("Favourites", "Recent", "Trash", "Versions", "Activity")
 
 private const val VERSIONS_TAB = 3
+private const val ACTIVITY_TAB = 4
 
 private fun looksLikeFolder(name: String): Boolean = !name.contains('.')
 
@@ -96,6 +99,7 @@ fun LibraryRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val storage by viewModel.storage.collectAsStateWithLifecycle()
+    val activity by viewModel.activity.collectAsStateWithLifecycle()
     var selectedTab by remember {
         mutableIntStateOf(if (initialVersionsPath != null || versionsRequest != null) 3 else 0)
     }
@@ -141,7 +145,11 @@ fun LibraryRoute(
             selectedTab = it
             // Versions loads by path; a refresh there would only flash its spinner.
             if (it != VERSIONS_TAB) viewModel.refresh()
+            if (it == ACTIVITY_TAB) viewModel.refreshActivity()
         },
+        activity = activity,
+        onRefreshActivity = viewModel::refreshActivity,
+        onLoadOlderActivity = viewModel::loadOlderActivity,
         versionsPath = versionsPath,
         onVersionsPathChange = { versionsPath = it },
         versionsReset = versionsReset,
@@ -193,6 +201,9 @@ fun LibraryScreen(
     onShowMessage: (String) -> Unit,
     isTablet: Boolean,
     modifier: Modifier = Modifier,
+    activity: ActivityUiState = ActivityUiState(),
+    onRefreshActivity: () -> Unit = {},
+    onLoadOlderActivity: () -> Unit = {},
 ) {
     val colors = FoundryTheme.colors
     val type = FoundryTheme.type
@@ -201,7 +212,9 @@ fun LibraryScreen(
     var askEmpty by remember { mutableStateOf(false) }
     val favouriteSet = remember(state.favorites) { state.favorites.toSet() }
 
-    val initialLoading = state.loading &&
+    val showsActivity = selectedTab == ACTIVITY_TAB
+    val initialLoading = !showsActivity &&
+        state.loading &&
         state.stats == null &&
         state.favorites.isEmpty() &&
         state.recent.isEmpty() &&
@@ -247,7 +260,7 @@ fun LibraryScreen(
 
             storage?.let { StorageMeter(it) }
 
-            state.error?.let { error ->
+            state.error?.takeUnless { showsActivity }?.let { error ->
                 Banner(
                     kind = BannerKind.Error,
                     title = "Couldn't refresh Library",
@@ -287,6 +300,11 @@ fun LibraryScreen(
                         onAskPurge = { entry -> purgeTarget = entry },
                         onBrowseFiles = onBrowseFiles,
                     )
+                    ACTIVITY_TAB -> ActivityTab(
+                        state = activity,
+                        onRetry = onRefreshActivity,
+                        onLoadOlder = onLoadOlderActivity,
+                    )
                     else -> VersionsTab(
                         state = state,
                         path = versionsPath,
@@ -303,8 +321,8 @@ fun LibraryScreen(
                 Box(Modifier.fillMaxWidth().weight(1f)) { tabContent() }
             } else {
                 PullToRefreshBox(
-                    isRefreshing = state.loading,
-                    onRefresh = onRefresh,
+                    isRefreshing = if (showsActivity) activity.loading else state.loading,
+                    onRefresh = if (showsActivity) onRefreshActivity else onRefresh,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) { tabContent() }
             }
@@ -370,6 +388,91 @@ fun LibraryScreen(
             },
             onDismiss = { restoreTarget = null },
         )
+    }
+}
+
+@Composable
+private fun ActivityTab(
+    state: ActivityUiState,
+    onRetry: () -> Unit,
+    onLoadOlder: () -> Unit,
+) {
+    val colors = FoundryTheme.colors
+    val type = FoundryTheme.type
+    if (state.entries.isEmpty()) {
+        // Scrollable, so pull to refresh works on these too.
+        Box(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            when {
+                state.loading -> Box(Modifier.padding(top = 48.dp)) { PourSpinner(size = 22.dp) }
+                state.unsupported -> FoundryEmptyState(
+                    icon = FoundryIcons.History,
+                    title = "Activity unavailable",
+                    body = ActivityWording.unsupportedMessage,
+                    compact = true,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+                state.error != null -> FoundryEmptyState(
+                    icon = FoundryIcons.Error,
+                    title = "Couldn't load activity",
+                    body = state.error.orEmpty(),
+                    actionLabel = "Retry",
+                    onAction = onRetry,
+                    compact = true,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+                else -> FoundryEmptyState(
+                    icon = FoundryIcons.History,
+                    title = "No activity yet",
+                    body = "Sign-ins and file changes appear here.",
+                    compact = true,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            LedgerGroupHeader(label = "ACTIVITY", trailing = "NEWEST FIRST")
+        }
+        items(state.entries, key = { it.id }) { entry ->
+            Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(
+                        text = "${entry.username} ${ActivityWording.describe(entry)}",
+                        style = type.body.copy(color = colors.ink),
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "${formatUnix(entry.ts)} · ${ActivityWording.clientLabel(entry.client)}",
+                        style = type.monoSmall.copy(color = colors.inkSecondary),
+                    )
+                }
+                HorizontalDivider(color = colors.rule, thickness = 1.dp)
+            }
+        }
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                state.error?.let {
+                    Text(it, style = type.body.copy(color = colors.danger))
+                    Spacer(Modifier.height(8.dp))
+                }
+                when {
+                    state.loadingOlder -> PourSpinner(size = 22.dp)
+                    state.nextBefore != null -> FoundryButton(
+                        text = "Show older",
+                        onClick = onLoadOlder,
+                        style = FoundryButtonStyle.Tonal,
+                    )
+                }
+            }
+        }
     }
 }
 
