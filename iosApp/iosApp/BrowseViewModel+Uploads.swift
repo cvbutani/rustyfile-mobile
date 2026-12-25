@@ -102,6 +102,24 @@ extension AppViewModel {
             } catch {
                 failures.append(BulkReport.Line(name: folder.lastPathComponent, detail: error.localizedDescription))
                 unknown = true
+                // Files may have been queued before the failure; those copies stay. If the queue
+                // cannot be read, every copy stays rather than risk deleting a queued one.
+                if (try? await container.uploadManager.reload()) != nil {
+                    var pending: Set<String> = []
+                    for await tasks in container.uploadManager.uploads {
+                        pending = Set(tasks.map { $0.localPath })
+                        break
+                    }
+                    let conflicted = Set(conflicts.map { $0.id })
+                    for file in staged.files where !conflicted.contains(file.url.path) {
+                        if pending.contains(file.url.path) {
+                            queued += 1
+                            releaseStaged(file.url)
+                        } else {
+                            discardUploadCopy(file.url)
+                        }
+                    }
+                }
             }
             guard epoch == bulkEpoch else { return }
 
@@ -327,10 +345,12 @@ extension AppViewModel {
             let folder = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
             let target = folder.appendingPathComponent(name)
+            StagingRegistry.shared.insert(folder.path)
             do {
                 try fileManager.copyItem(at: source, to: target)
                 return target
             } catch {
+                StagingRegistry.shared.remove(folder.path)
                 try? fileManager.removeItem(at: folder)
                 throw error
             }
