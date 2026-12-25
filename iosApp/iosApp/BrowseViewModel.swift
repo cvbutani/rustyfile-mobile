@@ -429,6 +429,10 @@ final class AppViewModel: ObservableObject {
     @Published var versionsLookupPath: String = ""
 
     @Published var showingUploadImporter = false
+    /// Uploads waiting for a Replace / Keep both / Skip choice; the first one is on screen.
+    @Published var uploadConflicts: [UploadConflictItem] = []
+    /// Refused uploads already asked about, so a dismissed prompt does not come straight back.
+    var askedUploadConflictIds: Set<String> = []
     @Published var libraryPrompt: LibraryPrompt?
     @Published var namePrompt: BrowseNamePrompt?
     @Published var namePromptText = ""
@@ -526,6 +530,8 @@ final class AppViewModel: ObservableObject {
                 namePrompt = nil
                 namePromptText = ""
                 deletePrompt = nil
+                uploadConflicts = []
+                askedUploadConflictIds = []
             }
             if !didFinishStartup {
                 didFinishStartup = true
@@ -664,6 +670,7 @@ final class AppViewModel: ObservableObject {
         var announcedCompleted = Set<String>()
         for await tasks in container.uploadManager.uploads {
             self.uploads = tasks
+            syncUploadConflicts(tasks)
             if isFirstSnapshot {
                 announcedCompleted = Set(tasks
                     .filter { foundryUploadPhase($0.state) == .completed }
@@ -771,6 +778,7 @@ final class AppViewModel: ObservableObject {
         closeMediaPlayer()
         notice = nil
         showingUploadImporter = false
+        uploadConflicts = []
         libraryPrompt = nil
         pendingTrashRestore = nil
         namePrompt = nil
