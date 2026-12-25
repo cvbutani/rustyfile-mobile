@@ -1,6 +1,6 @@
-# RustyFiles — Cast Plate Logo Kit
+# RustyDrive — Cast Plate Logo Kit
 
-Final identity kit for **RustyFiles**, selected from the three logo directions on 2026-12-16.
+Final identity kit for **RustyDrive**, selected from the three logo directions on 2026-12-16. Renamed to RustyDrive on 2026-12-25; the symbol is unchanged and the wordmark was regenerated. Ready-to-copy files for the apps, web and server are in `../exports/`.
 
 ## Design rationale
 
@@ -12,18 +12,18 @@ The negative-space cut-out keeps the mark legible in one colour, reversed, and a
 
 | Path | Contents |
 |---|---|
-| `masters/` | Editable vector masters: `rustyfiles-symbol.svg`, `rustyfiles-symbol-small.svg`, `rustyfiles-wordmark.svg` (outlined Barlow Condensed Bold), `rustyfiles-logo-horizontal.svg`, `rustyfiles-logo-stacked.svg` |
+| `masters/` | Editable vector masters: `rustydrive-symbol.svg`, `rustydrive-symbol-small.svg`, `rustydrive-wordmark.svg` (outlined Barlow Condensed Bold), `rustydrive-logo-horizontal.svg`, `rustydrive-logo-stacked.svg` |
 | `logo/` | Vector usage variants: rust/ink colour, ink, white, bone/reversed, bright rust dark-ground, mono rust, small cut, wordmark-only, horizontal and stacked lockups |
 | `app-icons/` | Icon sources: primary app icon SVG, iOS dark/tinted SVGs, Android adaptive foreground + monochrome XML, splash lockup source |
-| `guidelines/` | `rustyfiles-logo-guidelines.md` — clear space, sizes, colour, typography, app icons, misuse |
+| `guidelines/` | `rustydrive-logo-guidelines.md` — clear space, sizes, colour, typography, app icons, misuse |
 
 ## How to use
 
-- Light grounds (Bone/Ground/white): `logo/rustyfiles-logo-horizontal-color.svg` or `logo/rustyfiles-symbol-color.svg`.
-- Dark grounds: `logo/rustyfiles-logo-horizontal-reversed.svg` (Bone on Ink/Rust) or `logo/rustyfiles-logo-horizontal-color-dark.svg` (Bright Rust + Charcoal on near-black).
-- App icon: `app-icons/rustyfiles-app-icon.svg` (Rust tile, Bone plate, rivet included); native iOS PNGs live in `iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/` and Android uses the adaptive XML layers in `androidApp/src/main/res/`.
+- Light grounds (Bone/Ground/white): `logo/rustydrive-logo-horizontal-color.svg` or `logo/rustydrive-symbol-color.svg`.
+- Dark grounds: `logo/rustydrive-logo-horizontal-reversed.svg` (Bone on Ink/Rust) or `logo/rustydrive-logo-horizontal-color-dark.svg` (Bright Rust + Charcoal on near-black).
+- App icon: `app-icons/rustydrive-app-icon.svg` (Rust tile, Bone plate, rivet included); native iOS PNGs live in `iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/` and Android uses the adaptive XML layers in `androidApp/src/main/res/`.
 
-Generated raster exports, web/PWA icon sets, and presentation boards/slides were intentionally removed from the repo to keep it lean. Regenerate them from the vector masters if a store listing or web surface needs them.
+Generated raster exports, web/PWA icon sets, and presentation boards/slides were intentionally removed from the repo to keep it lean. Regenerate them from the vector masters if a store listing or web surface needs them. The exception is `../exports/`, the hand-over set for the RustyDrive rename.
 
 All supplied SVGs are vector-only with live `<text>` removed (wordmark is outlined paths), no rasters, no filters, and colours on the elements.
 
@@ -35,7 +35,7 @@ All supplied SVGs are vector-only with live `<text>` removed (wordmark is outlin
 - **Wordmark:** Barlow Condensed Bold (SIL OFL) extracted to vector paths with fontTools; inter-letter tracking 12/1000 em; licence files remain in the app repo. No live text in delivered logo files.
 - **No trademark clearance performed:** run a trademark database and reverse-image search before public launch. Pantone/CMYK values are approximate and must be proofed by a printer.
 - **Launcher integration:** Android adaptive icon foreground at `androidApp/src/main/res/drawable/ic_launcher_foreground.xml`, background `#B8431C`, and Android 13+ themed `<monochrome>` layer pointing at `drawable/ic_launcher_monochrome.xml`; iOS `AppIcon.appiconset` contains opaque 1024×1024 RGB `AppIcon-1024.png` (light), transparent-canvas `AppIcon-1024-Dark.png`, and opaque grayscale `AppIcon-1024-Tinted.png`, wired through `Contents.json` for iOS 18+ appearances.
-- **Splash integration:** Android uses `androidx.core:core-splashscreen` (`Theme.RustyFile.Splash`) + the Foundry Compose splash (`androidApp/.../ui/splash/SplashScreen.kt`, lockup `drawable/ic_splash_lockup.xml`) held until session restore + minimum brand beat; verified on Pixel_9a emulator (system splash mark -> full lockup/caption/Pour Line -> app). iOS `UILaunchScreen` uses `LaunchBackground` + `LaunchLockup` assets (source `app-icons/rustyfiles-splash-lockup.svg`), followed by the matching SwiftUI splash overlay in `ContentView.swift`.
+- **Splash integration:** Android uses `androidx.core:core-splashscreen` (`Theme.RustyDrive.Splash`) + the Foundry Compose splash (`androidApp/.../ui/splash/SplashScreen.kt`, lockup `drawable/ic_splash_lockup.xml`) held until session restore + minimum brand beat; verified on Pixel_9a emulator (system splash mark -> full lockup/caption/Pour Line -> app). iOS `UILaunchScreen` uses `LaunchBackground` + `LaunchLockup` assets (source `app-icons/rustydrive-splash-lockup.svg`), followed by the matching SwiftUI splash overlay in `ContentView.swift`.
 - **Not done yet:** iOS asset-catalog build/simulator verification on macOS/Xcode, store listing screenshots, or a PR/commit.
 
 ## Palette summary
