@@ -1,5 +1,6 @@
 package com.sonicstarsolutions.rustyfiles.shared.db
 
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadConflict
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
@@ -26,6 +27,7 @@ class SqlDelightUploadQueue(
             tus_id = task.tusId,
             state = task.state.name,
             error = task.error,
+            conflict = task.conflict.name,
         )
         Unit
     }
@@ -72,5 +74,6 @@ class SqlDelightUploadQueue(
         tusId = tus_id,
         state = runCatching { UploadState.valueOf(state) }.getOrDefault(UploadState.QUEUED),
         error = error,
+        conflict = runCatching { UploadConflict.valueOf(conflict) }.getOrDefault(UploadConflict.REPLACE),
     )
 }

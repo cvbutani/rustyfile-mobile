@@ -54,7 +54,7 @@ class SqlDelightCache(
                 files.upsert(
                     path = movedPath,
                     parent = parentOf(movedPath),
-                    name = row.name,
+                    name = if (row.path == oldPath) newPath.substringAfterLast('/') else row.name,
                     is_dir = row.is_dir,
                     size = row.size,
                     modified = row.modified,

@@ -2,6 +2,7 @@ package com.sonicstarsolutions.rustyfiles.shared.network
 
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadConflict
 import io.ktor.client.content.ProgressListener
 import io.ktor.client.plugins.onUpload
 import io.ktor.client.request.head
@@ -27,6 +28,7 @@ suspend fun ApiClient.createUpload(
     filename: String,
     destination: String,
     totalBytes: Long,
+    conflict: UploadConflict = UploadConflict.REPLACE,
 ): AppResult<String> = try {
     val metadata = buildString {
         append("filename ").append(Base64.Default.encode(filename.encodeToByteArray()))
@@ -34,6 +36,8 @@ suspend fun ApiClient.createUpload(
             append(",destination ")
             append(Base64.Default.encode(destination.encodeToByteArray()))
         }
+        append(",conflict ")
+        append(Base64.Default.encode(conflict.name.lowercase().encodeToByteArray()))
     }
 
     val response = httpClient.post(url(serverUrl, "/api/tus")) {
