@@ -9,7 +9,7 @@ struct ThumbnailRequest {
     let loader: ThumbnailLoader
 }
 
-/// The type tile, replaced by the image thumbnail once it arrives. The load is tied to the
+/// The type tile, replaced by the image or video thumbnail once it arrives. The load is tied to the
 /// view's `.task`, so it is cancelled when the row scrolls away. Any failure (including the
 /// server's rate limit) leaves the icon in place.
 struct FoundryThumbnailTile: View {
@@ -23,7 +23,7 @@ struct FoundryThumbnailTile: View {
     @State private var loadedKey = ""
 
     private var key: String {
-        guard kind == .image, let entry = request?.entry else { return "" }
+        guard kind == .image || kind == .video, let entry = request?.entry else { return "" }
         return "\(entry.path)|\(entry.modified)|\(entry.size)|\(pixels)"
     }
 
