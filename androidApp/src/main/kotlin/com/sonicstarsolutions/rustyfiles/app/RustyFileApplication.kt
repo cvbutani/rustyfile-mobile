@@ -49,6 +49,11 @@ class RustyFileApplication : Application() {
             scope = appScope,
             serverUrl = { container.authRepository.session.value?.serverUrl },
             onQueued = { UploadWorker.enqueue(applicationContext) },
+            folderUploader = container.folderUploader,
+            onFoldersCreated = {
+                // The holder is main-thread only.
+                appScope.launch(Dispatchers.Main) { container.browseStateHolder.onFilesChanged() }
+            },
         )
     }
 

@@ -210,6 +210,7 @@ fun FoundryNameConflictDialog(
     onReplace: (applyToAll: Boolean) -> Unit,
     onKeepBoth: (applyToAll: Boolean) -> Unit,
     onSkip: (applyToAll: Boolean) -> Unit,
+    message: String? = null,
 ) {
     val colors = FoundryTheme.colors
     val type = FoundryTheme.type
@@ -219,7 +220,7 @@ fun FoundryNameConflictDialog(
         Text(text = "Name already taken", style = type.sheetTitle.copy(color = colors.ink))
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "\"$filename\" is already in $folder or waiting to upload there.",
+            text = message ?: "\"$filename\" is already in $folder or waiting to upload there.",
             style = type.body.copy(fontSize = 14.5.sp, lineHeight = 21.sp, color = colors.inkSecondary),
         )
         if (othersWaiting > 0) {
@@ -388,6 +389,46 @@ fun FoundryFormDialog(
                     )
                 }
             }
+        }
+    }
+}
+
+/** What did not work, item by item. */
+@Composable
+fun FoundryReportDialog(title: String, body: String, onDismiss: () -> Unit) {
+    val colors = FoundryTheme.colors
+    val type = FoundryTheme.type
+    FoundryDialogScaffold(onDismissRequest = onDismiss) {
+        Text(text = title, style = type.sheetTitle.copy(color = colors.ink))
+        Spacer(Modifier.height(8.dp))
+        Text(text = body, style = type.body.copy(fontSize = 14.sp, lineHeight = 20.sp, color = colors.inkSecondary))
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            DialogActionButton(label = "Close", onClick = onDismiss)
+        }
+    }
+}
+
+/** Keep both or leave the rest alone: for several names taken at once. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FoundryBulkConflictDialog(
+    body: String,
+    onReplace: (() -> Unit)?,
+    onKeepBoth: () -> Unit,
+    onSkip: () -> Unit,
+) {
+    val colors = FoundryTheme.colors
+    val type = FoundryTheme.type
+    FoundryDialogScaffold(onDismissRequest = {}, dismissible = false) {
+        Text(text = "Name already taken", style = type.sheetTitle.copy(color = colors.ink))
+        Spacer(Modifier.height(8.dp))
+        Text(text = body, style = type.body.copy(fontSize = 14.5.sp, lineHeight = 21.sp, color = colors.inkSecondary))
+        Spacer(Modifier.height(14.dp))
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            DialogActionButton(label = "Skip", onClick = onSkip, color = colors.inkSecondary)
+            DialogActionButton(label = "Keep both", onClick = onKeepBoth)
+            if (onReplace != null) DialogActionButton(label = "Replace", onClick = onReplace)
         }
     }
 }

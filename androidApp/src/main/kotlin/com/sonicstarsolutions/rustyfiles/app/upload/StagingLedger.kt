@@ -8,6 +8,7 @@ data class Ledger(
     val staged: List<StagedUpload> = emptyList(),
     /** Sandbox directories of picks still being copied. */
     val copying: Set<String> = emptySet(),
+    val folders: List<StagedFolder> = emptyList(),
 )
 
 interface LedgerStore {
@@ -57,13 +58,46 @@ class StagingLedger(private val store: LedgerStore) {
         if (reserved != generation.get()) return false
         val ledger = store.load()
         store.save(
-            Ledger(
+            ledger.copy(
                 staged = ledger.staged + listOfNotNull(upload),
                 copying = ledger.copying - directory,
             ),
         )
         inFlight.remove(directory)
         return true
+    }
+
+    /**
+     * Turns the finished copies of a folder pick into one staged folder, all at once, so a
+     * folder is never queued half copied. A null [folder] only forgets [directories].
+     */
+    @Synchronized
+    fun finishFolder(reserved: Int, directories: List<String>, folder: StagedFolder?): Boolean {
+        if (reserved != generation.get()) return false
+        val ledger = store.load()
+        store.save(
+            ledger.copy(
+                copying = ledger.copying - directories.toSet(),
+                folders = ledger.folders + listOfNotNull(folder),
+            ),
+        )
+        inFlight.removeAll(directories.toSet())
+        return true
+    }
+
+    fun folders(): List<StagedFolder> = store.load().folders
+
+    /** Replaces the folder with the same id; does nothing if it is gone. */
+    @Synchronized
+    fun update(folder: StagedFolder) {
+        val ledger = store.load()
+        store.save(ledger.copy(folders = ledger.folders.map { if (it.id == folder.id) folder else it }))
+    }
+
+    @Synchronized
+    fun remove(folder: StagedFolder) {
+        val ledger = store.load()
+        store.save(ledger.copy(folders = ledger.folders.filter { it.id != folder.id }))
     }
 
     /** Directories of picks a dead process never finished copying, each reported once. */
@@ -93,6 +127,9 @@ class StagingLedger(private val store: LedgerStore) {
     fun protectedDirectories(): Set<String> {
         // In this order: a copy leaves inFlight only after it is in the store.
         val copying = inFlight.toSet()
-        return copying + staged().mapNotNull { java.io.File(it.localPath).parent }
+        val ledger = store.load()
+        val paths = ledger.staged.map { it.localPath } +
+            ledger.folders.flatMap { folder -> folder.files.map { it.localPath } }
+        return copying + paths.mapNotNull { java.io.File(it).parent }
     }
 }

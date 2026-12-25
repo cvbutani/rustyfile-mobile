@@ -1,5 +1,20 @@
 package com.sonicstarsolutions.rustyfiles.app.upload
 
+import com.sonicstarsolutions.rustyfiles.shared.data.UploadConflict
+import com.sonicstarsolutions.rustyfiles.shared.transfers.LocalUpload
+
+/** A picked folder, fully copied into the app cache but not queued yet. */
+data class StagedFolder(
+    val id: String,
+    val name: String,
+    val destination: String,
+    val serverUrl: String,
+    val files: List<LocalUpload>,
+    val emptyFolders: List<String>,
+    /** `null` until it is known that no name is taken or the user has chosen. */
+    val conflict: UploadConflict? = null,
+)
+
 /** A file copied into the app cache that is not in the upload queue yet. */
 data class StagedUpload(
     val localPath: String,

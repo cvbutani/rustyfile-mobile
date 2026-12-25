@@ -47,6 +47,18 @@ class StagingLedgerTest {
     }
 
     @Test
+    fun aFolderCutOffBeforeItIsCompleteIsNeverStaged() {
+        val directories = listOf("/uploads/1", "/uploads/2")
+        val reserved = ledger.reserve(directories)
+        ledger.recordCopying(reserved, directories)
+
+        val restarted = StagingLedger(store)
+
+        assertEquals(directories.toSet(), restarted.takeInterrupted())
+        assertEquals(emptyList<StagedFolder>(), restarted.folders())
+    }
+
+    @Test
     fun foldersAreProtectedFromReservationUntilTheUploadIsRemoved() {
         val reserved = ledger.reserve(listOf("/uploads/1"))
         assertEquals(setOf("/uploads/1"), ledger.protectedDirectories())

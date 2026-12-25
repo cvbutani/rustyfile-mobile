@@ -38,6 +38,9 @@ internal fun BrowseDialogs(
     onExtract: (FileEntryDto) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenVersions: (String) -> Unit,
+    onCopy: (FileEntryDto) -> Unit,
+    onDuplicate: (FileEntryDto) -> Unit,
+    onSelect: ((FileEntryDto) -> Unit)?,
 ) {
     // External viewer confirmation
     dialogs.externalOpenTarget?.let { target ->
@@ -137,6 +140,9 @@ internal fun BrowseDialogs(
             onToggleFavourite = { onToggleFavorite(entry.path) },
             onOpenVersions = { onOpenVersions(entry.path) },
             onMoveToTrash = { dialogs.deleteTarget = entry },
+            onCopy = { onCopy(entry) },
+            onDuplicate = { onDuplicate(entry) },
+            onSelect = onSelect?.let { select -> { select(entry) } },
         )
         FoundryActionSheet(
             entry = entry,

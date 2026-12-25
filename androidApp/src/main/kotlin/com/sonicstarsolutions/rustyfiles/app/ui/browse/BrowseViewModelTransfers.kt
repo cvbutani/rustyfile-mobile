@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.sonicstarsolutions.rustyfiles.app.util.copyToUploadCache
+import com.sonicstarsolutions.rustyfiles.app.util.scanTree
 import com.sonicstarsolutions.rustyfiles.shared.domain.safeFileName
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 import java.io.File
@@ -83,6 +84,14 @@ private fun BrowseViewModel.enqueueDownload(
             preview = preview,
         )
         downloadManager.start()
+    }
+}
+
+/** Copies a picked folder, keeping its structure, then queues it or asks about taken names. */
+fun BrowseViewModel.uploadFolder(context: Context, destination: String, tree: Uri) {
+    val appContext = context.applicationContext
+    uploadIntake.addFolder(destination, scan = { scanTree(appContext, tree) }) { uri, directory ->
+        copyToUploadCache(appContext, uri, directory)
     }
 }
 

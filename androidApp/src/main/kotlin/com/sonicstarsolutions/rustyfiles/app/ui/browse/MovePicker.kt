@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sonicstarsolutions.rustyfiles.app.bulk.count
 import com.sonicstarsolutions.rustyfiles.app.ui.components.Banner
 import com.sonicstarsolutions.rustyfiles.app.ui.components.BannerKind
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FileTileKind
@@ -33,6 +34,15 @@ import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryIcons
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.shared.data.MoveConflict
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
+
+private fun canPick(state: MoveUiState, canMoveInto: (FileEntryDto, String) -> Boolean): Boolean = when {
+    state.bulk.isEmpty() -> canMoveInto(state.entry, state.folder)
+    // A copy may land beside its source, but never inside itself.
+    state.copy -> state.bulk.none {
+        it.isDir && (state.folder == it.path || state.folder.startsWith("${it.path}/"))
+    }
+    else -> state.bulk.all { canMoveInto(it, state.folder) }
+}
 
 @Composable
 internal fun MovePicker(
@@ -60,7 +70,8 @@ internal fun MovePicker(
 
     FoundryBottomSheet(onDismissRequest = onDismiss) {
         Text(
-            text = "Move ${state.entry.name}",
+            text = "${if (state.copy) "Copy" else "Move"} " +
+                if (state.bulk.size > 1) count(state.bulk.size) else state.entry.name,
             style = type.sheetTitle.copy(color = colors.ink),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -127,10 +138,10 @@ internal fun MovePicker(
             FoundryButton(text = "Cancel", onClick = onDismiss, style = FoundryButtonStyle.Text)
             Spacer(Modifier.width(8.dp))
             FoundryButton(
-                text = "Move here",
+                text = if (state.copy) "Copy here" else "Move here",
                 onClick = { onMove(MoveConflict.FAIL) },
                 loading = state.moving,
-                enabled = !state.loading && canMoveInto(state.entry, state.folder),
+                enabled = !state.loading && canPick(state, canMoveInto),
             )
         }
     }

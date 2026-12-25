@@ -1,6 +1,12 @@
 package com.sonicstarsolutions.rustyfiles.app.upload
 
+import com.sonicstarsolutions.rustyfiles.app.bulk.BulkReport
+import com.sonicstarsolutions.rustyfiles.app.bulk.count
+import com.sonicstarsolutions.rustyfiles.app.bulk.reason
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.data.BulkOutcome
+import com.sonicstarsolutions.rustyfiles.shared.transfers.FolderUploader
+import com.sonicstarsolutions.rustyfiles.shared.transfers.LocalUpload
 import com.sonicstarsolutions.rustyfiles.shared.core.message
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadConflict
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
@@ -43,6 +49,12 @@ sealed interface NameConflict {
     ) : NameConflict
 }
 
+data class FolderConflict(
+    val folder: StagedFolder,
+    /** Relative paths whose name is taken. */
+    val taken: Set<String>,
+)
+
 /** A null choice on [UploadIntake.resolve] means Skip. */
 typealias ConflictChoice = UploadConflict?
 
@@ -57,6 +69,9 @@ class UploadIntake(
     private val scope: CoroutineScope,
     private val serverUrl: () -> String?,
     private val onQueued: () -> Unit,
+    private val folderUploader: FolderUploader,
+    /** Folders were created on the server, which no upload completion will announce. */
+    private val onFoldersCreated: () -> Unit,
 ) {
     private val mutex = Mutex()
 
@@ -65,6 +80,13 @@ class UploadIntake(
 
     private val _stagedConflicts = MutableStateFlow<List<NameConflict.Staged>>(emptyList())
     val stagedConflicts: StateFlow<List<NameConflict.Staged>> = _stagedConflicts.asStateFlow()
+
+    /** Folder uploads with taken names, waiting for Replace / Keep both / Skip. */
+    private val _folderConflicts = MutableStateFlow<List<FolderConflict>>(emptyList())
+    val folderConflicts: StateFlow<List<FolderConflict>> = _folderConflicts.asStateFlow()
+
+    private val _report = MutableStateFlow<BulkReport?>(null)
+    val report: StateFlow<BulkReport?> = _report.asStateFlow()
 
     /** A channel, so a notice raised before the UI collects is not lost. */
     private val _notices = Channel<String>(Channel.BUFFERED)
@@ -98,6 +120,96 @@ class UploadIntake(
         }
     }
 
+    /**
+     * Copies a whole picked folder into the sandbox, then queues it or asks about taken names.
+     * Nothing is queued unless the copying finished.
+     */
+    fun <T> addFolder(
+        destination: String,
+        scan: suspend () -> FolderScan<T>?,
+        stage: suspend (T, File) -> String?,
+    ) {
+        val server = serverUrl() ?: return
+        // Recorded while listing, so a process death there is reported too.
+        val directories = mutableListOf(File(stagingRoot, UUID.randomUUID().toString()).absolutePath)
+        val reserved = ledger.reserve(directories)
+        scope.launch(jobs) {
+            try {
+                if (!ledger.recordCopying(reserved, directories)) return@launch
+                val found = scan()
+                if (found == null) {
+                    ledger.finishFolder(reserved, directories, null)
+                    _notices.send("Couldn't read that folder")
+                    return@launch
+                }
+                val targets = found.files.map { File(stagingRoot, UUID.randomUUID().toString()) }
+                val paths = targets.map { it.absolutePath }
+                ledger.reserve(paths)
+                directories += paths
+                if (!ledger.recordCopying(reserved, paths)) return@launch
+
+                val files = mutableListOf<LocalUpload>()
+                val unreadable = mutableListOf<String>()
+                for ((entry, directory) in found.files.zip(targets)) {
+                    val (source, relativePath) = entry
+                    val path = stage(source, directory)
+                    ensureActive()
+                    if (path == null) {
+                        unreadable += "$relativePath: couldn't be read"
+                        directory.deleteRecursively()
+                    } else {
+                        files += LocalUpload(path, relativePath)
+                    }
+                }
+                val first = files.firstOrNull()?.relativePath ?: found.emptyFolders.firstOrNull()
+                val folder = first?.let {
+                    StagedFolder(
+                        id = UUID.randomUUID().toString(),
+                        name = it.substringBefore('/'),
+                        destination = destination,
+                        serverUrl = server,
+                        files = files,
+                        emptyFolders = found.emptyFolders,
+                    )
+                }
+                if (!ledger.finishFolder(reserved, directories, folder)) return@launch
+                if (unreadable.isNotEmpty() || found.unreadableFolders > 0) {
+                    val folders = if (found.unreadableFolders > 0) {
+                        listOf("${count(found.unreadableFolders, "folder")} couldn't be listed")
+                    } else {
+                        emptyList()
+                    }
+                    _report.value = BulkReport("Some of the folder wasn't read", folders + unreadable)
+                }
+            } finally {
+                ledger.release(directories)
+            }
+            process()
+        }
+    }
+
+    /** A null [choice] is Skip: the taken files are left out, the rest is uploaded. */
+    fun resolveFolder(conflict: FolderConflict, choice: ConflictChoice) {
+        scope.launch(jobs) {
+            mutex.withLock {
+                val folder = ledger.folders().firstOrNull { it.id == conflict.folder.id } ?: return@withLock
+                val (skipped, kept) = folder.files.partition { choice == null && it.relativePath in conflict.taken }
+                val chosen = folder.copy(files = kept, conflict = choice ?: UploadConflict.FAIL)
+                // Recorded before queuing, so a restart goes on with the same answer.
+                ledger.update(chosen)
+                skipped.forEach { delete(it.localPath) }
+                _folderConflicts.value -= conflict
+                val outcome = Outcome()
+                queueFolder(chosen, outcome)
+                finish(outcome)
+            }
+        }
+    }
+
+    fun dismissReport() {
+        _report.value = null
+    }
+
     /** Picks up files staged before the process died. */
     fun resume() {
         scope.launch(jobs) { process() }
@@ -126,6 +238,8 @@ class UploadIntake(
         mutex.withLock {
             withContext(Dispatchers.IO) { ledger.clear() }
             _stagedConflicts.value = emptyList()
+            _folderConflicts.value = emptyList()
+            _report.value = null
         }
     }
 
@@ -133,7 +247,7 @@ class UploadIntake(
         val interrupted = ledger.takeInterrupted()
         if (interrupted.isNotEmpty()) {
             interrupted.forEach { File(it).deleteRecursively() }
-            _notices.send("${interrupted.size} file(s) weren't copied before the app closed. Pick them again.")
+            _notices.send("Some files weren't copied before the app closed. Pick them again.")
         }
 
         uploadManager.reload()
@@ -166,7 +280,69 @@ class UploadIntake(
             for (item in free) queue(item, UploadConflict.FAIL, outcome)
         }
         _stagedConflicts.value = conflicts
+        processFolders(server, outcome)
         finish(outcome)
+    }
+
+    private suspend fun processFolders(server: String, outcome: Outcome) {
+        val asking = mutableListOf<FolderConflict>()
+        for (folder in ledger.folders()) {
+            when {
+                folder.serverUrl != server -> {
+                    ledger.remove(folder)
+                    folder.files.forEach { delete(it.localPath) }
+                }
+                folder.conflict != null -> queueFolder(folder, outcome)
+                else -> {
+                    val taken = when (val result = folderUploader.existing(folder.destination, folder.files)) {
+                        is AppResult.Success -> result.value
+                        // Offline: queue with FAIL and ask when the server refuses a name.
+                        is AppResult.Failure -> emptySet()
+                    }
+                    if (taken.isEmpty()) {
+                        val chosen = folder.copy(conflict = UploadConflict.FAIL)
+                        ledger.update(chosen)
+                        queueFolder(chosen, outcome)
+                    } else {
+                        asking += FolderConflict(folder, taken)
+                    }
+                }
+            }
+        }
+        _folderConflicts.value = asking
+    }
+
+    private suspend fun queueFolder(folder: StagedFolder, outcome: Outcome) {
+        val queuedPaths = uploadManager.uploads.value.mapTo(mutableSetOf()) { it.localPath }
+        // Some may have been queued, or even uploaded, just before the process died.
+        val waiting = folder.files.filter { it.localPath !in queuedPaths && File(it.localPath).exists() }
+        val result = folderUploader.enqueue(
+            folder.destination,
+            waiting,
+            folder.emptyFolders,
+            folder.conflict ?: UploadConflict.FAIL,
+        )
+        ledger.remove(folder)
+        outcome.queued += result.files.count { it.task != null }
+        val problems = result.files.filter { it.task == null }.map { "${it.relativePath}: ${it.error}" } +
+            result.folders.filter { it.outcome != BulkOutcome.DONE }
+                .map { "${it.path}/: ${reason(it.outcome, it.status, it.error)}" }
+        if (problems.isNotEmpty()) {
+            _report.value = BulkReport(
+                title = "Problems uploading ${folder.name}",
+                lines = _report.value?.lines.orEmpty() + problems,
+                outcomeUnknown = result.folders.any { it.outcome == BulkOutcome.UNKNOWN },
+            )
+        }
+        if (result.folders.isNotEmpty()) onFoldersCreated()
+        // No upload will finish to confirm a folder that holds no files.
+        if (folder.files.isEmpty() && problems.isEmpty()) _notices.send("Uploaded ${folder.name}")
+    }
+
+    private fun delete(localPath: String) {
+        val file = File(localPath)
+        file.delete()
+        file.parentFile?.delete()
     }
 
     private fun discard(upload: StagedUpload) {

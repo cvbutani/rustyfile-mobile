@@ -10,6 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,10 +54,51 @@ internal fun BrowseBody(
     onPickUpload: () -> Unit,
     onOpenSheet: (FileEntryDto) -> Unit,
     gridView: Boolean,
+    selection: Set<String>,
+    onSelect: (FileEntryDto) -> Unit,
 ) {
+    // Hoisted so the list/grid toggle can hand the first visible item over.
+    val listState = remember(state.path, state.sort) { LazyListState() }
+    val folderState = remember(state.path, state.sort) { LazyListState() }
+    val gridState = remember(state.path, state.sort) { LazyGridState() }
+    var shownAsGrid by remember { mutableStateOf(gridView) }
+    LaunchedEffect(gridView) {
+        if (shownAsGrid == gridView) return@LaunchedEffect
+        shownAsGrid = gridView
+        val folders = state.items.count { it.isDir }
+        val layout = ListingLayout(folders, state.items.size - folders)
+        if (gridView) {
+            val item = if (isTablet) {
+                layout.itemAtFilesPane(listState.firstVisibleItemIndex)
+            } else {
+                layout.itemAtList(listState.firstVisibleItemIndex)
+            }
+            gridState.scrollToItem(item)
+        } else {
+            val item = gridState.firstVisibleItemIndex
+            if (isTablet) {
+                listState.scrollToItem(layout.filesPaneIndexOf(item))
+                folderState.scrollToItem(layout.folderPaneIndexOf(item))
+            } else {
+                listState.scrollToItem(layout.listIndexOf(item))
+            }
+        }
+    }
+    val selecting = selection.isNotEmpty()
+    val row: @Composable (FileEntryDto) -> Unit = { entry ->
+        BrowseRow(
+            entry = entry,
+            isFavourite = entry.path in favourites,
+            rowMinHeight = if (isTablet) 72.dp else 68.dp,
+            onClick = { if (selecting) onSelect(entry) else onEntryClick(entry) },
+            onMenuClick = if (selecting) null else ({ onOpenSheet(entry) }),
+            onLongClick = { onSelect(entry) },
+            selected = if (selecting) entry.path in selection else null,
+        )
+    }
+
     val colors = FoundryTheme.colors
     val horizontal = if (isTablet) 28.dp else 16.dp
-    val rowMinHeight = if (isTablet) 72.dp else 68.dp
 
     when {
         state.loading -> {
@@ -79,8 +127,8 @@ internal fun BrowseBody(
                 FoundryEmptyState(
                     icon = FoundryIcons.FolderOpen,
                     title = "This folder is empty",
-                    body = "Upload a file here and it will show up in this list. Subfolders appear after they are created on the server.",
-                    actionLabel = "Upload a file",
+                    body = "Upload files or a whole folder here and they will show up in this list.",
+                    actionLabel = "Upload",
                     onAction = onPickUpload,
                     modifier = Modifier.padding(top = 24.dp),
                 )
@@ -114,28 +162,20 @@ internal fun BrowseBody(
                         onEntryClick = onEntryClick,
                         onLoadMore = onLoadMore,
                         onOpenSheet = onOpenSheet,
+                        gridState = gridState,
+                        selection = selection,
+                        onSelect = onSelect,
                     )
                 } else if (isTablet) {
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         if (dirs.isEmpty()) {
-                            FilesPane(
-                                files = files,
-                                state = state,
-                                favourites = favourites,
-                                rowMinHeight = rowMinHeight,
-                                horizontal = 0.dp,
-                                hasMore = false,
-                                onEntryClick = onEntryClick,
-                                onLoadMore = onLoadMore,
-                                onOpenSheet = onOpenSheet,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            FilesPane(files, state, listState, row, Modifier.fillMaxSize())
                         } else {
                             Row(
                                 modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp),
                                 horizontalArrangement = Arrangement.spacedBy(26.dp),
                             ) {
-                                LazyColumn(Modifier.weight(1f)) {
+                                LazyColumn(Modifier.weight(1f), state = folderState) {
                                     item {
                                         LedgerGroupHeader(
                                             label = "FOLDERS · ${dirs.size}",
@@ -143,28 +183,9 @@ internal fun BrowseBody(
                                             modifier = Modifier.padding(horizontal = 0.dp, vertical = 0.dp),
                                         )
                                     }
-                                    items(dirs, key = { it.path }) { entry ->
-                                        BrowseRow(
-                                            entry = entry,
-                                            isFavourite = entry.path in favourites,
-                                            rowMinHeight = rowMinHeight,
-                                            onClick = { onEntryClick(entry) },
-                                            onMenuClick = { onOpenSheet(entry) },
-                                        )
-                                    }
+                                    items(dirs, key = { it.path }) { row(it) }
                                 }
-                                FilesPane(
-                                    files = files,
-                                    state = state,
-                                    favourites = favourites,
-                                    rowMinHeight = rowMinHeight,
-                                    horizontal = 0.dp,
-                                    hasMore = false,
-                                    onEntryClick = onEntryClick,
-                                    onLoadMore = onLoadMore,
-                                    onOpenSheet = onOpenSheet,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                FilesPane(files, state, listState, row, Modifier.weight(1f))
                             }
                         }
                     }
@@ -178,6 +199,7 @@ internal fun BrowseBody(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
+                        state = listState,
                         contentPadding = PaddingValues(
                             bottom = if (hasMore) 0.dp else fabListClearance,
                         ),
@@ -189,15 +211,7 @@ internal fun BrowseBody(
                                     trailing = "TAP TO OPEN",
                                 )
                             }
-                            items(dirs, key = { it.path }) { entry ->
-                                BrowseRow(
-                                    entry = entry,
-                                    isFavourite = entry.path in favourites,
-                                    rowMinHeight = rowMinHeight,
-                                    onClick = { onEntryClick(entry) },
-                                    onMenuClick = { onOpenSheet(entry) },
-                                )
-                            }
+                            items(dirs, key = { it.path }) { row(it) }
                         }
                         if (files.isNotEmpty()) {
                             item(key = "hdr-files") {
@@ -206,15 +220,7 @@ internal fun BrowseBody(
                                     trailing = "BY ${sortFieldLabel(state.sort.field).uppercase()}",
                                 )
                             }
-                            items(files, key = { it.path }) { entry ->
-                                BrowseRow(
-                                    entry = entry,
-                                    isFavourite = entry.path in favourites,
-                                    rowMinHeight = rowMinHeight,
-                                    onClick = { onEntryClick(entry) },
-                                    onMenuClick = { onOpenSheet(entry) },
-                                )
-                            }
+                            items(files, key = { it.path }) { row(it) }
                         }
                         if (hasMore) {
                             item(key = "load-more") {
@@ -235,17 +241,13 @@ internal fun BrowseBody(
 private fun FilesPane(
     files: List<FileEntryDto>,
     state: BrowseUiState,
-    favourites: Set<String>,
-    rowMinHeight: androidx.compose.ui.unit.Dp,
-    horizontal: androidx.compose.ui.unit.Dp,
-    hasMore: Boolean,
-    onEntryClick: (FileEntryDto) -> Unit,
-    onLoadMore: () -> Unit,
-    onOpenSheet: (FileEntryDto) -> Unit,
+    listState: LazyListState,
+    row: @Composable (FileEntryDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         modifier = modifier,
+        state = listState,
         contentPadding = PaddingValues(
             bottom = if (state.nextCursor == null) fabListClearance else 0.dp,
         ),
@@ -254,18 +256,10 @@ private fun FilesPane(
             LedgerGroupHeader(
                 label = "FILES · ${files.size}",
                 trailing = "BY ${sortFieldLabel(state.sort.field).uppercase()}",
-                modifier = Modifier.padding(horizontal = horizontal, vertical = 0.dp),
+                modifier = Modifier.padding(horizontal = 0.dp, vertical = 0.dp),
             )
         }
-        items(files, key = { it.path }) { entry ->
-            BrowseRow(
-                entry = entry,
-                isFavourite = entry.path in favourites,
-                rowMinHeight = rowMinHeight,
-                onClick = { onEntryClick(entry) },
-                onMenuClick = { onOpenSheet(entry) },
-            )
-        }
+        items(files, key = { it.path }) { row(it) }
     }
 }
 
@@ -275,16 +269,20 @@ private fun BrowseRow(
     isFavourite: Boolean,
     rowMinHeight: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
-    onMenuClick: () -> Unit,
+    onMenuClick: (() -> Unit)?,
+    onLongClick: () -> Unit,
+    selected: Boolean?,
 ) {
     LedgerRow(
         kind = tileKindFor(entry),
         title = entry.name,
         meta = entryMeta(entry),
         isFavourite = isFavourite,
-        showChevron = entry.isDir,
+        showChevron = entry.isDir && selected == null,
         onClick = onClick,
         onMenuClick = onMenuClick,
+        onLongClick = onLongClick,
+        selected = selected,
         menuDescription = "Actions for ${entry.name}",
         minHeight = rowMinHeight,
         leading = {

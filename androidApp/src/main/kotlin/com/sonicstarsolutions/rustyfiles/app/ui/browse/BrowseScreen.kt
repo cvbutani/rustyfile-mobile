@@ -33,7 +33,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sonicstarsolutions.rustyfiles.app.bulk.count
+import com.sonicstarsolutions.rustyfiles.app.ui.components.Banner
+import com.sonicstarsolutions.rustyfiles.app.ui.components.BannerKind
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FilesTopBar
+import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryConfirmDialog
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryIconButton
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryTextField
 import com.sonicstarsolutions.rustyfiles.app.ui.components.PourState
@@ -64,12 +68,20 @@ fun BrowseRoute(
     val gridView by viewModel.gridView.collectAsStateWithLifecycle()
     val moveState by viewModel.mover.state.collectAsStateWithLifecycle()
 
+    val selection by viewModel.selection.collectAsStateWithLifecycle()
+    val bulk by viewModel.bulk.state.collectAsStateWithLifecycle()
+
     val context = LocalContext.current
     // Saved: the picker can return to a recreated process, where browsing restarts at the root.
     var pickDestination by rememberSaveable { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.upload(context, pickDestination, uris)
     }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) viewModel.uploadFolder(context, pickDestination, tree)
+    }
+    var uploadSheetOpen by remember { mutableStateOf(false) }
 
     // The shared holder is created before login; reload once the browse screen
     // becomes visible so the pre-login "not connected" state is replaced.
@@ -103,7 +115,10 @@ fun BrowseRoute(
             modifier = modifier,
             isTablet = isTablet,
         )
-        null -> CompositionLocalProvider(LocalThumbnails provides viewModel.thumbnails) {
+        null -> CompositionLocalProvider(
+            LocalThumbnails provides viewModel.thumbnails,
+            LocalThumbnailMemory provides viewModel.thumbnailMemory,
+        ) {
             BrowseScreen(
             gridView = gridView,
             onToggleGrid = viewModel::toggleGridView,
@@ -117,8 +132,19 @@ fun BrowseRoute(
             isTablet = isTablet,
             onPickUpload = {
                 pickDestination = state.path
-                picker.launch(arrayOf("*/*"))
+                uploadSheetOpen = true
             },
+            selection = selection,
+            onSelect = viewModel::toggleSelection,
+            onSelectAll = viewModel::selectAll,
+            onClearSelection = viewModel::clearSelection,
+            onMoveSelection = viewModel::moveSelection,
+            onCopySelection = viewModel::copySelection,
+            onDuplicateSelection = viewModel::duplicateSelection,
+            onTrashSelection = viewModel::trashSelection,
+            onCopy = viewModel::copyEntry,
+            onDuplicate = { viewModel.duplicate(listOf(it)) },
+            bulkRunning = bulk.running,
             onEntryClick = viewModel::onEntryClick,
             onOpen = viewModel::open,
             onUp = viewModel::up,
@@ -150,6 +176,20 @@ fun BrowseRoute(
                     onDismiss = viewModel.mover::dismiss,
                 )
             }
+            if (uploadSheetOpen) {
+                UploadSheet(
+                    onFiles = {
+                        uploadSheetOpen = false
+                        picker.launch(arrayOf("*/*"))
+                    },
+                    onFolder = {
+                        uploadSheetOpen = false
+                        folderPicker.launch(null)
+                    },
+                    onDismiss = { uploadSheetOpen = false },
+                )
+            }
+            BulkDialogs(bulk, onResolve = viewModel.bulk::resolve, onDismissReport = viewModel.bulk::dismissReport)
         }
     }
 }
@@ -187,6 +227,17 @@ fun BrowseScreen(
     onSearchContentChange: (Boolean) -> Unit,
     onMove: (FileEntryDto) -> Unit,
     moveOpen: Boolean,
+    selection: Set<String>,
+    onSelect: (FileEntryDto) -> Unit,
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onMoveSelection: () -> Unit,
+    onCopySelection: () -> Unit,
+    onDuplicateSelection: () -> Unit,
+    onTrashSelection: () -> Unit,
+    onCopy: (FileEntryDto) -> Unit,
+    onDuplicate: (FileEntryDto) -> Unit,
+    bulkRunning: String?,
     modifier: Modifier = Modifier,
 ) {
     val colors = FoundryTheme.colors
@@ -198,6 +249,9 @@ fun BrowseScreen(
 
     val query = state.searchQuery.trim()
     val inSearch = query.isNotEmpty()
+    val selectedCount = if (inSearch) 0 else state.items.count { it.path in selection }
+    val selecting = selectedCount > 0
+    var confirmTrash by remember { mutableStateOf(false) }
     val handleEntryClick: (FileEntryDto) -> Unit = { entry ->
         if (FileKinds.isDocument(entry)) {
             dialogs.externalOpenTarget = entry
@@ -229,6 +283,8 @@ fun BrowseScreen(
         }
     }
 
+    BackHandler(enabled = selecting) { onClearSelection() }
+
     // Ticker: only when there is active/failed work and the list or search has results.
     val uploadingNow = uploads.filter { it.state == UploadState.UPLOADING || it.state == UploadState.QUEUED }
     val failedNow = uploads.filter { it.state == UploadState.FAILED }
@@ -242,6 +298,7 @@ fun BrowseScreen(
     val showFab = !state.loading &&
         state.error == null &&
         !inSearch &&
+        !selecting &&
         state.items.isNotEmpty() &&
         state.nextCursor == null &&
         !overlayOpen
@@ -252,55 +309,59 @@ fun BrowseScreen(
             .background(colors.ground),
     ) {
         Column(Modifier.fillMaxSize()) {
-            FilesTopBar(
-                title = "Files",
-                isTablet = isTablet,
-                onNewFolder = { dialogs.showNewFolder = true },
-                onSettings = onOpenSettings,
-                backVisible = state.path.isNotBlank(),
-                onBack = {
-                    if (inSearch) onClearSearch() else onUp()
-                },
-                backContentDescription = if (inSearch) "Clear search" else "Go up one folder",
-            )
+            if (selecting) {
+                SelectionTopBar(count = selectedCount, onClose = onClearSelection, onSelectAll = onSelectAll)
+            } else {
+                FilesTopBar(
+                    title = "Files",
+                    isTablet = isTablet,
+                    onNewFolder = { dialogs.showNewFolder = true },
+                    onSettings = onOpenSettings,
+                    backVisible = state.path.isNotBlank(),
+                    onBack = {
+                        if (inSearch) onClearSearch() else onUp()
+                    },
+                    backContentDescription = if (inSearch) "Clear search" else "Go up one folder",
+                )
 
-            // Breadcrumb rail
-            Breadcrumbs(
-                crumbs = state.breadcrumbs,
-                currentPath = state.path,
-                onOpen = onOpen,
-                modifier = Modifier.padding(horizontal = if (isTablet) 22.dp else 10.dp),
-            )
+                // Breadcrumb rail
+                Breadcrumbs(
+                    crumbs = state.breadcrumbs,
+                    currentPath = state.path,
+                    onOpen = onOpen,
+                    modifier = Modifier.padding(horizontal = if (isTablet) 22.dp else 10.dp),
+                )
 
-            // Search field
-            FoundryTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = "Search files and folders",
-                leadingIcon = FoundryIcons.Search,
-                height = 48.dp,
-                radius = 10.dp,
-                textStyle = FoundryTheme.type.body.copy(fontSize = 15.sp, color = colors.ink),
-                contentDescription = "Search files and folders",
-                imeAction = ImeAction.Search,
-                trailing = if (state.searchQuery.isNotEmpty()) {
-                    {
-                        FoundryIconButton(
-                            icon = FoundryIcons.Close,
-                            contentDescription = "Clear search",
-                            onClick = onClearSearch,
-                            tint = colors.inkSecondary,
-                            size = 48.dp,
-                            iconSize = 19.dp,
-                        )
-                    }
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontal, vertical = 2.dp),
-            )
+                // Search field
+                FoundryTextField(
+                    value = state.searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = "Search files and folders",
+                    leadingIcon = FoundryIcons.Search,
+                    height = 48.dp,
+                    radius = 10.dp,
+                    textStyle = FoundryTheme.type.body.copy(fontSize = 15.sp, color = colors.ink),
+                    contentDescription = "Search files and folders",
+                    imeAction = ImeAction.Search,
+                    trailing = if (state.searchQuery.isNotEmpty()) {
+                        {
+                            FoundryIconButton(
+                                icon = FoundryIcons.Close,
+                                contentDescription = "Clear search",
+                                onClick = onClearSearch,
+                                tint = colors.inkSecondary,
+                                size = 48.dp,
+                                iconSize = 19.dp,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontal, vertical = 2.dp),
+                )
+            }
 
             if (inSearch) {
                 ContentSearchToggle(
@@ -315,6 +376,15 @@ fun BrowseScreen(
                     onOpenSort = { sortSheetOpen = true },
                     onToggleGrid = onToggleGrid,
                     modifier = Modifier.padding(horizontal = if (isTablet) 16.dp else 4.dp),
+                )
+            }
+
+            bulkRunning?.let {
+                Banner(
+                    kind = BannerKind.Info,
+                    title = it,
+                    body = "Keep the app open until this finishes.",
+                    modifier = Modifier.padding(horizontal = horizontal, vertical = 6.dp),
                 )
             }
 
@@ -362,9 +432,21 @@ fun BrowseScreen(
                             onPickUpload = onPickUpload,
                             onOpenSheet = { dialogs.sheetTarget = it },
                             gridView = gridView,
+                            selection = if (selecting) selection else emptySet(),
+                            onSelect = onSelect,
                         )
                     }
                 }
+            }
+
+            if (selecting) {
+                SelectionActions(
+                    enabled = bulkRunning == null,
+                    onMove = onMoveSelection,
+                    onCopy = onCopySelection,
+                    onDuplicate = onDuplicateSelection,
+                    onTrash = { confirmTrash = true },
+                )
             }
         }
 
@@ -389,8 +471,25 @@ fun BrowseScreen(
         )
     }
 
+    if (confirmTrash) {
+        FoundryConfirmDialog(
+            title = "Move to trash?",
+            body = "${count(selectedCount)} can be restored from Library → Trash.",
+            confirmLabel = "Move to trash",
+            danger = true,
+            onConfirm = {
+                confirmTrash = false
+                onTrashSelection()
+            },
+            onDismiss = { confirmTrash = false },
+        )
+    }
+
     BrowseDialogs(
         onMove = onMove,
+        onCopy = onCopy,
+        onDuplicate = onDuplicate,
+        onSelect = if (inSearch) null else onSelect,
         dialogs = dialogs,
         state = state,
         favouriteSet = favouriteSet,

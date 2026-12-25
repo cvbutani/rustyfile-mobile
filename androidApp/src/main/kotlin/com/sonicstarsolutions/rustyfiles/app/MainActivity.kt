@@ -360,6 +360,7 @@ private fun SignedInRoot(
             preferences = SharedPreferencesBrowsePreferences(appContext),
             fileMover = container.fileMover,
             thumbnailLoader = container.thumbnailLoader,
+            bulkOperations = container.bulkOperations,
         ),
     )
     val libraryViewModel: LibraryViewModel = viewModel(
@@ -367,6 +368,8 @@ private fun SignedInRoot(
             container.libraryStateHolder,
             container.libraryRepository,
             container.authRepository,
+            container.bulkOperations,
+            onFilesChanged = container.browseStateHolder::onFilesChanged,
         ),
     )
     val transfersViewModel: TransfersViewModel = viewModel(

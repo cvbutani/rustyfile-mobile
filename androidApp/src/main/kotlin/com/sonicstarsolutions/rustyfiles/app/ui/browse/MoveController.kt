@@ -22,6 +22,9 @@ data class MoveUiState(
     val moving: Boolean = false,
     val error: String? = null,
     val conflict: MoveResult.Conflict? = null,
+    /** Several items to copy or move; empty for the single-item move of [entry]. */
+    val bulk: List<FileEntryDto> = emptyList(),
+    val copy: Boolean = false,
 )
 
 class MoveController(
@@ -30,6 +33,8 @@ class MoveController(
     private val move: suspend (FileEntryDto, String, MoveConflict) -> MoveResult,
     private val onMoved: (entry: FileEntryDto, destination: String) -> Unit,
     private val onAbandoned: (String) -> Unit,
+    private val onBulkPicked: (entries: List<FileEntryDto>, folder: String, copy: Boolean) -> Unit =
+        { _, _, _ -> },
 ) {
     private val _state = MutableStateFlow<MoveUiState?>(null)
     val state: StateFlow<MoveUiState?> = _state.asStateFlow()
@@ -44,10 +49,17 @@ class MoveController(
         show(MoveUiState(entry, entry.path.substringBeforeLast('/', "")))
     }
 
+    /** Picks a folder for several items; the caller does the copy or move. */
+    fun startBulk(entries: List<FileEntryDto>, copy: Boolean) {
+        val first = entries.firstOrNull() ?: return
+        session += 1
+        show(MoveUiState(first, first.path.substringBeforeLast('/', ""), bulk = entries, copy = copy))
+    }
+
     fun browse(folder: String) {
         val current = _state.value ?: return
         if (current.moving) return
-        show(MoveUiState(current.entry, folder))
+        show(MoveUiState(current.entry, folder, bulk = current.bulk, copy = current.copy))
     }
 
     private fun show(next: MoveUiState) {
@@ -61,7 +73,9 @@ class MoveController(
                     is AppResult.Success -> current.copy(
                         loading = false,
                         // A folder cannot be moved into itself, so it is not offered.
-                        folders = result.value.filter { it.path != current.entry.path },
+                        folders = result.value.filter { folder ->
+                            folder.path != current.entry.path && current.bulk.none { it.path == folder.path }
+                        },
                     )
                     is AppResult.Failure -> current.copy(loading = false, error = result.error.message())
                 }
@@ -72,6 +86,11 @@ class MoveController(
     fun submit(conflict: MoveConflict = MoveConflict.FAIL) {
         val current = _state.value ?: return
         if (current.moving) return
+        if (current.bulk.isNotEmpty()) {
+            dismiss()
+            onBulkPicked(current.bulk, current.folder, current.copy)
+            return
+        }
         if (conflict == MoveConflict.REPLACE_PERMANENTLY && current.conflict?.canReplace != true) return
         _state.value = current.copy(moving = true, error = null, conflict = null)
         val startedIn = session
