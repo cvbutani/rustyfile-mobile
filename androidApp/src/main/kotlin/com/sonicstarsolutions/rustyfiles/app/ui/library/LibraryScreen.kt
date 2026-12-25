@@ -83,6 +83,7 @@ fun LibraryRoute(
     onVersionsRequestConsumed: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val storage by viewModel.storage.collectAsStateWithLifecycle()
     var selectedTab by remember {
         mutableIntStateOf(if (initialVersionsPath != null || versionsRequest != null) 3 else 0)
     }
@@ -113,6 +114,7 @@ fun LibraryRoute(
 
     LibraryScreen(
         state = state,
+        storage = storage,
         selectedTab = selectedTab,
         onSelectTab = { selectedTab = it },
         versionsPath = versionsPath,
@@ -145,6 +147,7 @@ fun LibraryRoute(
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
+    storage: StorageUsage?,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     versionsPath: String,
@@ -212,6 +215,8 @@ fun LibraryScreen(
                     ),
                 )
             }
+
+            storage?.let { StorageMeter(it) }
 
             state.error?.let { error ->
                 Banner(

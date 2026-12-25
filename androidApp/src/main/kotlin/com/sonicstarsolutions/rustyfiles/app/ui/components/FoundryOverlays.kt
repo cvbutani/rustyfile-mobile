@@ -392,6 +392,40 @@ fun FoundryFormDialog(
     }
 }
 
+/** Replacing destroys the target, so it is offered only when both are files, and says so. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FoundryMoveConflictDialog(
+    destination: String,
+    canReplace: Boolean,
+    onReplace: () -> Unit,
+    onKeepBoth: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = FoundryTheme.colors
+    val type = FoundryTheme.type
+    FoundryDialogScaffold(onDismissRequest = onCancel) {
+        Text(text = "Name already taken", style = type.sheetTitle.copy(color = colors.ink))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "$destination already exists." + if (canReplace) {
+                " Replacing destroys that file permanently. It does not go to Trash and no version is kept."
+            } else {
+                ""
+            },
+            style = type.body.copy(fontSize = 14.5.sp, lineHeight = 21.sp, color = colors.inkSecondary),
+        )
+        Spacer(Modifier.height(14.dp))
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            DialogActionButton(label = "Cancel", onClick = onCancel, color = colors.inkSecondary)
+            if (canReplace) {
+                DialogActionButton(label = "Replace permanently", onClick = onReplace, color = colors.danger)
+            }
+            DialogActionButton(label = "Keep both", onClick = onKeepBoth)
+        }
+    }
+}
+
 // ── Bottom sheet / side panel ────────────────────────────────────────────────────────────
 
 @Composable

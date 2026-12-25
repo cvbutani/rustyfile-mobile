@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,8 @@ import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
 import com.sonicstarsolutions.rustyfiles.shared.domain.FileKinds
+import com.sonicstarsolutions.rustyfiles.shared.domain.FileSort
+import com.sonicstarsolutions.rustyfiles.shared.domain.SearchScope
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseUiState
 
@@ -58,6 +61,8 @@ fun BrowseRoute(
     val viewer by viewModel.viewer.collectAsStateWithLifecycle()
     val uploads by viewModel.uploads.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val gridView by viewModel.gridView.collectAsStateWithLifecycle()
+    val moveState by viewModel.mover.state.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     // Saved: the picker can return to a recreated process, where browsing restarts at the root.
@@ -98,7 +103,14 @@ fun BrowseRoute(
             modifier = modifier,
             isTablet = isTablet,
         )
-        null -> BrowseScreen(
+        null -> CompositionLocalProvider(LocalThumbnails provides viewModel.thumbnails) {
+            BrowseScreen(
+            gridView = gridView,
+            onToggleGrid = viewModel::toggleGridView,
+            onSort = viewModel::setSort,
+            onSearchContentChange = viewModel::setContentSearch,
+            onMove = viewModel.mover::start,
+            moveOpen = moveState != null,
             state = state,
             uploads = uploads,
             favorites = favorites,
@@ -127,7 +139,18 @@ fun BrowseRoute(
             onToggleFavorite = viewModel::toggleFavorite,
             onOpenVersions = onOpenVersions,
             modifier = modifier,
-        )
+            )
+            moveState?.let { move ->
+                MovePicker(
+                    state = move,
+                    canMoveInto = viewModel::canMoveInto,
+                    onBrowse = viewModel.mover::browse,
+                    onMove = viewModel.mover::submit,
+                    onCancelConflict = viewModel.mover::cancelConflict,
+                    onDismiss = viewModel.mover::dismiss,
+                )
+            }
+        }
     }
 }
 
@@ -158,6 +181,12 @@ fun BrowseScreen(
     onOpenExternally: (FileEntryDto) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenVersions: (String) -> Unit,
+    gridView: Boolean,
+    onToggleGrid: () -> Unit,
+    onSort: (FileSort) -> Unit,
+    onSearchContentChange: (Boolean) -> Unit,
+    onMove: (FileEntryDto) -> Unit,
+    moveOpen: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = FoundryTheme.colors
@@ -165,6 +194,7 @@ fun BrowseScreen(
     val favouriteSet = remember(favorites) { favorites.toSet() }
 
     val dialogs = remember { BrowseDialogState() }
+    var sortSheetOpen by remember { mutableStateOf(false) }
 
     val query = state.searchQuery.trim()
     val inSearch = query.isNotEmpty()
@@ -176,7 +206,7 @@ fun BrowseScreen(
         }
     }
     val overlayOpen = dialogs.showNewFolder || dialogs.renameTarget != null || dialogs.deleteTarget != null ||
-        dialogs.sheetTarget != null
+        dialogs.sheetTarget != null || sortSheetOpen || moveOpen
 
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -272,6 +302,22 @@ fun BrowseScreen(
                     .padding(horizontal = horizontal, vertical = 2.dp),
             )
 
+            if (inSearch) {
+                ContentSearchToggle(
+                    checked = state.searchScope != SearchScope.NAMES,
+                    onCheckedChange = onSearchContentChange,
+                    modifier = Modifier.padding(horizontal = horizontal),
+                )
+            } else {
+                ListingBar(
+                    sort = state.sort,
+                    gridView = gridView,
+                    onOpenSort = { sortSheetOpen = true },
+                    onToggleGrid = onToggleGrid,
+                    modifier = Modifier.padding(horizontal = if (isTablet) 16.dp else 4.dp),
+                )
+            }
+
             // Ticker slot
             if (showTicker && tickerTask != null) {
                 UploadTicker(
@@ -315,6 +361,7 @@ fun BrowseScreen(
                             onRefresh = onRefresh,
                             onPickUpload = onPickUpload,
                             onOpenSheet = { dialogs.sheetTarget = it },
+                            gridView = gridView,
                         )
                     }
                 }
@@ -331,7 +378,19 @@ fun BrowseScreen(
         }
     }
 
+    if (sortSheetOpen) {
+        SortSheet(
+            current = state.sort,
+            onSelect = {
+                sortSheetOpen = false
+                onSort(it)
+            },
+            onDismiss = { sortSheetOpen = false },
+        )
+    }
+
     BrowseDialogs(
+        onMove = onMove,
         dialogs = dialogs,
         state = state,
         favouriteSet = favouriteSet,

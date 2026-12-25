@@ -7,7 +7,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.data.DownloadTask
+import com.sonicstarsolutions.rustyfiles.shared.data.FileMover
 import com.sonicstarsolutions.rustyfiles.shared.data.FileRepository
+import com.sonicstarsolutions.rustyfiles.shared.data.ThumbnailLoader
+import com.sonicstarsolutions.rustyfiles.shared.domain.FileSort
+import com.sonicstarsolutions.rustyfiles.shared.domain.SearchScope
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
 import com.sonicstarsolutions.rustyfiles.shared.domain.FileKinds
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
@@ -39,12 +43,34 @@ class BrowseViewModel(
     internal val openCacheDir: String,
     private val launchExternalApp: (File, String) -> String?,
     internal val uploadIntake: UploadIntake,
+    private val preferences: BrowsePreferences,
+    private val fileMover: FileMover,
+    thumbnailLoader: ThumbnailLoader,
 ) : ViewModel() {
+    val thumbnails: ThumbnailSource = { entry -> thumbnailLoader.load(entry) }
+
+    private val _gridView = MutableStateFlow(preferences.gridView)
+    val gridView: StateFlow<Boolean> = _gridView.asStateFlow()
+
+    val mover = MoveController(
+        scope = viewModelScope,
+        loadFolders = fileMover::folders,
+        move = fileMover::move,
+        onMoved = { entry, destination ->
+            stateHolder.refresh()
+            libraryStateHolder.refresh()
+            _notice.value = "Moved ${entry.name} to /$destination"
+        },
+        onAbandoned = { _notice.value = it },
+    )
+
     init {
+        stateHolder.setSort(preferences.sort)
         viewModelScope.launch {
             authRepository.session.collect { session ->
                 if (session == null) {
                     _viewer.value = null
+                    mover.dismiss()
                     _notice.value = null
                 }
             }
@@ -77,6 +103,21 @@ class BrowseViewModel(
     fun refresh() = stateHolder.refresh()
 
     fun loadMore() = stateHolder.loadMore()
+
+    fun setSort(sort: FileSort) {
+        preferences.sort = sort
+        stateHolder.setSort(sort)
+    }
+
+    fun toggleGridView() {
+        preferences.gridView = !_gridView.value
+        _gridView.value = preferences.gridView
+    }
+
+    fun setContentSearch(enabled: Boolean) =
+        stateHolder.setSearchScope(if (enabled) SearchScope.BOTH else SearchScope.NAMES)
+
+    fun canMoveInto(entry: FileEntryDto, folder: String): Boolean = fileMover.canMoveInto(entry, folder)
 
     fun onSearchQueryChange(query: String) = stateHolder.onSearchQueryChange(query)
 
@@ -147,6 +188,9 @@ class BrowseViewModel(
             openCacheDir: String,
             launchExternalApp: (File, String) -> String?,
             uploadIntake: UploadIntake,
+            preferences: BrowsePreferences,
+            fileMover: FileMover,
+            thumbnailLoader: ThumbnailLoader,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 BrowseViewModel(
@@ -160,6 +204,9 @@ class BrowseViewModel(
                     openCacheDir,
                     launchExternalApp,
                     uploadIntake,
+                    preferences,
+                    fileMover,
+                    thumbnailLoader,
                 )
             }
         }

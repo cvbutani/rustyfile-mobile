@@ -571,6 +571,8 @@ fun LedgerRow(
     tileSize: Dp = 36.dp,
     minHeight: Dp = 68.dp,
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
+    secondMetaAnnotated: AnnotatedString? = null,
 ) {
     val colors = FoundryTheme.colors
     val type = FoundryTheme.type
@@ -590,7 +592,7 @@ fun LedgerRow(
                     .padding(start = 16.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TypeTile(kind = kind, size = tileSize)
+                if (leading != null) leading() else TypeTile(kind = kind, size = tileSize)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -617,6 +619,14 @@ fun LedgerRow(
                             text = metaAnnotated ?: AnnotatedString(meta),
                             style = type.rowMeta.copy(color = colors.inkSecondary),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (secondMetaAnnotated != null) {
+                        Text(
+                            text = secondMetaAnnotated,
+                            style = type.rowMeta.copy(color = colors.inkSecondary),
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

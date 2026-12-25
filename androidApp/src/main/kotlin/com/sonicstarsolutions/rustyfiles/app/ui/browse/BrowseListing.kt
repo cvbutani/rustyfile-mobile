@@ -15,6 +15,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import com.sonicstarsolutions.rustyfiles.app.ui.components.TypeTile
+import com.sonicstarsolutions.rustyfiles.app.ui.theme.TileShape
 import androidx.compose.ui.unit.dp
 import com.sonicstarsolutions.rustyfiles.app.ui.components.Banner
 import com.sonicstarsolutions.rustyfiles.app.ui.components.BannerKind
@@ -43,6 +46,7 @@ internal fun BrowseBody(
     onRefresh: () -> Unit,
     onPickUpload: () -> Unit,
     onOpenSheet: (FileEntryDto) -> Unit,
+    gridView: Boolean,
 ) {
     val colors = FoundryTheme.colors
     val horizontal = if (isTablet) 28.dp else 16.dp
@@ -101,7 +105,17 @@ internal fun BrowseBody(
                         modifier = Modifier.padding(horizontal = horizontal, vertical = 6.dp),
                     )
                 }
-                if (isTablet) {
+                if (gridView) {
+                    BrowseGrid(
+                        state = state,
+                        favourites = favourites,
+                        horizontal = horizontal,
+                        bottomClearance = if (hasMore) 0.dp else fabListClearance,
+                        onEntryClick = onEntryClick,
+                        onLoadMore = onLoadMore,
+                        onOpenSheet = onOpenSheet,
+                    )
+                } else if (isTablet) {
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         if (dirs.isEmpty()) {
                             FilesPane(
@@ -189,7 +203,7 @@ internal fun BrowseBody(
                             item(key = "hdr-files") {
                                 LedgerGroupHeader(
                                     label = "FILES · ${files.size}",
-                                    trailing = "NAME · SIZE",
+                                    trailing = "BY ${sortFieldLabel(state.sort.field).uppercase()}",
                                 )
                             }
                             items(files, key = { it.path }) { entry ->
@@ -239,7 +253,7 @@ private fun FilesPane(
         item(key = "hdr-files") {
             LedgerGroupHeader(
                 label = "FILES · ${files.size}",
-                trailing = "NAME · SIZE",
+                trailing = "BY ${sortFieldLabel(state.sort.field).uppercase()}",
                 modifier = Modifier.padding(horizontal = horizontal, vertical = 0.dp),
             )
         }
@@ -273,5 +287,8 @@ private fun BrowseRow(
         onMenuClick = onMenuClick,
         menuDescription = "Actions for ${entry.name}",
         minHeight = rowMinHeight,
+        leading = {
+            Thumbnail(entry, Modifier.size(36.dp).clip(TileShape)) { TypeTile(tileKindFor(entry)) }
+        },
     )
 }

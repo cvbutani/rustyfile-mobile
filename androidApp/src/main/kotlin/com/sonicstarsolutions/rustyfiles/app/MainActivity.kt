@@ -59,6 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.WorkManager
 import com.sonicstarsolutions.rustyfiles.app.ui.browse.BrowseRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.browse.BrowseViewModel
+import com.sonicstarsolutions.rustyfiles.app.ui.browse.SharedPreferencesBrowsePreferences
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryBottomBar
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryNavigationRail
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundrySnackbarHost
@@ -356,10 +357,17 @@ private fun SignedInRoot(
             openCacheDir,
             launchExternalApp = { file, mime -> openFileExternally(appContext, file, mime) },
             uploadIntake = uploadIntake,
+            preferences = SharedPreferencesBrowsePreferences(appContext),
+            fileMover = container.fileMover,
+            thumbnailLoader = container.thumbnailLoader,
         ),
     )
     val libraryViewModel: LibraryViewModel = viewModel(
-        factory = LibraryViewModel.factory(container.libraryStateHolder),
+        factory = LibraryViewModel.factory(
+            container.libraryStateHolder,
+            container.libraryRepository,
+            container.authRepository,
+        ),
     )
     val transfersViewModel: TransfersViewModel = viewModel(
         factory = TransfersViewModel.factory(
