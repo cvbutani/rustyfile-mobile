@@ -7,6 +7,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,8 +26,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -36,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,14 +77,15 @@ import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 @Composable
 private fun FoundryDialogScaffold(
     onDismissRequest: () -> Unit,
+    dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = FoundryTheme.colors
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
+            dismissOnBackPress = dismissible,
+            dismissOnClickOutside = dismissible,
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
         ),
@@ -90,7 +97,7 @@ private fun FoundryDialogScaffold(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismissRequest,
+                    onClick = { if (dismissible) onDismissRequest() },
                 )
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 24.dp),
@@ -189,6 +196,61 @@ fun FoundryConfirmDialog(
                     color = if (danger) colors.danger else colors.accent,
                 )
             }
+        }
+    }
+}
+
+/** Cannot be dismissed: every way out is an explicit choice about the file. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FoundryNameConflictDialog(
+    filename: String,
+    folder: String,
+    othersWaiting: Int,
+    onReplace: (applyToAll: Boolean) -> Unit,
+    onKeepBoth: (applyToAll: Boolean) -> Unit,
+    onSkip: (applyToAll: Boolean) -> Unit,
+) {
+    val colors = FoundryTheme.colors
+    val type = FoundryTheme.type
+    var applyToAll by rememberSaveable { mutableStateOf(false) }
+    val all = applyToAll && othersWaiting > 0
+    FoundryDialogScaffold(onDismissRequest = {}, dismissible = false) {
+        Text(text = "Name already taken", style = type.sheetTitle.copy(color = colors.ink))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "\"$filename\" is already in $folder or waiting to upload there.",
+            style = type.body.copy(fontSize = 14.5.sp, lineHeight = 21.sp, color = colors.inkSecondary),
+        )
+        if (othersWaiting > 0) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(value = applyToAll, role = Role.Checkbox) { applyToAll = it },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = applyToAll,
+                    onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = colors.accent,
+                        uncheckedColor = colors.inkSecondary,
+                    ),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "Apply to all ${othersWaiting + 1} conflicts",
+                    style = type.body.copy(fontSize = 14.sp, color = colors.ink),
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            DialogActionButton(label = "Skip", onClick = { onSkip(all) }, color = colors.inkSecondary)
+            DialogActionButton(label = "Keep both", onClick = { onKeepBoth(all) })
+            DialogActionButton(label = "Replace", onClick = { onReplace(all) })
         }
     }
 }

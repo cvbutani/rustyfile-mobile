@@ -7,8 +7,11 @@ import com.sonicstarsolutions.rustyfiles.shared.db.AndroidDatabaseDriverFactory
 import com.sonicstarsolutions.rustyfiles.shared.settings.CachePaths
 import com.sonicstarsolutions.rustyfiles.shared.settings.SharedPreferencesSettingsStore
 import java.io.File
+import com.sonicstarsolutions.rustyfiles.app.upload.StagedUploadStore
+import com.sonicstarsolutions.rustyfiles.app.upload.UploadIntake
 import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
 import com.sonicstarsolutions.rustyfiles.app.work.UploadNotifications
+import com.sonicstarsolutions.rustyfiles.app.work.UploadWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +34,15 @@ class RustyFileApplication : Application() {
                 tempRoots = listOf(File(applicationContext.cacheDir, "open").absolutePath),
                 uploadStagingRoot = File(applicationContext.cacheDir, "uploads").absolutePath,
             ),
+        )
+    }
+
+    val uploadIntake: UploadIntake by lazy {
+        UploadIntake(
+            uploadManager = container.uploadManager,
+            store = StagedUploadStore(applicationContext),
+            scope = appScope,
+            onQueued = { UploadWorker.enqueue(applicationContext) },
         )
     }
 

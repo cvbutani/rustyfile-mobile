@@ -16,6 +16,7 @@ import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseUiStat
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
 import com.sonicstarsolutions.rustyfiles.shared.transfers.DownloadManager
 import com.sonicstarsolutions.rustyfiles.shared.transfers.UploadManager
+import com.sonicstarsolutions.rustyfiles.app.upload.UploadIntake
 import com.sonicstarsolutions.rustyfiles.app.util.resolveMimeType
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +38,7 @@ class BrowseViewModel(
     internal val downloadDir: String,
     internal val openCacheDir: String,
     private val launchExternalApp: (File, String) -> String?,
-    internal val onUploadQueued: () -> Unit,
+    internal val uploadIntake: UploadIntake,
 ) : ViewModel() {
     init {
         viewModelScope.launch {
@@ -145,7 +146,7 @@ class BrowseViewModel(
             downloadDir: String,
             openCacheDir: String,
             launchExternalApp: (File, String) -> String?,
-            onUploadQueued: () -> Unit,
+            uploadIntake: UploadIntake,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 BrowseViewModel(
@@ -158,7 +159,7 @@ class BrowseViewModel(
                     downloadDir,
                     openCacheDir,
                     launchExternalApp,
-                    onUploadQueued,
+                    uploadIntake,
                 )
             }
         }

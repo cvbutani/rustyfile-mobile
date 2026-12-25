@@ -78,6 +78,8 @@ import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.RustyFileTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.transfers.TransfersRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.transfers.TransfersViewModel
+import com.sonicstarsolutions.rustyfiles.app.upload.UploadConflictPrompt
+import com.sonicstarsolutions.rustyfiles.app.upload.UploadIntake
 import com.sonicstarsolutions.rustyfiles.app.util.openFileExternally
 import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
 import com.sonicstarsolutions.rustyfiles.app.work.UploadWorker
@@ -243,6 +245,7 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 SignedInRoot(
                                     container = container,
+                                    uploadIntake = app.uploadIntake,
                                     downloadDir = downloadDir,
                                     isCompact = isCompact,
                                     isTablet = isTablet,
@@ -260,6 +263,8 @@ class MainActivity : ComponentActivity() {
                                         SyncWorker.cancel(activityContext)
                                         WorkManager.getInstance(activityContext).cancelAllWork()
                                         scope.launch {
+                                            // First, so an upload check in flight cannot queue after the wipe.
+                                            app.uploadIntake.clear()
                                             container.disconnectAndWipe()
                                         }
                                     },
@@ -322,6 +327,7 @@ private fun needsLocalNetworkPermission(context: Context): Boolean =
 @Composable
 private fun SignedInRoot(
     container: AppContainer,
+    uploadIntake: UploadIntake,
     downloadDir: String,
     isCompact: Boolean,
     isTablet: Boolean,
@@ -354,7 +360,7 @@ private fun SignedInRoot(
             downloadDir,
             openCacheDir,
             launchExternalApp = { file, mime -> openFileExternally(appContext, file, mime) },
-            onUploadQueued = { UploadWorker.enqueue(context) },
+            uploadIntake = uploadIntake,
         ),
     )
     val libraryViewModel: LibraryViewModel = viewModel(
@@ -392,6 +398,15 @@ private fun SignedInRoot(
         viewer is com.sonicstarsolutions.rustyfiles.app.ui.browse.ViewerScreen.Media
     LaunchedEffect(viewer != null, darkMedia, settingsOpen) {
         onDetailVisibilityChanged(viewer != null || settingsOpen, viewer != null && darkMedia)
+    }
+
+    // Above every route, so a conflict is asked about wherever the user is.
+    UploadConflictPrompt(uploadIntake, uploads)
+
+    // Files staged before the process died are still waiting to be queued.
+    LaunchedEffect(uploadIntake) {
+        launch { uploadIntake.notices.collect { snackbarHostState.showSnackbar(it) } }
+        uploadIntake.resume()
     }
 
     // Transient confirmations (downloads, saves, uploads) surface as snackbars.
