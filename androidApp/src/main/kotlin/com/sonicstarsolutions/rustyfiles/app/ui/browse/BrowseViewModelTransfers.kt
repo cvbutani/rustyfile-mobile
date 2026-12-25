@@ -1,9 +1,10 @@
 package com.sonicstarsolutions.rustyfiles.app.ui.browse
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.viewModelScope
+import com.sonicstarsolutions.rustyfiles.app.util.copyToUploadCache
 import com.sonicstarsolutions.rustyfiles.shared.domain.safeFileName
-import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
-import com.sonicstarsolutions.rustyfiles.shared.core.message
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 import java.io.File
 import kotlinx.coroutines.launch
@@ -85,33 +86,10 @@ private fun BrowseViewModel.enqueueDownload(
     }
 }
 
-/** Queues a copied document for upload into the current directory. */
-fun BrowseViewModel.enqueueUpload(localPath: String) = enqueueUploads(listOf(localPath))
-
-/** Queues a batch of copied documents into the current directory, then starts one drain. */
-fun BrowseViewModel.enqueueUploads(localPaths: List<String>) {
-    val paths = localPaths.filter { it.isNotBlank() }
-    if (paths.isEmpty()) return
-    val destination = stateHolder.state.value.path
-    viewModelScope.launch {
-        var queued = 0
-        var lastFailure: String? = null
-        for (localPath in paths) {
-            when (val result = uploadManager.enqueue(localPath, destination)) {
-                is AppResult.Success -> queued += 1
-                is AppResult.Failure -> lastFailure = result.error.message()
-            }
-        }
-        if (queued > 0) {
-            _notice.value = when {
-                lastFailure != null -> "Queued $queued file(s); last error: $lastFailure"
-                queued == 1 -> "Queued 1 file"
-                else -> "Queued $queued files"
-            }
-            uploadManager.start()
-            onUploadQueued()
-        } else if (lastFailure != null) {
-            _notice.value = "Upload failed: $lastFailure"
-        }
+/** Copies the picked documents, then queues them or asks about taken names. */
+fun BrowseViewModel.upload(context: Context, destination: String, uris: List<Uri>) {
+    val appContext = context.applicationContext
+    uploadIntake.add(destination, uris) { uri, directory ->
+        copyToUploadCache(appContext, uri, directory)
     }
 }

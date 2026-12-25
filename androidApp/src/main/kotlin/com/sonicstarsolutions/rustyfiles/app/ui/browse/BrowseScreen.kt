@@ -17,8 +17,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,13 +39,11 @@ import com.sonicstarsolutions.rustyfiles.app.ui.components.PourState
 import com.sonicstarsolutions.rustyfiles.app.ui.components.UploadTicker
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryIcons
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
-import com.sonicstarsolutions.rustyfiles.app.util.copyToUploadCache
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadState
 import com.sonicstarsolutions.rustyfiles.shared.data.UploadTask
 import com.sonicstarsolutions.rustyfiles.shared.domain.FileKinds
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.FileEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.presentation.browse.BrowseUiState
-import kotlinx.coroutines.launch
 
 @Composable
 fun BrowseRoute(
@@ -61,14 +60,10 @@ fun BrowseRoute(
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // Saved: the picker can return to a recreated process, where browsing restarts at the root.
+    var pickDestination by rememberSaveable { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                val paths = uris.mapNotNull { uri -> copyToUploadCache(context, uri) }
-                if (paths.isNotEmpty()) viewModel.enqueueUploads(paths)
-            }
-        }
+        if (uris.isNotEmpty()) viewModel.upload(context, pickDestination, uris)
     }
 
     // The shared holder is created before login; reload once the browse screen
@@ -108,7 +103,10 @@ fun BrowseRoute(
             uploads = uploads,
             favorites = favorites,
             isTablet = isTablet,
-            onPickUpload = { picker.launch(arrayOf("*/*")) },
+            onPickUpload = {
+                pickDestination = state.path
+                picker.launch(arrayOf("*/*"))
+            },
             onEntryClick = viewModel::onEntryClick,
             onOpen = viewModel::open,
             onUp = viewModel::up,

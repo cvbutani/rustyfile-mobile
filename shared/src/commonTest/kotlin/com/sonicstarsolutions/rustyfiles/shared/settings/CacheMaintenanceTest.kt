@@ -294,4 +294,47 @@ class CacheMaintenanceTest {
         uploadManager.clear()
         downloadManager.clear()
     }
+
+    @Test
+    fun clearKeepsStagedFoldersThatAreNotQueuedYet() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dispatchers = TestDispatchers(dispatcher)
+        val fs = FakeFileSystem()
+        listOf("copying", "orphan").forEach {
+            fs.createDirectories("/uploads/$it".toPath())
+            fs.write("/uploads/$it/a.txt".toPath()) { writeUtf8("abc") }
+        }
+        fs.createDirectories("/uploads/reserved".toPath())
+        val api = ApiClient(
+            HttpClientFactory().create(MockEngine { respond("", HttpStatusCode.NotFound) }),
+            fs,
+            onUnauthorized = {},
+        )
+        val auth = FakeAuthRepository()
+        val paths = CachePaths(uploadStagingRoot = "/uploads")
+        paths.stagedDirectories = { setOf("/uploads/copying", "/uploads/reserved") }
+        val cache = FakeCache()
+        val maintenance = CacheMaintenance(
+            fileCache = cache,
+            syncStateStore = cache,
+            uploadManager = UploadManager(api, auth, TestUploadQueue(), fs, dispatchers),
+            downloadManager = DownloadManager(
+                queue = TestDownloadQueue(),
+                downloadFile = { _, _, _ -> AppResult.Success(Unit) },
+                downloadArchive = { _, _, _ -> AppResult.Success(Unit) },
+                fileSystem = fs,
+                dispatchers = dispatchers,
+            ),
+            paths = paths,
+            fileSystem = fs,
+            io = dispatcher,
+        )
+
+        assertEquals(3L, maintenance.usage().bytes)
+        assertTrue(maintenance.clear().success)
+        assertTrue(fs.exists("/uploads/copying/a.txt".toPath()))
+        assertTrue(fs.exists("/uploads/reserved".toPath()))
+        assertFalse(fs.exists("/uploads/orphan".toPath()))
+        fs.checkNoOpenFiles()
+    }
 }
