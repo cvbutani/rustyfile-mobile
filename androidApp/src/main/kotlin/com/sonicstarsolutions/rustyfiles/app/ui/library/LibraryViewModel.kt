@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.sonicstarsolutions.rustyfiles.app.bulk.TrashController
 import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
+import com.sonicstarsolutions.rustyfiles.shared.data.BulkOperations
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.data.LibraryRepository
 import com.sonicstarsolutions.rustyfiles.shared.presentation.library.LibraryStateHolder
@@ -20,8 +22,28 @@ class LibraryViewModel(
     private val stateHolder: LibraryStateHolder,
     private val repository: LibraryRepository,
     authRepository: AuthRepository,
+    bulkOperations: BulkOperations,
+    onFilesChanged: () -> Unit,
 ) : ViewModel() {
     val state: StateFlow<LibraryUiState> = stateHolder.state
+
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    val trash = TrashController(
+        scope = viewModelScope,
+        restore = bulkOperations::restoreItems,
+        empty = bulkOperations::emptyTrash,
+        onChanged = {
+            stateHolder.refresh()
+            onFilesChanged()
+        },
+        onNotice = { _notice.value = it },
+    )
+
+    fun clearNotice() {
+        _notice.value = null
+    }
 
     private val _storage = MutableStateFlow<StorageUsage?>(null)
 
@@ -37,6 +59,8 @@ class LibraryViewModel(
                 if (session == null) {
                     storageJob?.cancel()
                     _storage.value = null
+                    trash.reset()
+                    _notice.value = null
                 }
             }
         }
@@ -56,8 +80,6 @@ class LibraryViewModel(
 
     fun toggleFavorite(path: String) = stateHolder.toggleFavorite(path)
 
-    fun restoreTrash(id: Long, rename: Boolean = false) = stateHolder.restoreTrash(id, rename)
-
     fun purgeTrash(id: Long) = stateHolder.purgeTrash(id)
 
     fun restoreVersion(id: Long) = stateHolder.restoreVersion(id)
@@ -67,8 +89,12 @@ class LibraryViewModel(
             stateHolder: LibraryStateHolder,
             repository: LibraryRepository,
             authRepository: AuthRepository,
+            bulkOperations: BulkOperations,
+            onFilesChanged: () -> Unit,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { LibraryViewModel(stateHolder, repository, authRepository) }
+            initializer {
+                LibraryViewModel(stateHolder, repository, authRepository, bulkOperations, onFilesChanged)
+            }
         }
     }
 }

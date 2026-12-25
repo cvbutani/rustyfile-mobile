@@ -2,7 +2,12 @@ package com.sonicstarsolutions.rustyfiles.app.ui.browse
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.selection.toggleable
+import com.sonicstarsolutions.rustyfiles.app.ui.components.SelectionMark
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,8 +53,13 @@ internal fun BrowseGrid(
     onEntryClick: (FileEntryDto) -> Unit,
     onLoadMore: () -> Unit,
     onOpenSheet: (FileEntryDto) -> Unit,
+    gridState: LazyGridState,
+    selection: Set<String>,
+    onSelect: (FileEntryDto) -> Unit,
 ) {
+    val selecting = selection.isNotEmpty()
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(minSize = 140.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = horizontal, end = horizontal, top = 8.dp, bottom = bottomClearance),
@@ -60,8 +70,10 @@ internal fun BrowseGrid(
             GridCell(
                 entry = entry,
                 isFavourite = entry.path in favourites,
-                onClick = { onEntryClick(entry) },
+                onClick = { if (selecting) onSelect(entry) else onEntryClick(entry) },
                 onMenuClick = { onOpenSheet(entry) },
+                onLongClick = { onSelect(entry) },
+                selected = if (selecting) entry.path in selection else null,
             )
         }
         if (state.nextCursor != null) {
@@ -78,6 +90,8 @@ private fun GridCell(
     isFavourite: Boolean,
     onClick: () -> Unit,
     onMenuClick: () -> Unit,
+    onLongClick: () -> Unit,
+    selected: Boolean?,
 ) {
     val colors = FoundryTheme.colors
     val type = FoundryTheme.type
@@ -85,14 +99,30 @@ private fun GridCell(
     Column(
         modifier = Modifier
             .clip(shape)
-            .border(1.dp, colors.rule, shape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .border(
+                if (selected == true) 2.dp else 1.dp,
+                if (selected == true) colors.accent else colors.rule,
+                shape,
+            )
+            .then(
+                if (selected != null) {
+                    Modifier.toggleable(value = selected, role = Role.Checkbox) { onClick() }
+                } else {
+                    Modifier.combinedClickable(
+                        role = Role.Button,
+                        onLongClickLabel = "Select",
+                        onLongClick = onLongClick,
+                        onClick = onClick,
+                    )
+                },
+            ),
     ) {
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(colors.surface),
             contentAlignment = Alignment.Center,
         ) {
             Thumbnail(entry, Modifier.fillMaxSize()) { TypeTile(tileKindFor(entry), size = 56.dp, iconSize = 30.dp) }
+            if (selected != null) Box(Modifier.align(Alignment.TopStart)) { SelectionMark(selected) }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
@@ -115,12 +145,16 @@ private fun GridCell(
             if (isFavourite) {
                 Icon(FoundryIcons.StarFill, "Favourite", tint = colors.accent, modifier = Modifier.size(13.dp))
             }
-            FoundryIconButton(
-                icon = FoundryIcons.MoreVert,
-                contentDescription = "Actions for ${entry.name}",
-                onClick = onMenuClick,
-                tint = colors.inkSecondary,
-            )
+            if (selected == null) {
+                FoundryIconButton(
+                    icon = FoundryIcons.MoreVert,
+                    contentDescription = "Actions for ${entry.name}",
+                    onClick = onMenuClick,
+                    tint = colors.inkSecondary,
+                )
+            } else {
+                Spacer(Modifier.height(48.dp))
+            }
         }
     }
 }

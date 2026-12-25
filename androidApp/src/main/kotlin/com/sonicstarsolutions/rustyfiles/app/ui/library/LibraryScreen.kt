@@ -32,7 +32,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sonicstarsolutions.rustyfiles.app.bulk.TrashActionState
+import com.sonicstarsolutions.rustyfiles.app.bulk.TrashController
+import com.sonicstarsolutions.rustyfiles.app.bulk.count
+import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryBulkConflictDialog
+import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryReportDialog
 import com.sonicstarsolutions.rustyfiles.app.ui.components.Banner
 import com.sonicstarsolutions.rustyfiles.app.ui.components.BannerKind
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryButton
@@ -92,7 +99,16 @@ fun LibraryRoute(
     }
     var versionsReset by remember { mutableStateOf(false) }
 
+    val trashState by viewModel.trash.state.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+
     LaunchedEffect(Unit) { viewModel.refresh() }
+
+    LaunchedEffect(notice) {
+        val message = notice ?: return@LaunchedEffect
+        viewModel.clearNotice()
+        onShowMessage(message)
+    }
 
     LaunchedEffect(initialVersionsPath) {
         if (!initialVersionsPath.isNullOrBlank()) {
@@ -135,7 +151,8 @@ fun LibraryRoute(
         onOpenPath = onOpenPath,
         onBrowseFiles = onBrowseFiles,
         onToggleFavorite = viewModel::toggleFavorite,
-        onRestoreTrash = viewModel::restoreTrash,
+        trashState = trashState,
+        trash = viewModel.trash,
         onPurgeTrash = viewModel::purgeTrash,
         onRestoreVersion = viewModel::restoreVersion,
         onShowMessage = onShowMessage,
@@ -159,7 +176,8 @@ fun LibraryScreen(
     onOpenPath: (String) -> Unit,
     onBrowseFiles: () -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onRestoreTrash: (Long, Boolean) -> Unit,
+    trashState: TrashActionState,
+    trash: TrashController,
     onPurgeTrash: (Long) -> Unit,
     onRestoreVersion: (Long) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -170,6 +188,7 @@ fun LibraryScreen(
     val type = FoundryTheme.type
     var purgeTarget by remember { mutableStateOf<TrashEntryDto?>(null) }
     var restoreTarget by remember { mutableStateOf<VersionDto?>(null) }
+    var askEmpty by remember { mutableStateOf(false) }
     val favouriteSet = remember(state.favorites) { state.favorites.toSet() }
 
     val initialLoading = state.loading &&
@@ -252,10 +271,9 @@ fun LibraryScreen(
                     )
                     2 -> TrashTab(
                         state = state,
-                        onRestore = { entry ->
-                            onRestoreTrash(entry.id, false)
-                            onShowMessage("Restored ${baseName(entry.originalPath)}")
-                        },
+                        actions = trashState,
+                        controller = trash,
+                        onAskEmpty = { askEmpty = true },
                         onAskPurge = { entry -> purgeTarget = entry },
                         onBrowseFiles = onBrowseFiles,
                     )
@@ -288,6 +306,36 @@ fun LibraryScreen(
             },
             onDismiss = { purgeTarget = null },
         )
+    }
+
+    if (askEmpty) {
+        FoundryConfirmDialog(
+            title = "Empty trash?",
+            body = "Everything in the trash (${count(state.trash.size)} listed) will be permanently deleted " +
+                "from the server. This cannot be undone, and nothing can be restored afterwards.",
+            confirmLabel = "Delete all forever",
+            danger = true,
+            onConfirm = {
+                askEmpty = false
+                trash.emptyTrash()
+            },
+            onDismiss = { askEmpty = false },
+        )
+    }
+
+    if (trashState.conflict.isNotEmpty()) {
+        FoundryBulkConflictDialog(
+            body = "${count(trashState.conflict.size)} can't be restored because the original name is taken " +
+                "(for example ${baseName(trashState.conflict.first().originalPath)}). " +
+                "Keep both restores under a new name; Skip leaves them in the trash.",
+            onReplace = null,
+            onKeepBoth = trash::keepBoth,
+            onSkip = trash::skip,
+        )
+    } else {
+        trashState.report?.let {
+            FoundryReportDialog(title = it.title, body = it.body, onDismiss = trash::dismissReport)
+        }
     }
 
     restoreTarget?.let { version ->
@@ -416,11 +464,16 @@ private fun RecentTab(
 @Composable
 private fun TrashTab(
     state: LibraryUiState,
-    onRestore: (TrashEntryDto) -> Unit,
+    actions: TrashActionState,
+    controller: TrashController,
+    onAskEmpty: () -> Unit,
     onAskPurge: (TrashEntryDto) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
     val colors = FoundryTheme.colors
+    val selection = actions.selection
+    val idle = actions.running == null
+    BackHandler(enabled = selection != null) { controller.stopSelecting() }
     if (state.trash.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             FoundryEmptyState(
@@ -435,38 +488,75 @@ private fun TrashTab(
         }
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            LedgerGroupHeader(
-                label = "IN TRASH · ${state.trash.size}",
-                trailing = "RESTORE OR DELETE",
+    val selected = state.trash.filter { selection?.contains(it.id) == true }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            if (selection == null) {
+                FoundryButton("Select", controller::startSelecting, style = FoundryButtonStyle.Text, enabled = idle)
+                FoundryButton("Empty trash", onAskEmpty, style = FoundryButtonStyle.DangerText, enabled = idle)
+            } else {
+                FoundryButton("Cancel", controller::stopSelecting, style = FoundryButtonStyle.Text)
+                FoundryButton(
+                    text = "Select all",
+                    onClick = { controller.selectAll(state.trash) },
+                    style = FoundryButtonStyle.Text,
+                )
+                FoundryButton(
+                    text = "Restore (${selected.size})",
+                    onClick = { controller.restore(selected) },
+                    style = FoundryButtonStyle.Tonal,
+                    enabled = idle && selected.isNotEmpty(),
+                )
+            }
+        }
+        actions.running?.let {
+            Banner(
+                kind = BannerKind.Info,
+                title = it,
+                body = "Keep the app open until this finishes.",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
-        items(state.trash, key = { it.id }) { entry ->
-            val name = baseName(entry.originalPath)
-            LedgerRow(
-                kind = tileKindForName(name, isDir = entry.isDir),
-                title = name,
-                meta = displayPath(entry.originalPath),
-                secondMeta = "${if (entry.isDir) "Folder" else formatBytes(entry.sizeBytes ?: 0)} · Deleted ${formatRelativeDay(entry.trashedAt)}",
-                minHeight = 76.dp,
-                trailing = {
-                    FoundryIconButton(
-                        icon = FoundryIcons.Restore,
-                        contentDescription = "Restore $name",
-                        onClick = { onRestore(entry) },
-                        tint = colors.ink,
-                        iconSize = 21.dp,
-                    )
-                    FoundryIconButton(
-                        icon = FoundryIcons.Delete,
-                        contentDescription = "Delete $name forever",
-                        onClick = { onAskPurge(entry) },
-                        tint = colors.danger,
-                        iconSize = 21.dp,
-                    )
-                },
-            )
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            item {
+                LedgerGroupHeader(
+                    label = "IN TRASH · ${state.trash.size}",
+                    trailing = if (selection == null) "RESTORE OR DELETE" else "TAP TO SELECT",
+                )
+            }
+            items(state.trash, key = { it.id }) { entry ->
+                val name = baseName(entry.originalPath)
+                val checked = selection?.contains(entry.id)
+                LedgerRow(
+                    selected = checked,
+                    onClick = if (selection == null) null else ({ controller.toggle(entry.id) }),
+                    kind = tileKindForName(name, isDir = entry.isDir),
+                    title = name,
+                    meta = displayPath(entry.originalPath),
+                    secondMeta = "${if (entry.isDir) "Folder" else formatBytes(entry.sizeBytes ?: 0)} · Deleted ${formatRelativeDay(entry.trashedAt)}",
+                    minHeight = 76.dp,
+                    trailing = if (selection != null) null else ({
+                        FoundryIconButton(
+                            icon = FoundryIcons.Restore,
+                            contentDescription = "Restore $name",
+                            enabled = idle,
+                            onClick = { controller.restore(listOf(entry)) },
+                            tint = colors.ink,
+                            iconSize = 21.dp,
+                        )
+                        FoundryIconButton(
+                            icon = FoundryIcons.Delete,
+                            contentDescription = "Delete $name forever",
+                            onClick = { onAskPurge(entry) },
+                            tint = colors.danger,
+                            iconSize = 21.dp,
+                        )
+                    }),
+                )
+            }
         }
     }
 }

@@ -18,6 +18,10 @@ internal fun buildActionSheetActions(
     onToggleFavourite: () -> Unit,
     onOpenVersions: () -> Unit,
     onMoveToTrash: () -> Unit,
+    onCopy: () -> Unit,
+    onDuplicate: () -> Unit,
+    /** Null where there is no selection mode, as in search results. */
+    onSelect: (() -> Unit)?,
 ): List<ActionSheetAction> {
     val actions = mutableListOf<ActionSheetAction>()
     // 1. Primary open / play — capability-driven
@@ -109,6 +113,26 @@ internal fun buildActionSheetActions(
         sublabel = "Choose another folder",
         onClick = onMove,
     )
+    actions += ActionSheetAction(
+        label = "Copy",
+        icon = FoundryIcons.Copy,
+        sublabel = "Copy to another folder",
+        onClick = onCopy,
+    )
+    actions += ActionSheetAction(
+        label = "Duplicate",
+        icon = FoundryIcons.Copy,
+        sublabel = "Copy beside the original under a new name",
+        onClick = onDuplicate,
+    )
+    if (onSelect != null) {
+        actions += ActionSheetAction(
+            label = "Select",
+            icon = FoundryIcons.CheckCircle,
+            sublabel = "Act on several items",
+            onClick = onSelect,
+        )
+    }
     // 4. Library
     actions += ActionSheetAction(
         label = if (isFavourite) "Remove from favourites" else "Add to favourites",

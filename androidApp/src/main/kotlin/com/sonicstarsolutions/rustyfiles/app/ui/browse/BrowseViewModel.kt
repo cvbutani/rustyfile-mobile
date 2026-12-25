@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.sonicstarsolutions.rustyfiles.app.bulk.FileBulkController
+import com.sonicstarsolutions.rustyfiles.app.bulk.FileBulkKind
 import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
+import com.sonicstarsolutions.rustyfiles.shared.data.BulkOperations
 import com.sonicstarsolutions.rustyfiles.shared.data.DownloadTask
 import com.sonicstarsolutions.rustyfiles.shared.data.FileMover
 import com.sonicstarsolutions.rustyfiles.shared.data.FileRepository
@@ -27,6 +30,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,8 +51,27 @@ class BrowseViewModel(
     private val preferences: BrowsePreferences,
     private val fileMover: FileMover,
     thumbnailLoader: ThumbnailLoader,
+    bulkOperations: BulkOperations,
 ) : ViewModel() {
     val thumbnails: ThumbnailSource = { entry -> thumbnailLoader.load(entry) }
+
+    val thumbnailMemory = ThumbnailMemory()
+
+    /** Paths picked in the current folder; not empty means selection mode. */
+    private val _selection = MutableStateFlow<Set<String>>(emptySet())
+    val selection: StateFlow<Set<String>> = _selection.asStateFlow()
+
+    val bulk = FileBulkController(
+        scope = viewModelScope,
+        copy = bulkOperations::copyItems,
+        move = bulkOperations::moveItems,
+        trash = { bulkOperations.deleteItems(it, permanent = false) },
+        onChanged = {
+            stateHolder.onFilesChanged()
+            libraryStateHolder.refresh()
+        },
+        onNotice = { _notice.value = it },
+    )
 
     private val _gridView = MutableStateFlow(preferences.gridView)
     val gridView: StateFlow<Boolean> = _gridView.asStateFlow()
@@ -57,20 +81,67 @@ class BrowseViewModel(
         loadFolders = fileMover::folders,
         move = fileMover::move,
         onMoved = { entry, destination ->
-            stateHolder.refresh()
+            stateHolder.onFilesChanged()
             libraryStateHolder.refresh()
             _notice.value = "Moved ${entry.name} to /$destination"
         },
         onAbandoned = { _notice.value = it },
+        onBulkPicked = { entries, folder, copy ->
+            val kind = if (copy) FileBulkKind.COPY else FileBulkKind.MOVE
+            if (bulk.run(kind, entries, folder)) clearSelection()
+        },
     )
+
+    fun toggleSelection(entry: FileEntryDto) {
+        _selection.value = _selection.value.let { if (entry.path in it) it - entry.path else it + entry.path }
+    }
+
+    fun selectAll() {
+        _selection.value = stateHolder.state.value.items.mapTo(mutableSetOf()) { it.path }
+    }
+
+    fun clearSelection() {
+        _selection.value = emptySet()
+    }
+
+    private fun selected(): List<FileEntryDto> =
+        stateHolder.state.value.items.filter { it.path in _selection.value }
+
+    fun moveSelection() = mover.startBulk(selected(), copy = false)
+
+    fun copySelection() = mover.startBulk(selected(), copy = true)
+
+    fun duplicateSelection() = duplicate(selected())
+
+    fun trashSelection() {
+        if (bulk.run(FileBulkKind.TRASH, selected())) clearSelection()
+    }
+
+    fun copyEntry(entry: FileEntryDto) = mover.startBulk(listOf(entry), copy = true)
+
+    fun duplicate(entries: List<FileEntryDto>) {
+        val folder = entries.firstOrNull()?.path?.substringBeforeLast('/', "") ?: return
+        if (bulk.run(FileBulkKind.DUPLICATE, entries, folder)) clearSelection()
+    }
 
     init {
         stateHolder.setSort(preferences.sort)
+        viewModelScope.launch {
+            // A selection belongs to the listing it was made in.
+            stateHolder.state
+                .map { it.path to it.searchQuery.isBlank() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { clearSelection() }
+        }
         viewModelScope.launch {
             authRepository.session.collect { session ->
                 if (session == null) {
                     _viewer.value = null
                     mover.dismiss()
+                    bulk.reset()
+                    clearSelection()
+                    thumbnailMemory.clear()
                     _notice.value = null
                 }
             }
@@ -123,13 +194,8 @@ class BrowseViewModel(
 
     fun clearSearch() = stateHolder.clearSearch()
 
-    /** Re-runs the current search after a network failure (the shared holder debounces changes). */
-    fun retrySearch() {
-        val query = stateHolder.state.value.searchQuery
-        if (query.isBlank()) return
-        stateHolder.clearSearch()
-        stateHolder.onSearchQueryChange(query)
-    }
+    /** Re-runs the current search after a network failure. */
+    fun retrySearch() = stateHolder.retrySearch()
 
     fun createDirectory(name: String) = stateHolder.createDirectory(name)
 
@@ -191,6 +257,7 @@ class BrowseViewModel(
             preferences: BrowsePreferences,
             fileMover: FileMover,
             thumbnailLoader: ThumbnailLoader,
+            bulkOperations: BulkOperations,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 BrowseViewModel(
@@ -207,6 +274,7 @@ class BrowseViewModel(
                     preferences,
                     fileMover,
                     thumbnailLoader,
+                    bulkOperations,
                 )
             }
         }
