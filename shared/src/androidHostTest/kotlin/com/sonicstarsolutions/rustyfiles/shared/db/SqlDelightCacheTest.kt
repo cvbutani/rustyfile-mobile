@@ -52,6 +52,17 @@ class SqlDelightCacheTest {
     }
 
     @Test
+    fun renameUpdatesTheMovedEntrysName() = runTest {
+        val cache = cache()
+        cache.upsert(listOf(entry("old", isDir = true), entry("old/a.txt")))
+
+        cache.rename("old", "moved/new")
+
+        assertEquals("new", cache.get("moved/new")?.name)
+        assertEquals("a.txt", cache.get("moved/new/a.txt")?.name)
+    }
+
+    @Test
     fun renameMovesTheSubtree() = runTest {
         val cache = cache()
         cache.upsert(listOf(entry("old", isDir = true), entry("old/a.txt")))
@@ -60,6 +71,36 @@ class SqlDelightCacheTest {
 
         assertNull(cache.get("old/a.txt"))
         assertEquals("new/a.txt", cache.children("new").single().path)
+    }
+
+    @Test
+    fun removeAndRenameMatchCaseExactly() = runTest {
+        val cache = cache()
+        cache.upsert(listOf(entry("Docs", isDir = true), entry("Docs/a.txt"), entry("docs/b.txt")))
+
+        cache.rename("Docs", "Moved")
+
+        assertNotNull(cache.get("docs/b.txt"))
+        assertNull(cache.get("Moved/b.txt"))
+        assertNotNull(cache.get("Moved/a.txt"))
+
+        cache.upsert(entry("DOCS/c.txt"))
+        cache.remove("docs")
+
+        assertNull(cache.get("docs/b.txt"))
+        assertNotNull(cache.get("DOCS/c.txt"))
+    }
+
+    @Test
+    fun wildcardCharactersInAPathAreLiteral() = runTest {
+        val cache = cache()
+        cache.upsert(listOf(entry("a_%/x.txt"), entry("ab/y.txt"), entry("a_%0.txt")))
+
+        cache.remove("a_%")
+
+        assertNull(cache.get("a_%/x.txt"))
+        assertNotNull(cache.get("ab/y.txt"))
+        assertNotNull(cache.get("a_%0.txt"))
     }
 
     @Test

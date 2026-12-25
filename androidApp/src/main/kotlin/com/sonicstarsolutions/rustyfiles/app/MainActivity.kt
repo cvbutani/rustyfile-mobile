@@ -59,6 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.WorkManager
 import com.sonicstarsolutions.rustyfiles.app.ui.browse.BrowseRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.browse.BrowseViewModel
+import com.sonicstarsolutions.rustyfiles.app.ui.browse.SharedPreferencesBrowsePreferences
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryBottomBar
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundryNavigationRail
 import com.sonicstarsolutions.rustyfiles.app.ui.components.FoundrySnackbarHost
@@ -78,6 +79,8 @@ import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.RustyFileTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.transfers.TransfersRoute
 import com.sonicstarsolutions.rustyfiles.app.ui.transfers.TransfersViewModel
+import com.sonicstarsolutions.rustyfiles.app.upload.UploadConflictPrompt
+import com.sonicstarsolutions.rustyfiles.app.upload.UploadIntake
 import com.sonicstarsolutions.rustyfiles.app.util.openFileExternally
 import com.sonicstarsolutions.rustyfiles.app.work.SyncWorker
 import com.sonicstarsolutions.rustyfiles.app.work.UploadWorker
@@ -165,7 +168,6 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Box(Modifier.fillMaxSize()) {
                     val session by container.authRepository.session.collectAsStateWithLifecycle()
-                    val scope = rememberCoroutineScope()
                     val snackbarHostState = remember { SnackbarHostState() }
                     var wasSignedOut by remember { mutableStateOf(session == null) }
                     var detailOpen by remember { mutableStateOf(false) }
@@ -243,6 +245,7 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 SignedInRoot(
                                     container = container,
+                                    uploadIntake = app.uploadIntake,
                                     downloadDir = downloadDir,
                                     isCompact = isCompact,
                                     isTablet = isTablet,
@@ -259,9 +262,7 @@ class MainActivity : ComponentActivity() {
                                         container.loginStateHolder.reset()
                                         SyncWorker.cancel(activityContext)
                                         WorkManager.getInstance(activityContext).cancelAllWork()
-                                        scope.launch {
-                                            container.disconnectAndWipe()
-                                        }
+                                        app.disconnectAndWipe()
                                     },
                                 )
                             }
@@ -322,6 +323,7 @@ private fun needsLocalNetworkPermission(context: Context): Boolean =
 @Composable
 private fun SignedInRoot(
     container: AppContainer,
+    uploadIntake: UploadIntake,
     downloadDir: String,
     isCompact: Boolean,
     isTablet: Boolean,
@@ -354,11 +356,21 @@ private fun SignedInRoot(
             downloadDir,
             openCacheDir,
             launchExternalApp = { file, mime -> openFileExternally(appContext, file, mime) },
-            onUploadQueued = { UploadWorker.enqueue(context) },
+            uploadIntake = uploadIntake,
+            preferences = SharedPreferencesBrowsePreferences(appContext),
+            fileMover = container.fileMover,
+            thumbnailLoader = container.thumbnailLoader,
+            bulkOperations = container.bulkOperations,
         ),
     )
     val libraryViewModel: LibraryViewModel = viewModel(
-        factory = LibraryViewModel.factory(container.libraryStateHolder),
+        factory = LibraryViewModel.factory(
+            container.libraryStateHolder,
+            container.libraryRepository,
+            container.authRepository,
+            container.bulkOperations,
+            onFilesChanged = container.browseStateHolder::onFilesChanged,
+        ),
     )
     val transfersViewModel: TransfersViewModel = viewModel(
         factory = TransfersViewModel.factory(
@@ -392,6 +404,15 @@ private fun SignedInRoot(
         viewer is com.sonicstarsolutions.rustyfiles.app.ui.browse.ViewerScreen.Media
     LaunchedEffect(viewer != null, darkMedia, settingsOpen) {
         onDetailVisibilityChanged(viewer != null || settingsOpen, viewer != null && darkMedia)
+    }
+
+    // Above every route, so a conflict is asked about wherever the user is.
+    UploadConflictPrompt(uploadIntake, uploads)
+
+    // Files staged before the process died are still waiting to be queued.
+    LaunchedEffect(uploadIntake) {
+        launch { uploadIntake.notices.collect { snackbarHostState.showSnackbar(it) } }
+        uploadIntake.resume()
     }
 
     // Transient confirmations (downloads, saves, uploads) surface as snackbars.

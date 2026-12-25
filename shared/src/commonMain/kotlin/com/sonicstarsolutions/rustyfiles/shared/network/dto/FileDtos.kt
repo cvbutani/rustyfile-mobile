@@ -1,5 +1,7 @@
 package com.sonicstarsolutions.rustyfiles.shared.network.dto
 
+import com.sonicstarsolutions.rustyfiles.shared.domain.SnippetSegment
+import com.sonicstarsolutions.rustyfiles.shared.domain.parseSnippet
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -53,7 +55,11 @@ data class SearchHitDto(
     @SerialName("mime_type") val mimeType: String? = null,
     val extension: String? = null,
     val snippet: String? = null,
-)
+) {
+    /** [snippet] split into plain and matched runs; empty for name-only matches. */
+    val snippetSegments: List<SnippetSegment>
+        get() = snippet?.let(::parseSnippet).orEmpty()
+}
 
 /** `GET /api/fs/search` response. */
 @Serializable
@@ -136,6 +142,16 @@ data class SystemStatsDto(
     @SerialName("versions_bytes") val versionsBytes: Long = 0,
     @SerialName("thumbnails_bytes") val thumbnailsBytes: Long = 0,
     @SerialName("db_bytes") val dbBytes: Long = 0,
+    /** Size of the filesystem holding the files; `null` when the server cannot read it. */
+    @SerialName("disk_total_bytes") val diskTotalBytes: Long? = null,
+    @SerialName("disk_free_bytes") val diskFreeBytes: Long? = null,
+)
+
+/** `GET /api/system/disk` response. Fields are `null` when the server cannot read them. */
+@Serializable
+data class DiskSpaceDto(
+    @SerialName("disk_total_bytes") val diskTotalBytes: Long? = null,
+    @SerialName("disk_free_bytes") val diskFreeBytes: Long? = null,
 )
 
 /** `GET /api/media/sign` response: a short-lived URL usable without auth headers. */

@@ -538,11 +538,16 @@ struct FoundryLedgerRow: View {
     let name: String
     let meta: String
     var highlightQuery: String = ""
+    /// Matched content excerpt shown under the metadata line.
+    var snippet: AttributedString? = nil
+    var thumbnail: ThumbnailRequest? = nil
     var isFavourite: Bool = false
     var showsChevron: Bool = false
     var minHeight: CGFloat = FoundryMetrics.rowMinHeightPhone
     var leadingInset: CGFloat = FoundryMetrics.gutter
     var trailingInset: CGFloat = 2
+    /// Non-nil while selecting: shows a checkmark and hides the menu.
+    var selected: Bool? = nil
     let onTap: () -> Void
     let onMenu: () -> Void
 
@@ -553,6 +558,7 @@ struct FoundryLedgerRow: View {
     private var accessibilityText: String {
         var text = "\(name), \(kind.typeLabel), \(meta)"
         if isFavourite { text += ", favourite" }
+        if let snippet { text += ", \(String(snippet.characters))" }
         return text
     }
 
@@ -560,7 +566,10 @@ struct FoundryLedgerRow: View {
         HStack(spacing: 0) {
             Button(action: onTap) {
                 HStack(spacing: 11) {
-                    FoundryTypeTile(kind: kind, size: FoundryMetrics.tileSize)
+                    if let selected {
+                        SelectionMark(selected: selected)
+                    }
+                    FoundryThumbnailTile(kind: kind, size: FoundryMetrics.tileSize, request: thumbnail)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(foundryHighlighted(name, query: highlightQuery, baseColor: .foundryInk))
@@ -579,10 +588,17 @@ struct FoundryLedgerRow: View {
                             .lineLimit(nameLineLimit)
                             .truncationMode(.middle)
                             .multilineTextAlignment(.leading)
+                        if let snippet {
+                            Text(snippet)
+                                .font(.footnote)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+                                .multilineTextAlignment(.leading)
+                        }
                     }
+                    .padding(.vertical, snippet == nil ? 0 : 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if showsChevron {
+                    if showsChevron && selected == nil {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Color.foundryInkTertiary)
@@ -597,17 +613,20 @@ struct FoundryLedgerRow: View {
             .buttonStyle(FoundryPressStyle(pressedBackground: .foundrySurface, cornerRadius: 0))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(accessibilityText)
+            .accessibilityAddTraits(selected == true ? [.isSelected] : [])
 
-            Button(action: onMenu) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.foundryInkTertiary)
-                    .frame(width: FoundryMetrics.tap, height: FoundryMetrics.tap)
-                    .contentShape(Rectangle())
+            if selected == nil {
+                Button(action: onMenu) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.foundryInkTertiary)
+                        .frame(width: FoundryMetrics.tap, height: FoundryMetrics.tap)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(FoundryPressStyle(pressedBackground: .foundrySurfaceRaised, cornerRadius: 22))
+                .accessibilityLabel("Actions for \(name)")
+                .padding(.trailing, trailingInset)
             }
-            .buttonStyle(FoundryPressStyle(pressedBackground: .foundrySurfaceRaised, cornerRadius: 22))
-            .accessibilityLabel("Actions for \(name)")
-            .padding(.trailing, trailingInset)
         }
         .frame(minHeight: minHeight)
         .background(Color.foundryGround)
@@ -1046,6 +1065,59 @@ struct FoundryStatsStrip: View {
     }
 }
 
+/// Server disk usage: a ticked level plus free and total figures.
+struct FoundryStorageMeter: View {
+    let free: Int64
+    let total: Int64
+
+    private var usedFraction: Double {
+        min(max(Double(total - free) / Double(total), 0), 1)
+    }
+
+    private var isLow: Bool { usedFraction >= 0.9 }
+
+    private var summary: String {
+        "\(formatBytes(free)) free of \(formatBytes(total))"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(isLow ? "Storage · low space" : "Storage")
+                    .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
+                    .textCase(.uppercase)
+                    .foregroundStyle(isLow ? Color.foundryDanger : Color.foundryInkSecondary)
+                Spacer(minLength: 8)
+                Text(summary)
+                    .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
+                    .foregroundStyle(Color.foundryInk)
+                    .multilineTextAlignment(.trailing)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2).fill(Color.foundrySurfaceSunken)
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(isLow ? Color.foundryDanger : Color.foundryAccent)
+                        .frame(width: proxy.size.width * usedFraction)
+                    ForEach([0.25, 0.5, 0.75], id: \.self) { tick in
+                        Rectangle()
+                            .fill(Color.foundryRuleStrong)
+                            .frame(width: 1, height: 10)
+                            .offset(x: proxy.size.width * tick)
+                    }
+                }
+            }
+            .frame(height: 6)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.foundrySurface)
+        .overlay(alignment: .bottom) { FoundryRule() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Storage: \(summary)\(isLow ? ", low space" : "")")
+    }
+}
+
 struct FoundryTransferSummaryStrip: View {
     let active: Int
     let attention: Int
@@ -1140,23 +1212,6 @@ struct FoundryCastStamp: View {
                     .stroke(Color.foundryOk, lineWidth: 1)
             )
             .accessibilityLabel("Cast to server")
-    }
-}
-
-struct FoundryCurrentTag: View {
-    var body: some View {
-        Text("Current")
-            .font(FoundryType.mono(11, weight: .medium, relativeTo: .caption))
-            .tracking(0.75)
-            .textCase(.uppercase)
-            .foregroundStyle(Color.foundryAccent)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .overlay(
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .stroke(Color.foundryAccent, lineWidth: 1)
-            )
-            .accessibilityLabel("Current version")
     }
 }
 

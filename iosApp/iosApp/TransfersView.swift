@@ -433,12 +433,17 @@ struct TransfersView: View {
 
                 HStack(spacing: 4) {
                     Button {
-                        viewModel.retryUpload(id: task.id)
+                        // Retrying a refused name would only be refused again.
+                        if task.isNameConflict {
+                            viewModel.askAboutUploadConflict(task)
+                        } else {
+                            viewModel.retryUpload(id: task.id)
+                        }
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text("Retry")
+                            Text(task.isNameConflict ? "Resolve" : "Retry")
                                 .font(.footnote.weight(.semibold))
                         }
                         .foregroundStyle(Color.foundryAccent)
@@ -447,7 +452,9 @@ struct TransfersView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(FoundryPressStyle(pressedBackground: .foundryAccentTint, cornerRadius: 10))
-                    .accessibilityLabel("Retry uploading \(task.filename)")
+                    .accessibilityLabel(task.isNameConflict
+                        ? "Resolve name conflict for \(task.filename)"
+                        : "Retry uploading \(task.filename)")
 
                     Button {
                         viewModel.removeUpload(id: task.id)

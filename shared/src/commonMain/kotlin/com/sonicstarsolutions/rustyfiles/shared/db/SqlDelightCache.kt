@@ -36,7 +36,7 @@ class SqlDelightCache(
     }
 
     override suspend fun remove(path: String) = withContext(io) {
-        files.deletePath(path, prefixPattern(path))
+        files.deletePath(path, "$path/", "${path}0")
         Unit
     }
 
@@ -46,15 +46,15 @@ class SqlDelightCache(
     }
 
     override suspend fun rename(oldPath: String, newPath: String) = withContext(io) {
-        val affected = files.byPrefix(oldPath, prefixPattern(oldPath)).executeAsList()
+        val affected = files.byPrefix(oldPath, "$oldPath/", "${oldPath}0").executeAsList()
         database.transaction {
-            files.deletePath(oldPath, prefixPattern(oldPath))
+            files.deletePath(oldPath, "$oldPath/", "${oldPath}0")
             affected.forEach { row ->
                 val movedPath = newPath + row.path.removePrefix(oldPath)
                 files.upsert(
                     path = movedPath,
                     parent = parentOf(movedPath),
-                    name = row.name,
+                    name = if (row.path == oldPath) newPath.substringAfterLast('/') else row.name,
                     is_dir = row.is_dir,
                     size = row.size,
                     modified = row.modified,
@@ -91,6 +91,15 @@ class SqlDelightCache(
         Unit
     }
 
+    override suspend fun walked(path: String): String? = withContext(io) {
+        syncState.get(WALKED_PREFIX + path).executeAsOneOrNull()
+    }
+
+    override suspend fun setWalked(path: String, modified: String) = withContext(io) {
+        syncState.put(WALKED_PREFIX + path, modified)
+        Unit
+    }
+
     override suspend fun clearState() = withContext(io) {
         syncState.deleteAll()
         Unit
@@ -107,9 +116,6 @@ class SqlDelightCache(
 
     private fun parentOf(path: String): String = path.substringBeforeLast('/', "")
 
-    private fun prefixPattern(path: String): String =
-        path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"
-
     private fun File_node.toDto() = FileEntryDto(
         name = name,
         path = path,
@@ -122,5 +128,6 @@ class SqlDelightCache(
 
     private companion object {
         const val CURSOR_KEY = "changes_cursor"
+        const val WALKED_PREFIX = "walked:"
     }
 }

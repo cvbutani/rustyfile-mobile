@@ -4,10 +4,23 @@ import com.sonicstarsolutions.rustyfiles.shared.auth.AuthRepository
 import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
+import com.sonicstarsolutions.rustyfiles.shared.network.addFavorite
+import com.sonicstarsolutions.rustyfiles.shared.network.diskSpace
+import com.sonicstarsolutions.rustyfiles.shared.network.downloadVersion
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.DiskSpaceDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.RecentEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.SystemStatsDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.TrashEntryDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.VersionDto
+import com.sonicstarsolutions.rustyfiles.shared.network.listFavorites
+import com.sonicstarsolutions.rustyfiles.shared.network.listTrash
+import com.sonicstarsolutions.rustyfiles.shared.network.listVersions
+import com.sonicstarsolutions.rustyfiles.shared.network.purgeTrash
+import com.sonicstarsolutions.rustyfiles.shared.network.recent
+import com.sonicstarsolutions.rustyfiles.shared.network.removeFavorite
+import com.sonicstarsolutions.rustyfiles.shared.network.restoreTrash
+import com.sonicstarsolutions.rustyfiles.shared.network.restoreVersion
+import com.sonicstarsolutions.rustyfiles.shared.network.systemStats
 
 /** Trash, version history, favorites and recent files. */
 interface LibraryRepository {
@@ -32,6 +45,8 @@ interface LibraryRepository {
     suspend fun downloadVersion(id: Long, targetPath: String): AppResult<Unit>
 
     suspend fun systemStats(): AppResult<SystemStatsDto>
+
+    suspend fun diskSpace(): AppResult<DiskSpaceDto>
 }
 
 class RemoteLibraryRepository(
@@ -104,4 +119,7 @@ class RemoteLibraryRepository(
 
     override suspend fun systemStats(): AppResult<SystemStatsDto> =
         withConnection { url, token -> api.systemStats(url, token) }
+
+    override suspend fun diskSpace(): AppResult<DiskSpaceDto> =
+        withConnection { url, token -> api.diskSpace(url, token) }
 }

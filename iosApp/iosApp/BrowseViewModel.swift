@@ -239,7 +239,7 @@ final class SyncScheduler {
     static let shared = SyncScheduler()
     private static let taskIdentifier = "com.sonicstarsolutions.rustyfiles.app.refresh"
 
-    private var container: AppContainer?
+    var container: AppContainer?
 
     private init() {}
 
@@ -298,7 +298,7 @@ final class UploadScheduler {
     static let shared = UploadScheduler()
     private static let taskIdentifier = "com.sonicstarsolutions.rustyfiles.app.upload"
 
-    private var container: AppContainer?
+    var container: AppContainer?
 
     private init() {}
 
@@ -367,7 +367,7 @@ struct LibraryPrompt: Identifiable {
 /// A private per-upload sandbox directory. Each picked file is copied into its own
 /// uniquely named folder so the original filename is preserved: `UploadManager.enqueue`
 /// derives the server-side filename from the last path component of `localPath`.
-private func uploadSandboxDirectory() throws -> URL {
+func uploadSandboxDirectory() throws -> URL {
     let fileManager = FileManager.default
     let support = try fileManager.url(
         for: .applicationSupportDirectory,
@@ -380,24 +380,62 @@ private func uploadSandboxDirectory() throws -> URL {
     return uploads
 }
 
+/// Sandbox folders that are staged but not queued yet, so Clear cache leaves them alone.
+final class StagingRegistry: @unchecked Sendable {
+    static let shared = StagingRegistry()
+    private let lock = NSLock()
+    private var folders: Set<String> = []
+
+    func insert(_ folder: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        folders.insert(folder)
+    }
+
+    func remove(_ folder: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        folders.remove(folder)
+    }
+
+    func snapshot() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return folders
+    }
+}
+
+/// Outside the main actor: Kotlin asks for the staged folders from a background thread.
+private func makeCachePaths(temp: URL) -> CachePaths {
+    let paths = CachePaths(
+        tempRoots: [
+            temp.appendingPathComponent("preview", isDirectory: true).path,
+            temp.appendingPathComponent("external", isDirectory: true).path,
+        ],
+        uploadStagingRoot: (try? uploadSandboxDirectory())?.path
+    )
+    paths.stagedDirectories = { StagingRegistry.shared.snapshot() }
+    return paths
+}
+
 @MainActor
 final class AppViewModel: ObservableObject {
-    private let container: AppContainer
+    let container: AppContainer
     private let loginStateHolder: LoginStateHolder
 
     /// Tracks an in-flight trash restore so a failed (conflicting) restore can offer
     /// the shared state holder's rename fallback.
-    private struct PendingTrashRestore {
+    struct PendingTrashRestore {
         let id: Int64
         let originalPath: String
         var baselineError: String?
         var prompted: Bool
     }
 
-    private var pendingTrashRestore: PendingTrashRestore?
+    var pendingTrashRestore: PendingTrashRestore?
 
     /// Library item waiting for its parent listing to load before it is opened.
-    private var pendingLibraryOpen: String?
+    var pendingLibraryOpen: String?
 
     @Published private(set) var session: Session?
     /// True after the persisted session has been restored and observed for the first time.
@@ -412,7 +450,7 @@ final class AppViewModel: ObservableObject {
     @Published var imagePreview: ImagePreviewScreenState?
     @Published var mediaPlayer: MediaScreenState?
     @Published private(set) var activePlayer: AVPlayer?
-    @Published private(set) var notice: String?
+    @Published var notice: String?
 
     // Appearance and Settings state
     /// Selected appearance override, mirrored from `ThemeSettings`; device-local and kept
@@ -429,11 +467,33 @@ final class AppViewModel: ObservableObject {
     @Published var versionsLookupPath: String = ""
 
     @Published var showingUploadImporter = false
+    /// Whether the importer picks a folder instead of files.
+    @Published var uploadImporterPicksFolder = false
+
+    // Bulk actions; `nil` selection means not selecting.
+    @Published var selectedPaths: Set<String>?
+    @Published var selectedTrashIds: Set<Int64>?
+    @Published var trashItemsPrompt: [String]?
+    @Published var restorePrompt: [TrashEntryDto]?
+    /// Number of items shown in the empty-trash confirmation.
+    @Published var emptyTrashPrompt: Int?
+    @Published var bulkReport: BulkReport?
+    /// Label of the running bulk operation or folder preparation.
+    @Published var bulkBusy: String?
+    var bulkEpoch = 0
+    /// Uploads waiting for a Replace / Keep both / Skip choice; the first one is on screen.
+    @Published var uploadConflicts: [UploadConflictItem] = []
+    /// Refused uploads already asked about, so a dismissed prompt does not come straight back.
+    var askedUploadConflictIds: Set<String> = []
     @Published var libraryPrompt: LibraryPrompt?
     @Published var namePrompt: BrowseNamePrompt?
     @Published var namePromptText = ""
     @Published var deletePrompt: BrowseDeletePrompt?
     @Published var externalOpenPrompt: ExternalOpenPrompt?
+    @Published var moveRequest: MoveRequest?
+    @Published var isGridView = ListingPreferences.isGrid
+    /// Disk free/total for the Library storage meter; nil until the server answers.
+    @Published var diskSpace: DiskSpaceDto?
 
     private var playerItemObservation: NSKeyValueObservation?
     private var playerStatusObservation: NSKeyValueObservation?
@@ -456,17 +516,12 @@ final class AppViewModel: ObservableObject {
             databaseDriverFactory: IosDatabaseDriverFactory(),
             defaultServerUrl: "http://localhost:8080",
             dispatchers: DefaultDispatcherProvider.shared,
-            cachePaths: CachePaths(
-                tempRoots: [
-                    temp.appendingPathComponent("preview", isDirectory: true).path,
-                    temp.appendingPathComponent("external", isDirectory: true).path,
-                ],
-                uploadStagingRoot: (try? uploadSandboxDirectory())?.path
-            )
+            cachePaths: makeCachePaths(temp: temp)
         )
         self.container = container
         self.loginStateHolder = container.loginStateHolder
         self.loginState = container.loginStateHolder.state.value
+        container.browseStateHolder.setSort(sort: ListingPreferences.sort)
         self.browseState = container.browseStateHolder.state.value
         self.libraryState = container.libraryStateHolder.state.value
         self.themeMode = container.settingsStore.themeMode
@@ -526,6 +581,11 @@ final class AppViewModel: ObservableObject {
                 namePrompt = nil
                 namePromptText = ""
                 deletePrompt = nil
+                moveRequest = nil
+                diskSpace = nil
+                uploadConflicts = []
+                askedUploadConflictIds = []
+                resetBulkState()
             }
             if !didFinishStartup {
                 didFinishStartup = true
@@ -664,6 +724,7 @@ final class AppViewModel: ObservableObject {
         var announcedCompleted = Set<String>()
         for await tasks in container.uploadManager.uploads {
             self.uploads = tasks
+            syncUploadConflicts(tasks)
             if isFirstSnapshot {
                 announcedCompleted = Set(tasks
                     .filter { foundryUploadPhase($0.state) == .completed }
@@ -745,143 +806,6 @@ final class AppViewModel: ObservableObject {
         container.browseStateHolder.open(path: "")
     }
 
-    // MARK: - File actions
-
-    func requestNewFolder() {
-        namePromptText = ""
-        namePrompt = BrowseNamePrompt(
-            kind: .newFolder,
-            title: "New folder",
-            fieldLabel: "Folder name",
-            confirmTitle: "Create folder"
-        )
-    }
-
-    func requestRename(path: String, name: String) {
-        namePromptText = name
-        namePrompt = BrowseNamePrompt(
-            kind: .rename(path: path),
-            title: "Rename",
-            fieldLabel: "New name",
-            confirmTitle: "Rename"
-        )
-    }
-
-    func cancelNamePrompt() {
-        namePrompt = nil
-        namePromptText = ""
-    }
-
-    /// Inline validation for the New folder / Rename alert (blank, `/`, duplicates, unchanged).
-    /// `nil` means the value can be confirmed.
-    var namePromptValidationError: String? {
-        guard let prompt = namePrompt else { return nil }
-        let trimmed = namePromptText.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch prompt.kind {
-        case .newFolder:
-            if trimmed.isEmpty { return "Enter a folder name." }
-            if trimmed.contains("/") { return "Folder names cannot contain /." }
-            if browseState.items.contains(where: { $0.name.lowercased() == trimmed.lowercased() }) {
-                return "A file or folder with that name already exists here."
-            }
-            return nil
-        case .rename(let path):
-            if trimmed.isEmpty { return "Enter a new name." }
-            if trimmed.contains("/") { return "Names cannot contain /." }
-            let clash = browseState.items.first(where: { $0.name.lowercased() == trimmed.lowercased() })
-            if let clash, clash.path != path {
-                return "A file or folder with that name already exists here."
-            }
-            let currentName = path.split(separator: "/").last.map(String.init) ?? path
-            if trimmed == currentName { return "Enter a different name." }
-            return nil
-        }
-    }
-
-    var isNamePromptValid: Bool {
-        namePrompt != nil && namePromptValidationError == nil
-    }
-
-    /// Alert message: the inline validation error when present, otherwise context copy.
-    var namePromptMessage: String {
-        guard let prompt = namePrompt else { return "" }
-        if let error = namePromptValidationError {
-            return error
-        }
-        switch prompt.kind {
-        case .newFolder:
-            let location = browseState.path.isEmpty ? "Root" : "/\(browseState.path)"
-            return "Creates a folder inside \(location)."
-        case .rename(let path):
-            return "Currently at \(path)."
-        }
-    }
-
-    func confirmNamePrompt() {
-        guard isNamePromptValid, let prompt = namePrompt else { return }
-        let trimmed = namePromptText.trimmingCharacters(in: .whitespacesAndNewlines)
-        namePrompt = nil
-        namePromptText = ""
-        switch prompt.kind {
-        case .newFolder:
-            container.browseStateHolder.createDirectory(name: trimmed)
-        case .rename(let path):
-            let parent: String
-            if let slash = path.lastIndex(of: "/") {
-                parent = String(path[..<slash])
-            } else {
-                parent = ""
-            }
-            let destination = parent.isEmpty ? trimmed : "\(parent)/\(trimmed)"
-            if destination != path {
-                container.browseStateHolder.rename(path: path, destination: destination)
-            }
-        }
-    }
-
-    func requestDelete(path: String) {
-        deletePrompt = BrowseDeletePrompt(path: path)
-    }
-
-    func confirmDeletePrompt(_ prompt: BrowseDeletePrompt) {
-        deletePrompt = nil
-        container.browseStateHolder.delete(path: prompt.path)
-    }
-
-    func cancelDeletePrompt() {
-        deletePrompt = nil
-    }
-
-    func extractArchive(path: String) {
-        container.browseStateHolder.extractArchive(path: path)
-    }
-
-    func downloadArchive(path: String, name: String) {
-        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            notice = "Archive download failed: Documents directory is unavailable"
-            return
-        }
-        let fallback = path.split(separator: "/").last.map(String.init) ?? "archive"
-        let baseName = safeFileName(name: name.isEmpty ? fallback : name, fallback: "archive")
-        let archiveName = baseName.lowercased().hasSuffix(".zip") ? baseName : "\(baseName).zip"
-        let target = documents.appendingPathComponent(archiveName).path
-        notice = "Downloading \(archiveName)…"
-
-        Task { @MainActor in
-            _ = try? await container.downloadManager.enqueue(
-                serverPath: path,
-                targetPath: target,
-                filename: archiveName,
-                destinationLabel: "Documents",
-                totalBytes: Int64(0),
-                archive: true,
-                ephemeral: false,
-                preview: false
-            )
-            container.downloadManager.start()
-        }
-    }
-
     func onServerUrlChange(_ value: String) {
         loginStateHolder.onServerUrlChange(value: value)
     }
@@ -908,11 +832,15 @@ final class AppViewModel: ObservableObject {
         closeMediaPlayer()
         notice = nil
         showingUploadImporter = false
+        uploadConflicts = []
+        resetBulkState()
         libraryPrompt = nil
         pendingTrashRestore = nil
         namePrompt = nil
         namePromptText = ""
         deletePrompt = nil
+        moveRequest = nil
+        diskSpace = nil
         externalOpenPrompt = nil
         selectedTab = .files
         librarySection = .favourites
@@ -986,253 +914,6 @@ final class AppViewModel: ObservableObject {
             refresh()
             refreshLibrary()
         }
-    }
-
-    // MARK: - Uploads
-
-    func presentUploadImporter() {
-        showingUploadImporter = true
-    }
-
-    /// Copies picked documents into the app sandbox, queues them for the current
-    /// browse directory, starts processing, and submits the background continuation task.
-    func enqueueUploads(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        // Capture the current browse directory once for the whole batch.
-        let targetDirectory = container.browseStateHolder.state.value.path
-
-        Task { @MainActor in
-            var queued = 0
-            var lastFailure: String?
-            for url in urls {
-                do {
-                    let localURL = try await copyToUploadSandbox(url)
-                    let result = try await container.uploadManager.enqueue(
-                        localPath: localURL.path,
-                        destination: targetDirectory
-                    )
-                    if uploadTaskValue(result) != nil {
-                        queued += 1
-                    } else {
-                        lastFailure = failureMessage(result) ?? "Unknown error"
-                        try? FileManager.default.removeItem(at: localURL.deletingLastPathComponent())
-                    }
-                } catch {
-                    lastFailure = error.localizedDescription
-                }
-            }
-
-            if queued > 0 {
-                if let lastFailure {
-                    notice = "Queued \(queued) file(s); last error: \(lastFailure)"
-                } else {
-                    notice = queued == 1 ? "Queued 1 file" : "Queued \(queued) files"
-                }
-                container.uploadManager.start()
-                UploadScheduler.shared.schedule()
-            } else if let lastFailure {
-                notice = "Upload failed: \(lastFailure)"
-            }
-        }
-    }
-
-    /// Copies a security-scoped picker URL into Application Support and returns the
-    /// sandboxed file URL. The copy runs off the main actor so large files do not jank UI.
-    private func copyToUploadSandbox(_ source: URL) async throws -> URL {
-        try await Task.detached(priority: .userInitiated) {
-            let fileManager = FileManager.default
-            let base = try uploadSandboxDirectory()
-            let scoped = source.startAccessingSecurityScopedResource()
-            defer {
-                if scoped { source.stopAccessingSecurityScopedResource() }
-            }
-
-            let name = source.lastPathComponent.isEmpty ? "upload.bin" : source.lastPathComponent
-            let folder = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-            let target = folder.appendingPathComponent(name)
-            do {
-                try fileManager.copyItem(at: source, to: target)
-                return target
-            } catch {
-                try? fileManager.removeItem(at: folder)
-                throw error
-            }
-        }.value
-    }
-
-    func retryUpload(id: String) {
-        Task { @MainActor in
-            try? await container.uploadManager.retry(id: id)
-            container.uploadManager.start()
-            UploadScheduler.shared.schedule()
-        }
-    }
-
-    func removeUpload(id: String) {
-        Task { @MainActor in
-            try? await container.uploadManager.remove(id: id)
-        }
-    }
-
-    // MARK: - Library
-
-    func refreshLibrary() {
-        container.libraryStateHolder.refresh()
-    }
-
-    func toggleFavorite(path: String, announce: Bool = false) {
-        let wasFavourite = libraryState.favorites.contains(path)
-        container.libraryStateHolder.toggleFavorite(path: path)
-        FoundryHaptics.light()
-        if announce {
-            let name = foundryBasename(path)
-            notice = wasFavourite ? "Removed \(name) from favourites" : "Added \(name) to favourites"
-        }
-    }
-
-    func loadVersions(path: String) {
-        container.libraryStateHolder.loadVersions(path: path)
-    }
-
-    /// "Version history" from the file actions sheet: switches to Library → Versions
-    /// with the path filled in and loaded.
-    func openVersionHistory(path: String) {
-        pendingTrashRestore = nil
-        libraryPrompt = nil
-        versionsLookupPath = path
-        librarySection = .versions
-        selectedTab = .library
-        container.libraryStateHolder.loadVersions(path: path)
-    }
-
-    /// Loads versions for the path currently typed in the Versions lookup field.
-    func loadVersionsFromLookup() {
-        let trimmed = versionsLookupPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        container.libraryStateHolder.loadVersions(path: trimmed)
-    }
-
-    /// Opens a favourite/recent path from Library: the current listing is checked first, then
-    /// the parent directory is loaded and the item is opened using its real type
-    /// (folder navigates in; text/image/video/audio open their viewer; other files download).
-    func openFromLibrary(path: String) {
-        container.browseStateHolder.clearSearch()
-        let normalizedTarget = foundryNormalizedPath(path)
-        if let entry = browseState.items.first(where: { foundryNormalizedPath($0.path) == normalizedTarget }) {
-            pendingLibraryOpen = nil
-            performPrimaryAction(on: FileActionTarget(entry: entry))
-            selectedTab = .files
-            return
-        }
-        pendingLibraryOpen = path
-        selectedTab = .files
-        container.browseStateHolder.open(path: foundryNormalizedPath(foundryParentPath(path)))
-    }
-
-    private func handlePendingLibraryOpen(_ state: BrowseUiState) {
-        guard let target = pendingLibraryOpen, !state.loading else { return }
-        let parent = foundryNormalizedPath(foundryParentPath(target))
-        guard foundryNormalizedPath(state.path) == parent else { return }
-        pendingLibraryOpen = nil
-        if state.error != nil { return }
-        let normalizedTarget = foundryNormalizedPath(target)
-        if let entry = state.items.first(where: { foundryNormalizedPath($0.path) == normalizedTarget }) {
-            performPrimaryAction(on: FileActionTarget(entry: entry))
-        } else {
-            notice = "Couldn't find \(target)"
-        }
-    }
-
-    /// Starts a trash restore without renaming. If the shared state holder publishes a
-    /// failure, `observeLibraryState` offers the rename fallback.
-    func restoreTrash(id: Int64, originalPath: String) {
-        libraryPrompt = nil
-        pendingTrashRestore = PendingTrashRestore(
-            id: id,
-            originalPath: originalPath,
-            baselineError: libraryState.error,
-            prompted: false
-        )
-        container.libraryStateHolder.restoreTrash(id: id, rename: false)
-    }
-
-    func requestPurgeTrash(id: Int64, originalPath: String) {
-        libraryPrompt = LibraryPrompt(
-            title: "Delete forever?",
-            message: "“\(originalPath)” will be permanently deleted. This cannot be undone.",
-            confirmTitle: "Delete forever",
-            confirmIsDestructive: true,
-            action: .purgeTrash(trashId: id, name: foundryBasename(originalPath))
-        )
-    }
-
-    func requestRestoreVersion(id: Int64, version: Int64, path: String) {
-        libraryPrompt = LibraryPrompt(
-            title: "Restore this version?",
-            message: "“\(path)” will be replaced by version v\(version). The current copy stays in history.",
-            confirmTitle: "Restore",
-            confirmIsDestructive: false,
-            action: .restoreVersion(versionId: id, version: version)
-        )
-    }
-
-    func confirmLibraryPrompt(_ prompt: LibraryPrompt) {
-        libraryPrompt = nil
-        switch prompt.action {
-        case .restoreTrashRenamed(let trashId):
-            if var pending = pendingTrashRestore, pending.id == trashId {
-                pending.prompted = true
-                pending.baselineError = libraryState.error
-                pendingTrashRestore = pending
-            }
-            container.libraryStateHolder.restoreTrash(id: trashId, rename: true)
-        case .purgeTrash(let trashId, let name):
-            container.libraryStateHolder.purgeTrash(id: trashId)
-            notice = "Deleted \(name) forever"
-        case .restoreVersion(let versionId, let version):
-            container.libraryStateHolder.restoreVersion(id: versionId)
-            notice = "Restored version v\(version)"
-        }
-    }
-
-    func cancelLibraryPrompt() {
-        libraryPrompt = nil
-        pendingTrashRestore = nil
-        if libraryState.error != nil {
-            // LibraryStateHolder does not have a clearError intent; refresh resets `error`
-            // so the next failed restore publishes a fresh state update.
-            container.libraryStateHolder.refresh()
-        }
-    }
-
-    /// LibraryUiState carries only a human-readable error string (no error code), so
-    /// any failed restore is treated as a possible path conflict and offers a rename.
-    private func handlePendingTrashRestore(_ state: LibraryUiState) {
-        guard var pending = pendingTrashRestore else { return }
-        let stillInTrash = state.trash.contains { entry in entry.id == pending.id }
-        if !stillInTrash {
-            // Restored successfully (the trash list refreshed without this entry).
-            pendingTrashRestore = nil
-            notice = "Restored \(foundryBasename(pending.originalPath))"
-            if state.error != nil {
-                // Clear the stale error left by the earlier conflict response.
-                container.libraryStateHolder.refresh()
-            }
-            return
-        }
-        guard !pending.prompted, !state.loading, let error = state.error, error != pending.baselineError else {
-            return
-        }
-        pending.prompted = true
-        pendingTrashRestore = pending
-        libraryPrompt = LibraryPrompt(
-            title: "Restore conflict",
-            message: "Restoring “\(pending.originalPath)” failed: \(error)\n\nRestore it with a new name instead?",
-            confirmTitle: "Restore with new name",
-            confirmIsDestructive: false,
-            action: .restoreTrashRenamed(trashId: pending.id)
-        )
     }
 
     // MARK: - Entry taps and viewers
@@ -1925,12 +1606,12 @@ final class AppViewModel: ObservableObject {
         return success.value as? KotlinByteArray
     }
 
-    private func uploadTaskValue(_ result: AppResult) -> UploadTask? {
+    func uploadTaskValue(_ result: AppResult) -> UploadTask? {
         guard let success = result as? AppResultSuccess<AnyObject> else { return nil }
         return success.value as? UploadTask
     }
 
-    private func failureMessage(_ result: AppResult) -> String? {
+    func failureMessage(_ result: AppResult) -> String? {
         guard let failure = result as? AppResultFailure else { return nil }
         return message(for: failure.error)
     }
@@ -1942,7 +1623,7 @@ final class AppViewModel: ObservableObject {
         return http.status == 412
     }
 
-    private func message(for error: AppError) -> String {
+    func message(for error: AppError) -> String {
         if let network = error as? AppErrorNetwork { return network.message }
         if let http = error as? AppErrorHttp {
             if http.status == 412 {

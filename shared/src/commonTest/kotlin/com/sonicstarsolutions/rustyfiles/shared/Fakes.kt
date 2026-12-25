@@ -107,7 +107,8 @@ internal class FakeCache : FileCache, SyncStateStore {
         affected.forEach { (path, entry) ->
             nodes.remove(path)
             val moved = newPath + path.removePrefix(oldPath)
-            nodes[moved] = entry.copy(path = moved)
+            val name = if (path == oldPath) newPath.substringAfterLast('/') else entry.name
+            nodes[moved] = entry.copy(path = moved, name = name)
         }
     }
 
@@ -128,7 +129,16 @@ internal class FakeCache : FileCache, SyncStateStore {
         cursorValue = cursor
     }
 
+    val walkedFolders = mutableMapOf<String, String>()
+
+    override suspend fun walked(path: String): String? = walkedFolders[path]
+
+    override suspend fun setWalked(path: String, modified: String) {
+        walkedFolders[path] = modified
+    }
+
     override suspend fun clearState() {
+        walkedFolders.clear()
         cursorValue = 0
     }
 }

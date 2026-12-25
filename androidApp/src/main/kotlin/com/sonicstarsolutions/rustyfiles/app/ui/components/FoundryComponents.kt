@@ -1,5 +1,7 @@
 package com.sonicstarsolutions.rustyfiles.app.ui.components
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -571,6 +573,11 @@ fun LedgerRow(
     tileSize: Dp = 36.dp,
     minHeight: Dp = 68.dp,
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
+    secondMetaAnnotated: AnnotatedString? = null,
+    onLongClick: (() -> Unit)? = null,
+    /** Not null while selecting: a check mark replaces the tile. */
+    selected: Boolean? = null,
 ) {
     val colors = FoundryTheme.colors
     val type = FoundryTheme.type
@@ -581,16 +588,28 @@ fun LedgerRow(
                     .fillMaxWidth()
                     .heightIn(min = minHeight)
                     .then(
-                        if (onClick != null) {
-                            Modifier.clickable(role = Role.Button, onClick = onClick)
-                        } else {
-                            Modifier
+                        when {
+                            onClick == null -> Modifier
+                            selected != null -> Modifier.toggleable(value = selected, role = Role.Checkbox) { onClick() }
+                            else -> Modifier.combinedClickable(
+                                role = Role.Button,
+                                onLongClickLabel = if (onLongClick != null) "Select" else null,
+                                onLongClick = onLongClick,
+                                onClick = onClick,
+                            )
                         },
                     )
+                    .background(if (selected == true) colors.accentTint else Color.Transparent)
                     .padding(start = 16.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TypeTile(kind = kind, size = tileSize)
+                if (selected != null) {
+                    SelectionMark(selected, tileSize)
+                } else if (leading != null) {
+                    leading()
+                } else {
+                    TypeTile(kind = kind, size = tileSize)
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -617,6 +636,14 @@ fun LedgerRow(
                             text = metaAnnotated ?: AnnotatedString(meta),
                             style = type.rowMeta.copy(color = colors.inkSecondary),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (secondMetaAnnotated != null) {
+                        Text(
+                            text = secondMetaAnnotated,
+                            style = type.rowMeta.copy(color = colors.inkSecondary),
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -662,6 +689,24 @@ fun LedgerRow(
         Box(modifier) { body() }
     } else {
         body()
+    }
+}
+
+/** Check circle shown in selection mode. */
+@Composable
+fun SelectionMark(selected: Boolean, size: Dp = 36.dp) {
+    val colors = FoundryTheme.colors
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (selected) colors.accent else colors.surface)
+                .border(1.5.dp, if (selected) colors.accent else colors.ruleStrong, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Icon(FoundryIcons.Check, null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
+        }
     }
 }
 

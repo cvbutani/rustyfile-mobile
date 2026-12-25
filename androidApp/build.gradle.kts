@@ -104,4 +104,6 @@ dependencies {
     // Background sync (Phase 3) and foreground transfers (Phase 4). Declared now so the dependency
     // is part of the scaffold; nothing is wired up yet.
     implementation(libs.androidx.work.runtime.ktx)
+
+    testImplementation(libs.junit)
 }

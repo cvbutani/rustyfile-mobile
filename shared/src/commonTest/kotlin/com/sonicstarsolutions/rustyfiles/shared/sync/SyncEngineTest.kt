@@ -190,6 +190,229 @@ class SyncEngineTest {
         assertEquals(2, calls)
     }
 
+    /** Serves [tree] (parent path to direct children) plus one journal row. */
+    private fun treeServer(
+        tree: Map<String, List<FileEntryDto>>,
+        path: String,
+        kind: String = "modified",
+        oldPath: String? = null,
+    ): MockRequestHandler = { request ->
+        val requested = request.url.encodedPath.removePrefix("/api/fs").removePrefix("/")
+        val old = oldPath?.let { "\"$it\"" } ?: "null"
+        val children = tree[requested]
+        val file = tree.values.flatten().firstOrNull { it.path == requested && !it.isDir }
+        when {
+            request.url.encodedPath == "/api/changes" -> json(
+                """{"changes":[{"id":5,"path":"$path","kind":"$kind","old_path":$old,"ts":1}],"next_cursor":5,"has_more":false,"reset":false}""",
+            )
+            children != null -> json(listing(*children.toTypedArray()))
+            file != null -> json(fileInfo(file.path))
+            else -> json("""{"error":"Not found"}""", HttpStatusCode.NotFound)
+        }
+    }
+
+    @Test
+    fun aNewFolderIsCachedItself() = runTest {
+        val tree = mapOf("" to listOf(entry("new", isDir = true)), "new" to emptyList())
+        val (sync, cache) = engine(handler = treeServer(tree, "new", kind = "created"))
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertEquals(setOf("new"), cache.nodes.keys)
+    }
+
+    @Test
+    fun aTreeMovedInOutsideTheApiIsWalked() = runTest {
+        // The watcher journals only the top of a moved tree.
+        val tree = mapOf(
+            "" to listOf(entry("top", isDir = true)),
+            "top" to listOf(entry("top/a.txt"), entry("top/sub", isDir = true)),
+            "top/sub" to listOf(entry("top/sub/deep", isDir = true)),
+            "top/sub/deep" to listOf(entry("top/sub/deep/b.txt")),
+        )
+        val (sync, cache) = engine(handler = treeServer(tree, "top"))
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertEquals(
+            setOf("top", "top/a.txt", "top/sub", "top/sub/deep", "top/sub/deep/b.txt"),
+            cache.nodes.keys,
+        )
+    }
+
+    @Test
+    fun refreshingAFolderDropsVanishedSubtrees() = runTest {
+        val cache = FakeCache().apply {
+            listOf(entry("dir", isDir = true), entry("dir/old", isDir = true), entry("dir/old/a.txt"))
+                .forEach { nodes[it.path] = it }
+        }
+        val tree = mapOf("" to listOf(entry("dir", isDir = true)), "dir" to emptyList())
+        val (sync, _) = engine(cache, treeServer(tree, "dir"))
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertEquals(setOf("dir"), cache.nodes.keys)
+    }
+
+    @Test
+    fun aFileInAnUnknownFolderCachesTheFolderToo() = runTest {
+        val tree = mapOf(
+            "" to listOf(entry("a", isDir = true)),
+            "a" to listOf(entry("a/b", isDir = true)),
+            "a/b" to listOf(entry("a/b/c.txt")),
+        )
+        val (sync, cache) = engine(handler = treeServer(tree, "a/b/c.txt"))
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertEquals(setOf("a", "a/b", "a/b/c.txt"), cache.nodes.keys)
+    }
+
+    @Test
+    fun renamingAnUncachedFolderFetchesIt() = runTest {
+        val tree = mapOf("" to listOf(entry("new", isDir = true)), "new" to listOf(entry("new/a.txt")))
+        val (sync, cache) = engine(handler = treeServer(tree, "new", kind = "renamed", oldPath = "old"))
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertEquals(setOf("new", "new/a.txt"), cache.nodes.keys)
+    }
+
+    @Test
+    fun renamingAFolderRenamesItsEntry() = runTest {
+        val cache = FakeCache().apply { nodes["old"] = entry("old", isDir = true) }
+        val (sync, _) = engine(cache, treeServer(emptyMap(), "new", kind = "renamed", oldPath = "old"))
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertEquals("new", cache.nodes.getValue("new").name)
+    }
+
+    /** [server], except that listing [path] fails with [status]. */
+    private fun failingListing(
+        path: String,
+        status: HttpStatusCode,
+        server: MockRequestHandler,
+    ): MockRequestHandler = { request ->
+        if (request.url.encodedPath == "/api/fs/$path") {
+            json("""{"error":"nope"}""", status)
+        } else {
+            server(request)
+        }
+    }
+
+    private val lockedTree = mapOf(
+        "" to listOf(entry("top", isDir = true)),
+        "top" to listOf(entry("top/locked", isDir = true), entry("top/a.txt")),
+    )
+
+    @Test
+    fun anUnlistableSubfolderIsSkipped() = runTest {
+        val server = failingListing("top/locked", HttpStatusCode.InternalServerError, treeServer(lockedTree, "top"))
+        val (sync, cache) = engine(handler = server)
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertEquals(setOf("top", "top/a.txt"), cache.nodes.keys)
+        assertEquals(5, cache.cursor())
+    }
+
+    @Test
+    fun aChangeToAnUnlistableFolderDoesNotBlockTheCursor() = runTest {
+        val server = failingListing(
+            "top/locked",
+            HttpStatusCode.InternalServerError,
+            treeServer(lockedTree, "top/locked"),
+        )
+        val (sync, cache) = engine(handler = server)
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertFalse(cache.nodes.containsKey("top/locked"))
+        assertEquals(5, cache.cursor())
+    }
+
+    @Test
+    fun rateLimitsAndExpiredTokensStillStopTheSync() = runTest {
+        for (status in listOf(HttpStatusCode.TooManyRequests, HttpStatusCode.Unauthorized)) {
+            val server = failingListing("top/locked", status, treeServer(lockedTree, "top"))
+            val (sync, cache) = engine(handler = server)
+
+            assertIs<AppResult.Failure>(sync.sync())
+            assertEquals(0, cache.cursor())
+        }
+    }
+
+    @Test
+    fun aFullSyncSkipsAnUnlistableFolder() = runTest {
+        val server = treeServer(lockedTree, "top")
+        val (sync, cache) = engine(
+            handler = failingListing("top/locked", HttpStatusCode.InternalServerError) { request ->
+                if (request.url.encodedPath == "/api/changes") {
+                    json(changesPage(nextCursor = 42, reset = true))
+                } else {
+                    server(request)
+                }
+            },
+        )
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertEquals(setOf("top", "top/a.txt"), cache.nodes.keys)
+        assertEquals(42, cache.cursor())
+    }
+
+    @Test
+    fun aSubfolderSeenOnlyByBrowsingIsStillWalked() = runTest {
+        val tree = mapOf(
+            "" to listOf(entry("top", isDir = true)),
+            "top" to listOf(entry("top/sub", isDir = true)),
+            "top/sub" to listOf(entry("top/sub/b.txt")),
+        )
+        // Browsing "top" cached the subfolder's entry, but not what is in it.
+        val cache = FakeCache().apply {
+            listOf(entry("top", isDir = true), entry("top/sub", isDir = true)).forEach { nodes[it.path] = it }
+        }
+        val (sync, _) = engine(cache, treeServer(tree, "top"))
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertTrue(cache.nodes.containsKey("top/sub/b.txt"))
+    }
+
+    @Test
+    fun foldersAreListedWholeSoADeleteCannotShiftAPage() = runTest {
+        val limits = mutableListOf<String?>()
+        val server = treeServer(lockedTree + ("top/locked" to emptyList()), "top")
+        val (sync, _) = engine { request ->
+            if (request.url.encodedPath.startsWith("/api/fs")) limits += request.url.parameters["limit"]
+            server(request)
+        }
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertTrue(limits.isNotEmpty())
+        assertTrue(limits.all { it == null }, "limits=$limits")
+    }
+
+    @Test
+    fun aTruncatedListingRemovesNothing() = runTest {
+        val cache = FakeCache().apply {
+            listOf(entry("dir", isDir = true), entry("dir/beyond.txt")).forEach { nodes[it.path] = it }
+        }
+        val (sync, _) = engine(cache) { request ->
+            if (request.url.encodedPath == "/api/changes") {
+                json(changesPage(5L to "dir", nextCursor = 5))
+            } else {
+                json("""{"path":"dir","items":[],"truncated":true}""")
+            }
+        }
+
+        assertIs<AppResult.Success<SyncOutcome>>(sync.sync())
+
+        assertTrue(cache.nodes.containsKey("dir/beyond.txt"))
+    }
+
     @Test
     fun errorStopsTheSyncWithoutAdvancingTheCursor() = runTest {
         val cache = FakeCache().apply { cursorValue = 5 }

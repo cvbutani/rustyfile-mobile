@@ -33,6 +33,14 @@ struct LibraryView: View {
                     .padding(.horizontal, gutter)
             }
 
+            if let total = viewModel.diskSpace?.diskTotalBytes?.int64Value,
+               let free = viewModel.diskSpace?.diskFreeBytes?.int64Value,
+               total > 0 {
+                FoundryStorageMeter(free: free, total: total)
+                    .frame(maxWidth: FoundryMetrics.ledgerMaxWidth)
+                    .padding(.horizontal, gutter)
+            }
+
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let error = state.error, !error.isEmpty {
@@ -46,13 +54,35 @@ struct LibraryView: View {
             }
             .refreshable {
                 viewModel.refreshLibrary()
+                await viewModel.refreshDiskSpace()
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if viewModel.librarySection == .trash && viewModel.selectedTrashIds != nil {
+                trashSelectionBar
+            }
+        }
+        .confirmationDialog(
+            "Delete forever?",
+            isPresented: emptyTrashBinding,
+            titleVisibility: .visible,
+            presenting: viewModel.emptyTrashPrompt
+        ) { _ in
+            Button("Empty trash", role: .destructive) { viewModel.emptyTrash() }
+            Button("Cancel", role: .cancel) {}
+        } message: { count in
+            Text("Everything in the trash (\(viewModel.itemCount(count))) will be permanently deleted. This cannot be undone.")
+        }
+        .onChange(of: viewModel.librarySection) { section in
+            viewModel.selectedTrashIds = nil
+            if section != .versions { viewModel.refreshLibrary() }
         }
         .background(Color.foundryGround.ignoresSafeArea())
         .navigationTitle("Library")
         .foundryScreenTitle()
         .task {
             viewModel.refreshLibrary()
+            await viewModel.refreshDiskSpace()
         }
         .task(id: state.versionsPath) {
             if let loaded = state.versionsPath, !loaded.isEmpty {
@@ -241,6 +271,16 @@ struct LibraryView: View {
                 leadingInset: 16,
                 trailingInset: 16
             )
+            HStack {
+                FoundryButton(title: viewModel.selectedTrashIds == nil ? "Select" : "Done", variant: .text) {
+                    viewModel.selectedTrashIds = viewModel.selectedTrashIds == nil ? [] : nil
+                }
+                Spacer()
+                FoundryButton(title: "Empty trash", variant: .dangerText) {
+                    viewModel.emptyTrashPrompt = state.trash.count
+                }
+                .disabled(viewModel.bulkBusy != nil)
+            }
             ForEach(state.trash, id: \.id) { entry in
                 trashRow(entry)
             }
@@ -256,12 +296,25 @@ struct LibraryView: View {
             .map { formatBytes($0) } ?? formatBytes(0)
         let kind = FoundryFileKind.classify(name: name, isDir: entry.isDir, mimeType: nil)
         let meta = "\(entry.isDir ? "Folder" : sizeText) · Deleted \(formatTimestamp(entry.trashedAt))"
+        let selected = viewModel.selectedTrashIds?.contains(entry.id)
         return FoundrySimpleRow(
             kind: kind,
             name: name,
             metaLines: [entry.originalPath, meta],
-            tappable: false
+            tappable: selected != nil,
+            onTap: { viewModel.toggleTrashSelection(entry.id) }
         ) {
+            if let selected {
+                Button {
+                    viewModel.toggleTrashSelection(entry.id)
+                } label: {
+                    SelectionMark(selected: selected)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Select \(name)")
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            } else {
             HStack(spacing: 0) {
                 FoundryIconButton(
                     systemImage: "arrow.counterclockwise",
@@ -279,7 +332,54 @@ struct LibraryView: View {
                     action: { viewModel.requestPurgeTrash(id: entry.id, originalPath: entry.originalPath) }
                 )
             }
+            }
         }
+    }
+
+    private var trashSelectionBar: some View {
+        let count = viewModel.selectedTrashEntries.count
+        return HStack {
+            Text("\(count) selected")
+                .font(FoundryType.mono(12, weight: .medium, relativeTo: .caption))
+                .foregroundStyle(Color.foundryInkSecondary)
+            Spacer()
+            FoundryButton(title: "Select all", variant: .text) {
+                viewModel.selectedTrashIds = Set(state.trash.map { $0.id })
+            }
+            FoundryButton(title: "Restore", variant: .primary) {
+                viewModel.restorePrompt = viewModel.selectedTrashEntries
+            }
+            .disabled(count == 0 || viewModel.bulkBusy != nil)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.foundrySurface)
+        .confirmationDialog(
+            "Restore items?",
+            isPresented: restoreBinding,
+            titleVisibility: .visible,
+            presenting: viewModel.restorePrompt
+        ) { entries in
+            Button("Restore") { viewModel.restoreItems(entries, rename: false) }
+            Button("Restore, renaming taken names") { viewModel.restoreItems(entries, rename: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { entries in
+            Text("\(viewModel.itemCount(entries.count)) will return to where they were.")
+        }
+    }
+
+    private var restoreBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.restorePrompt != nil },
+            set: { if !$0 { viewModel.restorePrompt = nil } }
+        )
+    }
+
+    private var emptyTrashBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.emptyTrashPrompt != nil },
+            set: { if !$0 { viewModel.emptyTrashPrompt = nil } }
+        )
     }
 
     // MARK: Versions
@@ -391,9 +491,9 @@ struct LibraryView: View {
                     leadingInset: 16,
                     trailingInset: 16
                 )
-                let newestVersion = state.versions.map { $0.version }.max()
+                // The server lists prior copies only, so none of these is the current file.
                 ForEach(state.versions, id: \.id) { version in
-                    versionRow(version, isCurrent: version.version == newestVersion)
+                    versionRow(version)
                 }
             }
         } else {
@@ -409,25 +509,20 @@ struct LibraryView: View {
         }
     }
 
-    private func versionRow(_ version: VersionDto, isCurrent: Bool) -> some View {
+    private func versionRow(_ version: VersionDto) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Text("v\(version.version)")
                 .font(FoundryType.display(25, weight: .semibold, relativeTo: .title3))
-                .foregroundStyle(isCurrent ? Color.foundryAccent : Color.foundryInk)
+                .foregroundStyle(Color.foundryInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: 48, alignment: .leading)
                 .accessibilityLabel("Version \(version.version)")
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(formatBytes(version.sizeBytes))
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.foundryInk)
-                    if isCurrent {
-                        FoundryCurrentTag()
-                    }
-                }
+                Text(formatBytes(version.sizeBytes))
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.foundryInk)
                 Text(formatTimestamp(version.createdAt))
                     .font(FoundryType.mono(11.5, relativeTo: .caption))
                     .foregroundStyle(Color.foundryInkSecondary)
@@ -436,20 +531,18 @@ struct LibraryView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !isCurrent {
-                Button {
-                    viewModel.requestRestoreVersion(id: version.id, version: version.version, path: version.path)
-                } label: {
-                    Text("Restore")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.foundryAccent)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .padding(.horizontal, 4)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(FoundryPressStyle(pressedBackground: .foundryAccentTint, cornerRadius: 10))
-                .accessibilityLabel("Restore version \(version.version)")
+            Button {
+                viewModel.requestRestoreVersion(id: version.id, version: version.version, path: version.path)
+            } label: {
+                Text("Restore")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.foundryAccent)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(FoundryPressStyle(pressedBackground: .foundryAccentTint, cornerRadius: 10))
+            .accessibilityLabel("Restore version \(version.version)")
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
