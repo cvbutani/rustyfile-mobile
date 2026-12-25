@@ -62,7 +62,7 @@ import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.RustyFileTheme
 import com.sonicstarsolutions.rustyfiles.shared.presentation.login.LoginUiState
 
-private const val SERVER_REPO_URL = "https://github.com/cvbutani/RustyFile"
+private const val SERVER_REPO_URL = "https://github.com/cvbutani/RustyDrive"
 
 @Composable
 fun LoginRoute(
@@ -143,7 +143,7 @@ fun LoginScreen(
                         ConnectTitle(compact = titleCompact)
                         Spacer(Modifier.height(14.dp))
                         Text(
-                            text = "Point RustyFiles at the server you run. Your token is checked once, then stored on this device.",
+                            text = "Point RustyDrive at the server you run. Your token is checked once, then stored on this device.",
                             style = type.lead.copy(color = colors.inkSecondary),
                             modifier = Modifier.widthIn(max = 330.dp),
                         )
@@ -187,7 +187,7 @@ fun LoginScreen(
                 ConnectTitle(compact = false)
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "Point RustyFiles at the server you run. Your token is checked once, then stored on this device.",
+                    text = "Point RustyDrive at the server you run. Your token is checked once, then stored on this device.",
                     style = type.lead.copy(color = colors.inkSecondary),
                     modifier = Modifier.widthIn(max = 330.dp),
                 )
@@ -222,7 +222,7 @@ private fun BrandRow() {
         FoundryEmblem(size = 46.dp)
         Spacer(Modifier.width(11.dp))
         Text(
-            text = "RUSTYFILES",
+            text = "RUSTYDRIVE",
             style = FoundryTheme.type.wordmark.copy(color = colors.ink),
         )
     }
@@ -255,7 +255,7 @@ private fun ServerRepoLink() {
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
-            text = "No server yet? Get RustyFile on GitHub",
+            text = "No server yet? Get RustyDrive on GitHub",
             style = FoundryTheme.type.body.copy(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -304,7 +304,7 @@ private fun ConnectForm(
         Banner(
             kind = BannerKind.Error,
             title = "Couldn't reach that server.",
-            body = "Check the address and that RustyFiles is running, then try again.",
+            body = "Check the address and that RustyDrive is running, then try again.",
             detail = error,
             modifier = Modifier.padding(bottom = 14.dp),
         )
@@ -377,7 +377,7 @@ private fun ConnectForm(
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = "Create a token in the RustyFile web UI:",
+            text = "Create a token in the RustyDrive web UI:",
             style = type.body.copy(fontSize = 12.5.sp, color = colors.inkSecondary),
         )
     }

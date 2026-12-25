@@ -54,7 +54,7 @@ private val EXPIRY_CHOICES = listOf("Never" to 0, "1 day" to 24, "7 days" to 168
 /** A link opens files to whoever holds it, so keyboards must not show it in previews. */
 private fun copyLink(context: Context, link: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clip = ClipData.newPlainText("RustyFiles share link", link)
+    val clip = ClipData.newPlainText("RustyDrive share link", link)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         clip.description.extras = PersistableBundle().apply {
             putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
