@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.RustyFile" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.RustyDrive" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/foundry_ground</item>
     </style>
 </resources>

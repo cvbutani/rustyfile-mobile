@@ -48,7 +48,7 @@ internal fun BrowseDialogs(
     dialogs.externalOpenTarget?.let { target ->
         FoundryConfirmDialog(
             title = "Open in another app?",
-            body = "${target.name} will be downloaded to this device and opened in an app outside RustyFiles. That app may access the file.",
+            body = "${target.name} will be downloaded to this device and opened in an app outside RustyDrive. That app may access the file.",
             confirmLabel = "Open externally",
             onConfirm = {
                 dialogs.externalOpenTarget = null

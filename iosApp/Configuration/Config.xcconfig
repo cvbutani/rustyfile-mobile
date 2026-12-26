@@ -2,7 +2,7 @@
 // The iOS Simulator builds with an empty TEAM_ID (automatic signing, no team required).
 TEAM_ID=P64Y96A82K
 BUNDLE_ID=com.sonicstarsolutions.rustyfiles.app
-APP_NAME=RustyFiles
+APP_NAME=RustyDrive
 
 // Single-sourced version/build number. The file lives at the repository root and is shared with
 // the Android app (androidApp/build.gradle.kts) and the release workflows.

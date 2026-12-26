@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RustyFiles — Foundry prototype</title>
+<title>RustyDrive — Foundry prototype</title>
 <style>
 @font-face{font-family:'Barlow';font-style:normal;font-weight:400;font-display:swap;src:url('fonts/barlow-400.woff2') format('woff2')}
 @font-face{font-family:'Barlow';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/barlow-500.woff2') format('woff2')}
@@ -831,7 +831,7 @@ mark{background:var(--rust-soft);color:var(--rust);border-radius:2px;padding:0 1
     <div class="brand">
       <span class="stage-mark" aria-hidden="true">R</span>
       <div>
-        <div class="brand-name">RUSTYFILES</div>
+        <div class="brand-name">RUSTYDRIVE</div>
         <div class="brand-sub">Foundry · mobile mock</div>
       </div>
     </div>
@@ -932,17 +932,17 @@ const TREE = {
     {name:'release-notes-v2.4.md', path:'/release-notes-v2.4.md', size:6210, mime:'text/markdown', modified:'25 Nov'}
   ],
   '/projects': [
-    {name:'rustyfile', path:'/projects/rustyfile', isDir:true, count:5, modified:'2h ago'},
+    {name:'rustydrive', path:'/projects/rustydrive', isDir:true, count:5, modified:'2h ago'},
     {name:'mobile-app', path:'/projects/mobile-app', isDir:true, count:12, modified:'Yesterday'},
     {name:'roadmap.md', path:'/projects/roadmap.md', size:5210, mime:'text/markdown', modified:'3h ago'},
     {name:'budget-2026.xlsx', path:'/projects/budget-2026.xlsx', size:884736, mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', modified:'30 Nov'}
   ],
-  '/projects/rustyfile': [
-    {name:'README.md', path:'/projects/rustyfile/README.md', size:4301, mime:'text/markdown', modified:'2h ago'},
-    {name:'architecture.md', path:'/projects/rustyfile/architecture.md', size:9820, mime:'text/markdown', modified:'Yesterday'},
-    {name:'api-notes.md', path:'/projects/rustyfile/api-notes.md', size:6144, mime:'text/markdown', modified:'2 Dec'},
-    {name:'drop-01.png', path:'/projects/rustyfile/drop-01.png', size:1843200, mime:'image/png', modified:'2 Dec'},
-    {name:'changelog.md', path:'/projects/rustyfile/changelog.md', size:2731, mime:'text/markdown', modified:'29 Nov'}
+  '/projects/rustydrive': [
+    {name:'README.md', path:'/projects/rustydrive/README.md', size:4301, mime:'text/markdown', modified:'2h ago'},
+    {name:'architecture.md', path:'/projects/rustydrive/architecture.md', size:9820, mime:'text/markdown', modified:'Yesterday'},
+    {name:'api-notes.md', path:'/projects/rustydrive/api-notes.md', size:6144, mime:'text/markdown', modified:'2 Dec'},
+    {name:'drop-01.png', path:'/projects/rustydrive/drop-01.png', size:1843200, mime:'image/png', modified:'2 Dec'},
+    {name:'changelog.md', path:'/projects/rustydrive/changelog.md', size:2731, mime:'text/markdown', modified:'29 Nov'}
   ],
   '/projects/mobile-app': [
     {name:'ui-notes.md', path:'/projects/mobile-app/ui-notes.md', size:3280, mime:'text/markdown', modified:'Yesterday'},
@@ -964,9 +964,9 @@ const TREE = {
 };
 
 const TEXT = {
-  '/README.md': `# RustyFiles
+  '/README.md': `# RustyDrive
 
-Kotlin Multiplatform client for the RustyFile backend.
+Kotlin Multiplatform client for the RustyDrive backend.
 Shared logic: networking, auth, sync, transfers, storage.
 Native UI: Jetpack Compose on Android, SwiftUI on iOS.
 
@@ -984,9 +984,9 @@ Native UI: Jetpack Compose on Android, SwiftUI on iOS.
 - shared/    shared Kotlin logic and state holders
 - androidApp/  Compose UI, WorkManager workers
 - iosApp/    SwiftUI screens and view models`,
-  '/projects/rustyfile/README.md': `# RustyFiles
+  '/projects/rustydrive/README.md': `# RustyDrive
 
-Kotlin Multiplatform client for the RustyFile backend.
+Kotlin Multiplatform client for the RustyDrive backend.
 Shared logic: networking, auth, sync, transfers, storage.
 Native UI: Jetpack Compose on Android, SwiftUI on iOS.
 
@@ -999,7 +999,7 @@ Native UI: Jetpack Compose on Android, SwiftUI on iOS.
 - Text saves send If-Match with the ETag.
 - A 412 means the file changed elsewhere. Reopen before editing.
 - Uploads resume from the last acknowledged TUS chunk.`,
-  '/server-config.toml': `# RustyFile server — production
+  '/server-config.toml': `# RustyDrive server — production
 [server]
 host = "0.0.0.0"
 port = 8080
@@ -1010,10 +1010,10 @@ token_prefix = "rf_"
 session_days = 30
 
 [storage]
-root = "/srv/rustyfile/data"
+root = "/srv/rustydrive/data"
 trash_retention_days = 30
 version_retention = 20`,
-  '/projects/roadmap.md': `# RustyFiles — roadmap
+  '/projects/roadmap.md': `# RustyDrive — roadmap
 
 ## Now
 - Foundry visual system across Android and iOS
@@ -1028,24 +1028,24 @@ version_retention = 20`,
 ## Later
 - Share extensions for quick uploads
 - Optional biometric app lock`,
-  '/projects/rustyfile/architecture.md': `# Architecture
+  '/projects/rustydrive/architecture.md': `# Architecture
 
 UI screens observe shared StateFlow holders through SKIE on iOS.
-Repositories talk to the RustyFile HTTP API through Ktor.
+Repositories talk to the RustyDrive HTTP API through Ktor.
 
 - BrowseStateHolder: listing, pagination, search
 - LibraryStateHolder: favourites, recent, trash, versions
 - UploadManager: persisted TUS queue, chunk checksums
 
 The SQLDelight cache is updated by SyncEngine using /api/changes.`,
-  '/projects/rustyfile/api-notes.md': `# API notes
+  '/projects/rustydrive/api-notes.md': `# API notes
 
 GET  /api/fs?path=...          list a directory
 GET  /api/fs/search?q=...      search by name
 POST /api/fs?path=...          save text with If-Match
 GET  /api/fs/raw?path=...      raw bytes for images
 POST /api/uploads              create a TUS upload`,
-  '/projects/rustyfile/changelog.md': `# Changelog
+  '/projects/rustydrive/changelog.md': `# Changelog
 
 ## 0.6.0
 - Added Library: favourites, recent, trash, versions
@@ -1055,7 +1055,7 @@ POST /api/uploads              create a TUS upload`,
 ## 0.5.0
 - Text editor with ETag conflict detection
 - Image preview and file downloads`,
-  '/release-notes-v2.4.md': `# RustyFile 2.4
+  '/release-notes-v2.4.md': `# RustyDrive 2.4
 
 ## Highlights
 - Delta sync now replays from a persisted cursor.
@@ -1092,7 +1092,7 @@ const RECENT = [
   {path:'/chicago-dusk.jpg', kind:'Opened', ts:'Yesterday, 18:04'},
   {path:'/server-config.toml', kind:'Edited', ts:'Yesterday, 09:12'},
   {path:'/projects/roadmap.md', kind:'Edited', ts:'3 Dec, 16:40'},
-  {path:'/projects/rustyfile', kind:'Opened', ts:'2 Dec, 11:05'}
+  {path:'/projects/rustydrive', kind:'Opened', ts:'2 Dec, 11:05'}
 ];
 
 const README_DIRTY = TEXT['/README.md'].replace('- Uploads resume from the last acknowledged TUS chunk.', '- Uploads resume from the last acknowledged TUS chunk.\n- Queue progress must stay visible from Files.');
@@ -1100,7 +1100,7 @@ const README_DIRTY = TEXT['/README.md'].replace('- Uploads resume from the last 
 const META = {
   connect: {
     num:'01', title:'Connect',
-    purpose:'Point the app at a self-hosted RustyFile server and paste a personal API token. Nothing is stored until the server accepts both.',
+    purpose:'Point the app at a self-hosted RustyDrive server and paste a personal API token. Nothing is stored until the server accepts both.',
     moves:[
       'Cast emblem and condensed headline set the Foundry tone before any file appears.',
       'Token help opens a short sheet instead of sending the user out to a browser.',
@@ -1223,7 +1223,7 @@ function freshState(){
     imagePath:'/chicago-dusk.jpg',
     media:{ path:'/chicago-timelapse.mp4', kind:'video', state:'ready', playing:false, t:0, duration:24, timer:null },
     connect:{ serverUrl:'https://files.ironworks.dev', token:'rf_9c41f0e2b7a84d3e9a1c7e2f5b6d7K2M', showToken:false },
-    favorites:['/projects/rustyfile/README.md','/projects/roadmap.md','/design'],
+    favorites:['/projects/rustydrive/README.md','/projects/roadmap.md','/design'],
     trash:[
       {id:'t1', path:'/projects/old-draft.md', isDir:false, size:18240, trashedAt:'Yesterday'},
       {id:'t2', path:'/design/old-logo', isDir:true, size:null, trashedAt:'2 Dec'}
@@ -1231,7 +1231,7 @@ function freshState(){
     versionPath:'', versions:null, versionsLoadedFor:'',
     viewStates:{ connect:'idle', files:'default', search:'results', actions:'file', editor:'saved', image:'default', transfers:'active', library:'favourites' },
     uploads:[
-      {id:'u1', filename:'brand-board.png', total:3984588, uploaded:2471234, state:'uploading', destination:'/projects/rustyfile', error:''},
+      {id:'u1', filename:'brand-board.png', total:3984588, uploaded:2471234, state:'uploading', destination:'/projects/rustydrive', error:''},
       {id:'u2', filename:'site-backup.tar.gz', total:50331648, uploaded:24159191, state:'failed', destination:'/', error:'Connection reset while sending chunk 6. Your progress is saved.'}
     ],
     snackbar:null
@@ -1416,7 +1416,7 @@ function tabletNav(active){
     </nav>`;
   }
   return `<aside class="ipad-sidebar" aria-label="Primary">
-    <div class="side-brand"><span class="mark sm" aria-hidden="true">R</span><div><div class="side-name">RUSTYFILES</div><div class="side-sub">Foundry workspace</div></div></div>
+    <div class="side-brand"><span class="mark sm" aria-hidden="true">R</span><div><div class="side-name">RUSTYDRIVE</div><div class="side-sub">Foundry workspace</div></div></div>
     <div class="side-label">Workspace</div>
     <nav class="side-items" aria-label="Primary">
       ${navDefs().map(([id, ic, label]) => `<button class="side-item ${active===id?'active':''}" type="button" data-action="nav" data-target="${id}" ${active===id?'aria-current="page"':''}>${icon(ic)}<span>${label}</span>${id==='transfers' && badge ? `<span class="side-badge" aria-label="${badge} active or failed uploads">${badge}</span>` : ''}</button>`).join('')}
@@ -1458,13 +1458,13 @@ function connectFormHTML(){
   const err = st === 'error';
   const connecting = st === 'connecting';
   const canConnect = S.connect.serverUrl.trim() && S.connect.token.trim();
-  return `${err ? `<div class="banner banner-error" role="alert" style="margin:0 0 14px">${icon('alert-circle','ic-sm')}<div class="banner-copy"><strong>Couldn't reach that server.</strong><span>Check the address and that RustyFiles is running, then try again.</span></div></div>` : ''}
+  return `${err ? `<div class="banner banner-error" role="alert" style="margin:0 0 14px">${icon('alert-circle','ic-sm')}<div class="banner-copy"><strong>Couldn't reach that server.</strong><span>Check the address and that RustyDrive is running, then try again.</span></div></div>` : ''}
     <form class="connect-form" id="connect-form" novalidate>
       <label class="field-label" for="server-url">Server URL</label>
       <div class="field">${icon('server','ic-sm')}<input id="server-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://files.example.com" value="${esc(S.connect.serverUrl)}" aria-label="Server URL"></div>
       <label class="field-label" for="api-token" style="margin-top:14px">API token</label>
       <div class="field">${icon('lock','ic-sm')}<input id="api-token" type="${S.connect.showToken?'text':'password'}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="rf_..." value="${esc(S.connect.token)}" aria-label="API token"><button class="icon-btn" type="button" data-action="toggle-token" aria-label="${S.connect.showToken?'Hide token':'Show token'}">${icon(S.connect.showToken?'eye-off':'eye','ic-sm')}</button></div>
-      <div class="field-help">${icon('info','ic-xs')}<span>Create a token in the RustyFile web UI: <button type="button" class="link-btn" data-action="open-help">Settings → API Tokens</button>.</span></div>
+      <div class="field-help">${icon('info','ic-xs')}<span>Create a token in the RustyDrive web UI: <button type="button" class="link-btn" data-action="open-help">Settings → API Tokens</button>.</span></div>
       <button class="connect-submit" type="button" data-action="connect-submit" ${canConnect?'':'disabled'}>${connecting ? '<span class="spinner" aria-hidden="true"></span>Checking server…' : `Connect ${icon('arrow-right','ic-sm')}`}</button>
     </form>
     <div class="security-note">${icon('lock','ic-xs')}<span>${isAndroid() ? 'Token encrypted with Android Keystore once verified.' : 'Token stored in the iOS Keychain once verified.'} Nothing is saved while the check fails.</span></div>`;
@@ -1475,9 +1475,9 @@ function connectScreen(){
       ${statusBar()}
       <div class="tablet-connect">
         <div class="tc-left">
-          <div class="connect-top"><div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYFILES</span></div></div>
+          <div class="connect-top"><div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYDRIVE</span></div></div>
           <h1 class="connect-title">Connect your server</h1>
-          <p class="connect-lead">Point RustyFiles at the server you run. Your token is checked once, then stored on this device.</p>
+          <p class="connect-lead">Point RustyDrive at the server you run. Your token is checked once, then stored on this device.</p>
         </div>
         <div class="tc-form">${connectFormHTML()}</div>
       </div>
@@ -1487,10 +1487,10 @@ function connectScreen(){
     ${statusBar()}
     <div class="connect-scroll">
       <div class="connect-top">
-        <div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYFILES</span></div>
+        <div class="connect-brand"><span class="mark lg" aria-hidden="true">R</span><span class="wordmark">RUSTYDRIVE</span></div>
       </div>
       <h1 class="connect-title">Connect your server</h1>
-      <p class="connect-lead">Point RustyFiles at the server you run. Your token is checked once, then stored on this device.</p>
+      <p class="connect-lead">Point RustyDrive at the server you run. Your token is checked once, then stored on this device.</p>
       ${connectFormHTML()}
       <div class="connect-spacer"></div>
     </div>
@@ -2047,7 +2047,7 @@ function helpSheetHTML(){
       <h2>Create an API token</h2>
       <p>Tokens are created on the server, not in the mobile app. It takes about a minute.</p>
       <ol class="steps">
-        <li><span class="step-n">1</span><div><strong>Open the RustyFile web UI</strong><span class="step-txt">Sign in to the same server address you entered here.</span></div></li>
+        <li><span class="step-n">1</span><div><strong>Open the RustyDrive web UI</strong><span class="step-txt">Sign in to the same server address you entered here.</span></div></li>
         <li><span class="step-n">2</span><div><strong>Go to Settings → API Tokens</strong><span class="step-txt">Create a new token and copy the value that starts with rf_.</span></div></li>
         <li><span class="step-n">3</span><div><strong>Paste it here and connect</strong><span class="step-txt">The app checks the token once, then stores it securely on this device.</span></div></li>
       </ol>
@@ -2259,7 +2259,7 @@ function goScreen(key){
   if (key === 'editor') focusEditorEnd();
 }
 function openEditor(path, doRender=true){
-  const content = TEXT[path] || `# ${file(path)}\n\nThis is a sample text file from the RustyFile server.`;
+  const content = TEXT[path] || `# ${file(path)}\n\nThis is a sample text file from the RustyDrive server.`;
   S.editor = {path, content, base:content};
   S.viewStates.editor = 'saved';
   S.screen = 'editor'; S.modal = null; S.dialog = null; S.menuOpen = false; S.query = '';
@@ -2668,7 +2668,7 @@ function handleAction(action, el, ev){
     case 'versions-load': {
       const inp = $('#versions-path'); const p = (inp ? inp.value : S.versionPath).trim();
       S.versionPath = p; S.versionsLoadedFor = p;
-      S.versions = p ? (/readme/i.test(p) || p === '/projects/rustyfile/README.md' || p === '/projects/rustyfile/architecture.md' ? versionsFor(p) : []) : null;
+      S.versions = p ? (/readme/i.test(p) || p === '/projects/rustydrive/README.md' || p === '/projects/rustydrive/architecture.md' ? versionsFor(p) : []) : null;
       S.viewStates.library = 'versions'; render();
       break;
     }

@@ -1,6 +1,6 @@
-# RustyFiles — Foundry UI/UX Mock
+# RustyDrive — Foundry UI/UX Mock
 
-An interactive, self-contained HTML prototype of the **Foundry** redesign for RustyFiles. It covers the full **current** mobile feature set on **Android and iOS**, on **phone and tablet (Android tablet / iPad)**, in **light and dark**, with **iOS 26/27 Liquid Glass system chrome** preview and switchable edge states.
+An interactive, self-contained HTML prototype of the **Foundry** redesign for RustyDrive. It covers the full **current** mobile feature set on **Android and iOS**, on **phone and tablet (Android tablet / iPad)**, in **light and dark**, with **iOS 26/27 Liquid Glass system chrome** preview and switchable edge states.
 
 The design was approved and ported in two UI-only sessions: **`androidApp/**`** is implemented and verified on this machine (shared tests + debug APK + emulator smoke checks); **`iosApp/**`** is authored and statically checked but still needs a macOS/Xcode 27 build and Simulator pass. Shared/backend code was not changed.
 

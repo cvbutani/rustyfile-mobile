@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  RustyFiles is a self-hosted client: each user connects to their own server,
+  RustyDrive is a self-hosted client: each user connects to their own server,
   which may be a LAN or VPN IP address reached over plain HTTP. Allow cleartext
   for any host so arbitrary user-configured local servers work without forcing
   HTTPS. When the user enters an https:// URL, traffic still uses HTTPS.
