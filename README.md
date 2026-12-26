@@ -4,6 +4,10 @@ Kotlin Multiplatform mobile client for the RustyDrive backend: **shared Kotlin l
 auth, sync, transfers, storage, state holders) with **native UI** -- Jetpack Compose on Android and
 SwiftUI on iOS. This repository is a separate project from the RustyDrive backend repo.
 
+<a href="https://play.google.com/store/apps/details?id=com.sonicstarsolutions.rustyfiles.app"><img src="docs/assets/google-play-badge.png" alt="Get it on Google Play" width="194" height="75"></a>
+
+<sub>Google Play and the Google Play logo are trademarks of Google LLC.</sub>
+
 ## Status
 
 | Area | Android | iOS |

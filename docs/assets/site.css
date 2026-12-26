@@ -269,6 +269,17 @@ h1 em {
   flex-wrap: wrap;
   gap: 12px;
   margin: 32px 0 0;
+  align-items: center;
+}
+
+/* Official badge: image carries its own clear space, so pull it back to the text edge. */
+.store-badge {
+  display: inline-flex;
+  margin-left: -12px;
+}
+
+.store-badge img {
+  display: block;
 }
 
 .btn {
