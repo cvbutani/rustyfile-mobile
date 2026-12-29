@@ -9,6 +9,7 @@ import com.sonicstarsolutions.rustyfiles.shared.domain.FileSort
 import com.sonicstarsolutions.rustyfiles.shared.domain.SortField
 import com.sonicstarsolutions.rustyfiles.shared.domain.SortDirection
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.DiskSpaceDto
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.HealthDto
 import com.sonicstarsolutions.rustyfiles.shared.network.dto.SystemStatsDto
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
@@ -266,6 +267,76 @@ class ApiClientTest {
             api.recent("http://srv", "rf_x"),
         ).value
         assertEquals("a.txt", recent.entries.single().path)
+    }
+
+    @Test
+    fun healthParsesStatusDatabaseAndVersionWithoutAuth() = runTest {
+        var authorization: String? = null
+        var requestUrl: String? = null
+        val api = client { request ->
+            authorization = request.headers[HttpHeaders.Authorization]
+            requestUrl = request.url.toString()
+            json("""{"status":"ok","db":"connected","version":"1.0.0"}""")
+        }
+
+        val result = api.health("http://srv:8080/")
+
+        val health = assertIs<AppResult.Success<HealthDto>>(result).value
+        assertEquals("http://srv:8080/api/health", requestUrl)
+        assertNull(authorization)
+        assertEquals(HealthDto("ok", "connected", "1.0.0"), health)
+    }
+
+    @Test
+    fun healthAcceptsAnOlderServerWithoutVersion() = runTest {
+        val api = client { json("""{"status":"degraded","db":"unreachable"}""") }
+
+        val result = api.health("http://srv")
+
+        val health = assertIs<AppResult.Success<HealthDto>>(result).value
+        assertEquals("degraded", health.status)
+        assertNull(health.version)
+    }
+
+    @Test
+    fun latestServerReleaseReadsTheTagAndReleasePage() = runTest {
+        var requestUrl: String? = null
+        var userAgent: String? = null
+        val api = client { request ->
+            requestUrl = request.url.toString()
+            userAgent = request.headers[HttpHeaders.UserAgent]
+            json(
+                """
+                {
+                  "tag_name": "v1.1.0",
+                  "html_url": "https://github.com/cvbutani/RustyDrive/releases/tag/v1.1.0"
+                }
+                """.trimIndent(),
+            )
+        }
+
+        val result = api.latestServerRelease()
+
+        val release = assertIs<AppResult.Success<ServerRelease>>(result).value
+        assertEquals(
+            "https://api.github.com/repos/cvbutani/RustyDrive/releases/latest",
+            requestUrl,
+        )
+        assertEquals("RustyDrive-Mobile", userAgent)
+        assertEquals("v1.1.0", release.tagName)
+        assertEquals(
+            "https://github.com/cvbutani/RustyDrive/releases/tag/v1.1.0",
+            release.releaseUrl,
+        )
+    }
+
+    @Test
+    fun latestServerReleaseRejectsAResponseWithoutATag() = runTest {
+        val api = client { json("""{"html_url":"https://example.test"}""") }
+
+        val result = api.latestServerRelease()
+
+        assertIs<AppResult.Failure>(result)
     }
 
     @Test

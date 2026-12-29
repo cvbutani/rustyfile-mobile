@@ -9,6 +9,7 @@ struct SettingsView: View {
     @ObservedObject var viewModel: AppViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var showingDisconnectConfirm = false
     @State private var showingClearCacheConfirm = false
 
@@ -35,6 +36,7 @@ struct SettingsView: View {
         .task {
             viewModel.refreshAccount()
             await viewModel.refreshCacheUsage()
+            await viewModel.refreshServerHealth()
         }
     }
 
@@ -84,9 +86,15 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader("Server")
             serverURLRow
+            serverHealthRow
+            serverVersionRow
+            if let update = viewModel.serverUpdate, update.isAvailable {
+                serverUpdateRow(update)
+            }
             if let account = viewModel.account {
                 accountRow(account)
             }
+            repositoryRow
             disconnectRow
         }
     }
@@ -128,6 +136,145 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var serverHealthRow: some View {
+        let loading = viewModel.serverHealthLoading
+        let healthy = viewModel.serverHealth?.status.lowercased() == "ok"
+        let foreground: Color = loading
+            ? .foundryInkSecondary
+            : (healthy ? .foundryOk : .foundryDanger)
+        let background: Color = loading
+            ? .foundrySurfaceRaised
+            : (healthy ? .foundryOkTint : .foundryDangerTint)
+        let icon: String = loading
+            ? "waveform.path.ecg"
+            : (healthy ? "checkmark.circle" : "exclamationmark.triangle")
+        let value = serverHealthText
+        return staticRow {
+            HStack(alignment: .center, spacing: 12) {
+                iconPlate(icon, foreground: foreground, background: background)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Server health")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Color.foundryInk)
+                    Text(value)
+                        .font(FoundryType.mono(11.5, relativeTo: .caption))
+                        .foregroundStyle(Color.foundryInkSecondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Server health, \(value)")
+    }
+
+    private var serverHealthText: String {
+        if viewModel.serverHealthLoading { return "Checking…" }
+        if let error = viewModel.serverHealthError {
+            let trimmed = error.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Unavailable" : "Unavailable · \(trimmed)"
+        }
+        if let health = viewModel.serverHealth {
+            return ServerHealthWording.shared.summary(status: health.status, db: health.db)
+        }
+        return "Checking…"
+    }
+
+    private var serverVersionRow: some View {
+        let value = serverVersionText
+        return staticRow {
+            HStack(alignment: .center, spacing: 12) {
+                iconPlate("info.circle")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Server version")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Color.foundryInk)
+                    Text(value)
+                        .font(FoundryType.mono(11.5, relativeTo: .caption))
+                        .foregroundStyle(Color.foundryInkSecondary)
+                        .lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Server version, \(value)")
+    }
+
+    private var serverVersionText: String {
+        if viewModel.serverHealthLoading { return "Checking…" }
+        if viewModel.serverHealthError != nil { return "Unavailable" }
+        if let health = viewModel.serverHealth {
+            return ServerHealthWording.shared.version(version: health.version)
+        }
+        return "Checking…"
+    }
+
+    private func serverUpdateRow(_ update: ServerUpdate) -> some View {
+        tappableRow(action: {
+            if let url = URL(string: update.releaseUrl) {
+                openURL(url)
+            }
+        }) {
+            HStack(alignment: .center, spacing: 12) {
+                iconPlate(
+                    "arrow.down.circle",
+                    foreground: .foundryAccent,
+                    background: .foundryAccentTint
+                )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Server update available")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Color.foundryAccent)
+                    Text("\(update.label) · View release")
+                        .font(FoundryType.mono(11.5, relativeTo: .caption))
+                        .foregroundStyle(Color.foundryInkSecondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.foundryInkSecondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Server update available, \(update.label), view release")
+    }
+
+    private var repositoryRow: some View {
+        tappableRow(action: {
+            if let url = URL(string: "https://github.com/cvbutani/RustyDrive") {
+                openURL(url)
+            }
+        }) {
+            HStack(alignment: .center, spacing: 12) {
+                iconPlate("book")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Server repository")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Color.foundryInk)
+                    Text("github.com/cvbutani/RustyDrive")
+                        .font(FoundryType.mono(11.5, relativeTo: .caption))
+                        .foregroundStyle(Color.foundryInkSecondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.foundryInkSecondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Server repository, github.com/cvbutani/RustyDrive")
     }
 
     private func accountRow(_ account: Account) -> some View {
@@ -359,6 +506,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader("About")
             aboutRow
+            reportIssueRow
         }
     }
 
@@ -381,6 +529,36 @@ struct SettingsView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("RustyDrive, \(version)")
+    }
+
+    private var reportIssueRow: some View {
+        tappableRow(action: {
+            if let url = URL(string: "https://github.com/cvbutani/rustyfile-mobile/issues") {
+                openURL(url)
+            }
+        }) {
+            HStack(alignment: .center, spacing: 12) {
+                iconPlate("ladybug")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Report an issue")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Color.foundryInk)
+                    Text("github.com/cvbutani/rustyfile-mobile/issues")
+                        .font(FoundryType.mono(11.5, relativeTo: .caption))
+                        .foregroundStyle(Color.foundryInkSecondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.foundryInkSecondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Report an issue, github.com/cvbutani/rustyfile-mobile/issues")
     }
 
     private var appVersionText: String {

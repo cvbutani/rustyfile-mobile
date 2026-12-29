@@ -7,6 +7,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.sonicstarsolutions.rustyfiles.shared.AppContainer
 import com.sonicstarsolutions.rustyfiles.shared.auth.Account
+import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
+import com.sonicstarsolutions.rustyfiles.shared.core.message
+import com.sonicstarsolutions.rustyfiles.shared.domain.ServerUpdate
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.HealthDto
 import com.sonicstarsolutions.rustyfiles.shared.settings.CacheUsage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +26,12 @@ data class SettingsUiState(
     val serverUrl: String = "",
     /** `null` when not known yet, or the server is too old to say. */
     val account: Account? = null,
+    /** Latest answer from `/api/health`; `null` while checking or after a failure. */
+    val serverHealth: HealthDto? = null,
+    val serverHealthLoading: Boolean = false,
+    val serverHealthError: String? = null,
+    /** Set only when the connected server is behind the latest published release. */
+    val serverUpdate: ServerUpdate? = null,
     /** Null while the shared cache maintenance layer is measuring. */
     val cacheUsage: CacheUsage? = null,
     val clearingCache: Boolean = false,
@@ -48,6 +58,7 @@ class SettingsViewModel(
     val events: SharedFlow<SettingsMessage> = _events.asSharedFlow()
 
     private var refreshJob: Job? = null
+    private var healthJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -65,6 +76,49 @@ class SettingsViewModel(
     /** Re-reads who is signed in; a role can change while the app runs. */
     fun refreshAccount() {
         viewModelScope.launch { container.authRepository.refreshAccount() }
+    }
+
+    /** Checks `/api/health` for server status and version; called when Settings opens. */
+    fun refreshServerHealth() {
+        healthJob?.cancel()
+        healthJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    serverHealth = null,
+                    serverHealthLoading = true,
+                    serverHealthError = null,
+                    serverUpdate = null,
+                )
+            }
+            when (val result = container.serverHealth()) {
+                is AppResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            serverHealth = result.value,
+                            serverHealthLoading = false,
+                            serverHealthError = null,
+                        )
+                    }
+                    val version = result.value.version
+                    if (!version.isNullOrBlank()) {
+                        when (val updateResult = container.checkServerUpdate(version)) {
+                            is AppResult.Success -> if (updateResult.value.isAvailable) {
+                                _state.update { it.copy(serverUpdate = updateResult.value) }
+                            }
+                            is AppResult.Failure -> Unit // Best effort: no update notice if GitHub is unreachable.
+                        }
+                    }
+                }
+                is AppResult.Failure -> _state.update {
+                    it.copy(
+                        serverHealth = null,
+                        serverHealthLoading = false,
+                        serverHealthError = result.error.message(),
+                        serverUpdate = null,
+                    )
+                }
+            }
+        }
     }
 
     /** Re-measures removable cache usage; called when Settings opens or re-enters composition. */

@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -59,8 +60,13 @@ import com.sonicstarsolutions.rustyfiles.app.ui.components.SectionLabel
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryIcons
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.FoundryTheme
 import com.sonicstarsolutions.rustyfiles.app.ui.theme.formatBytes
+import com.sonicstarsolutions.rustyfiles.shared.domain.ServerHealthWording
 import com.sonicstarsolutions.rustyfiles.shared.settings.CacheUsage
 import com.sonicstarsolutions.rustyfiles.shared.settings.ThemeMode
+
+private const val SERVER_REPO_URL = "https://github.com/cvbutani/RustyDrive"
+private const val ISSUES_URL = "https://github.com/cvbutani/rustyfile-mobile/issues"
+private const val ISSUES_LABEL = "github.com/cvbutani/rustyfile-mobile/issues"
 
 @Composable
 fun SettingsRoute(
@@ -89,6 +95,7 @@ fun SettingsRoute(
     LaunchedEffect(viewModel) {
         viewModel.refreshStats()
         viewModel.refreshAccount()
+        viewModel.refreshServerHealth()
     }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -128,6 +135,7 @@ fun SettingsScreen(
     val type = FoundryTheme.type
     val horizontal = if (isTablet) 28.dp else 16.dp
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val clipboard = remember(context) {
         context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     }
@@ -218,6 +226,41 @@ fun SettingsScreen(
                     },
                 )
                 HorizontalDivider(color = colors.rule, thickness = 1.dp)
+                SettingsInfoRow(
+                    title = "Server health",
+                    horizontal = horizontal,
+                    leadingIcon = serverHealthIcon(state),
+                    value = serverHealthText(state),
+                )
+                HorizontalDivider(color = colors.rule, thickness = 1.dp)
+                SettingsInfoRow(
+                    title = "Server version",
+                    horizontal = horizontal,
+                    leadingIcon = FoundryIcons.Info,
+                    value = serverVersionText(state),
+                )
+                HorizontalDivider(color = colors.rule, thickness = 1.dp)
+                state.serverUpdate?.takeIf { it.isAvailable }?.let { update ->
+                    SettingsActionRow(
+                        title = "Server update available",
+                        subtitle = "${update.label} · View release",
+                        leadingIcon = FoundryIcons.Download,
+                        leadingTint = colors.accent,
+                        leadingBackground = colors.accentTint,
+                        titleColor = colors.accent,
+                        horizontal = horizontal,
+                        trailing = {
+                            Icon(
+                                imageVector = FoundryIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        onClick = { runCatching { uriHandler.openUri(update.releaseUrl) } },
+                    )
+                    HorizontalDivider(color = colors.rule, thickness = 1.dp)
+                }
                 state.account?.let { account ->
                     SettingsInfoRow(
                         title = "Signed in as",
@@ -227,6 +270,22 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = colors.rule, thickness = 1.dp)
                 }
+                SettingsActionRow(
+                    title = "Server repository",
+                    subtitle = "github.com/cvbutani/RustyDrive",
+                    leadingIcon = FoundryIcons.Description,
+                    horizontal = horizontal,
+                    trailing = {
+                        Icon(
+                            imageVector = FoundryIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = { runCatching { uriHandler.openUri(SERVER_REPO_URL) } },
+                )
+                HorizontalDivider(color = colors.rule, thickness = 1.dp)
                 SettingsActionRow(
                     title = "Disconnect server",
                     subtitle = "Remove the stored token and clear offline data",
@@ -340,6 +399,22 @@ fun SettingsScreen(
                         )
                     }
                 }
+                HorizontalDivider(color = colors.rule, thickness = 1.dp)
+                SettingsActionRow(
+                    title = "Report an issue",
+                    subtitle = ISSUES_LABEL,
+                    leadingIcon = FoundryIcons.BugReport,
+                    horizontal = horizontal,
+                    trailing = {
+                        Icon(
+                            imageVector = FoundryIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = { runCatching { uriHandler.openUri(ISSUES_URL) } },
+                )
                 HorizontalDivider(color = colors.rule, thickness = 1.dp)
             }
         }
@@ -531,6 +606,36 @@ private fun SettingsActionRow(
             Spacer(Modifier.width(8.dp))
             trailing()
         }
+    }
+}
+
+private fun serverHealthIcon(state: SettingsUiState): ImageVector = when {
+    state.serverHealthLoading -> FoundryIcons.Refresh
+    state.serverHealthError != null -> FoundryIcons.Error
+    state.serverHealth?.status == "ok" -> FoundryIcons.CheckCircle
+    state.serverHealth != null -> FoundryIcons.Error
+    else -> FoundryIcons.Info
+}
+
+private fun serverHealthText(state: SettingsUiState): String {
+    val error = state.serverHealthError
+    val health = state.serverHealth
+    return when {
+        state.serverHealthLoading -> "Checking…"
+        !error.isNullOrBlank() -> "Unavailable · $error"
+        error != null -> "Unavailable"
+        health != null -> ServerHealthWording.summary(health.status, health.db)
+        else -> "Checking…"
+    }
+}
+
+private fun serverVersionText(state: SettingsUiState): String {
+    val health = state.serverHealth
+    return when {
+        state.serverHealthLoading -> "Checking…"
+        state.serverHealthError != null -> "Unavailable"
+        health != null -> ServerHealthWording.version(health.version)
+        else -> "Checking…"
     }
 }
 
