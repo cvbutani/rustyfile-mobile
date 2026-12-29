@@ -468,6 +468,12 @@ final class AppViewModel: ObservableObject {
     /// Removable cache usage shared via `CacheMaintenance`; nil while measuring.
     @Published private(set) var cacheUsage: CacheUsage?
     @Published private(set) var clearingCache = false
+    /// Latest `/api/health` answer for Settings; nil while checking or after a failure.
+    @Published private(set) var serverHealth: HealthDto?
+    @Published private(set) var serverHealthLoading = false
+    @Published private(set) var serverHealthError: String?
+    /// Set only when the connected server is behind the latest published release.
+    @Published private(set) var serverUpdate: ServerUpdate?
 
     // UI-only navigation state
     @Published var selectedTab: AppTab = .files
@@ -929,6 +935,41 @@ final class AppViewModel: ObservableObject {
     func setThemeMode(_ mode: ThemeMode) {
         themeMode = mode
         container.themeSettings.setThemeMode(mode: mode)
+    }
+
+    /// Checks `/api/health` for server status and version; called when Settings opens.
+    func refreshServerHealth() async {
+        guard !serverHealthLoading else { return }
+        serverHealthLoading = true
+        serverHealthError = nil
+        serverUpdate = nil
+
+        let result = try? await container.serverHealth()
+        if let success = result as? AppResultSuccess<AnyObject>,
+           let health = success.value as? HealthDto {
+            serverHealth = health
+            serverHealthLoading = false
+            if let version = health.version, !version.isEmpty {
+                await refreshServerUpdate(currentVersion: version)
+            }
+        } else if let failure = result as? AppResultFailure {
+            serverHealth = nil
+            serverHealthLoading = false
+            serverHealthError = message(for: failure.error)
+        } else {
+            serverHealth = nil
+            serverHealthLoading = false
+            serverHealthError = "Couldn't check server health"
+        }
+    }
+
+    /// Best effort: no update notice if GitHub is unreachable or the response is unusable.
+    private func refreshServerUpdate(currentVersion: String) async {
+        guard let result = try? await container.checkServerUpdate(currentVersion: currentVersion),
+              let success = result as? AppResultSuccess<AnyObject>,
+              let update = success.value as? ServerUpdate,
+              update.isAvailable else { return }
+        serverUpdate = update
     }
 
     /// Measures removable temporary/staging files and cached index rows off the main thread.

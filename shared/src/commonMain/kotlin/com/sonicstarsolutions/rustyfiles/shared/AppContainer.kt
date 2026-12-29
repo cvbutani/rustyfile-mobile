@@ -8,6 +8,8 @@ import com.sonicstarsolutions.rustyfiles.shared.core.AppError
 import com.sonicstarsolutions.rustyfiles.shared.core.AppResult
 import com.sonicstarsolutions.rustyfiles.shared.core.DefaultDispatcherProvider
 import com.sonicstarsolutions.rustyfiles.shared.core.DispatcherProvider
+import com.sonicstarsolutions.rustyfiles.shared.domain.ServerUpdate
+import com.sonicstarsolutions.rustyfiles.shared.domain.ServerVersion
 import com.sonicstarsolutions.rustyfiles.shared.data.BulkOperations
 import com.sonicstarsolutions.rustyfiles.shared.data.DownloadQueue
 import com.sonicstarsolutions.rustyfiles.shared.data.FileMover
@@ -26,6 +28,9 @@ import com.sonicstarsolutions.rustyfiles.shared.network.ApiClient
 import com.sonicstarsolutions.rustyfiles.shared.network.HttpClientFactory
 import com.sonicstarsolutions.rustyfiles.shared.network.activity
 import com.sonicstarsolutions.rustyfiles.shared.network.createShare
+import com.sonicstarsolutions.rustyfiles.shared.network.dto.HealthDto
+import com.sonicstarsolutions.rustyfiles.shared.network.health
+import com.sonicstarsolutions.rustyfiles.shared.network.latestServerRelease
 import com.sonicstarsolutions.rustyfiles.shared.network.listShares
 import com.sonicstarsolutions.rustyfiles.shared.network.revokeShare
 import com.sonicstarsolutions.rustyfiles.shared.presentation.activity.ActivityStateHolder
@@ -218,6 +223,36 @@ class AppContainer(
         thumbnailLoader.clear()
         downloadManager.clearAll()
         cacheMaintenance.wipeAll()
+    }
+
+    /** Server health and version for Settings; uses the active server URL. */
+    suspend fun serverHealth(): AppResult<HealthDto> {
+        val serverUrl = authRepository.session.value?.serverUrl
+            ?: return AppResult.Failure(AppError.Validation("Not connected"))
+        return apiClientLazy.value.health(serverUrl)
+    }
+
+    /** Compares the connected server's version with the latest published server release. */
+    suspend fun checkServerUpdate(currentVersion: String): AppResult<ServerUpdate> {
+        val current = ServerVersion.normalize(currentVersion)
+        if (current.isEmpty()) {
+            return AppResult.Failure(AppError.Validation("Unknown server version"))
+        }
+        return when (val result = apiClientLazy.value.latestServerRelease()) {
+            is AppResult.Failure -> result
+            is AppResult.Success -> {
+                val release = result.value
+                val latest = ServerVersion.normalize(release.tagName)
+                if (latest.isEmpty()) {
+                    AppResult.Failure(AppError.Unexpected("Update check returned no version"))
+                } else {
+                    val releaseUrl = release.releaseUrl.ifBlank {
+                        "https://github.com/cvbutani/RustyDrive/releases/tag/${release.tagName}"
+                    }
+                    AppResult.Success(ServerUpdate(current, latest, releaseUrl))
+                }
+            }
+        }
     }
 
     /** Current removable cache size/count for Settings. */
