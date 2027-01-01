@@ -182,11 +182,12 @@ struct FileActionTarget: Identifiable, Equatable {
 
     /// `size · type · modified` for files, `Folder · modified` (or `Empty folder`) for folders.
     var metaLine: String {
+        let when = formatModified(modified)
         if isDir {
-            return modified.isEmpty ? "Folder" : "Folder · \(modified)"
+            return modified.isEmpty ? "Folder" : "Folder · \(when)"
         }
         let sizeText = formatBytes(size)
-        return modified.isEmpty ? "\(sizeText) · \(typeLabel)" : "\(sizeText) · \(typeLabel) · \(modified)"
+        return modified.isEmpty ? "\(sizeText) · \(typeLabel)" : "\(sizeText) · \(typeLabel) · \(when)"
     }
 
     /// Metadata line used in search results: `size · path` (folders: `Folder · path`).

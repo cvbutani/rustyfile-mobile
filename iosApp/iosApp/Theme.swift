@@ -368,6 +368,65 @@ func formatTimestamp(_ seconds: Int64) -> String {
     return DateFormatter.localizedString(from: date, dateStyle: .medium, timeStyle: .short)
 }
 
+/// Truncates a fractional-seconds field to milliseconds so DateFormatter accepts variable precision.
+private func truncateFraction(_ value: String) -> String {
+    guard let dot = value.firstIndex(of: "."),
+          let end = value[dot...].firstIndex(where: { $0 == "Z" || $0 == "+" || $0 == "-" })
+    else { return value }
+    let fraction = value[value.index(after: dot)..<end]
+    guard !fraction.isEmpty, fraction.allSatisfy(\.isNumber) else { return value }
+    let millis = String((fraction + "000").prefix(3))
+    return String(value[..<dot]) + "." + millis + String(value[end...])
+}
+
+/// Parses a server modified timestamp: RFC 3339 text, bare UTC datetime, date only, or epoch number.
+private func parseServerInstant(_ raw: String) -> Date? {
+    let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if value.isEmpty { return nil }
+    if let number = Int64(value) {
+        return Date(timeIntervalSince1970: number < 100_000_000_000 ? TimeInterval(number) : TimeInterval(number) / 1000)
+    }
+    let normalized = truncateFraction(value)
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(identifier: "UTC")
+    for format in ["yyyy-MM-dd'T'HH:mm:ss.SSSXXXXX", "yyyy-MM-dd'T'HH:mm:ssXXXXX"] {
+        formatter.dateFormat = format
+        if let date = formatter.date(from: normalized) { return date }
+    }
+    formatter.timeZone = TimeZone(identifier: "UTC")
+    for format in ["yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss"] {
+        formatter.dateFormat = format
+        if let date = formatter.date(from: normalized) { return date }
+    }
+    formatter.timeZone = .current
+    formatter.dateFormat = "yyyy-MM-dd"
+    return formatter.date(from: normalized)
+}
+
+/// Relative-ish modified label matching Android: "Just now", "2h ago", "Yesterday", "5 Dec".
+func formatModified(_ raw: String, now: Date = Date()) -> String {
+    if raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Modified recently" }
+    guard let date = parseServerInstant(raw) else { return raw }
+    let diff = now.timeIntervalSince(date)
+    let calendar = Calendar.current
+    if diff >= 0 && diff < 60 { return "Just now" }
+    if diff >= 60 && diff < 3600 { return "\(Int(diff / 60))m ago" }
+    if diff >= 3600 && diff < 86400 && calendar.isDate(date, inSameDayAs: now) {
+        return "\(Int(diff / 3600))h ago"
+    }
+    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+       calendar.isDate(date, inSameDayAs: yesterday) {
+        return "Yesterday"
+    }
+    let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+    let formatter = DateFormatter()
+    formatter.locale = Locale.current
+    formatter.timeZone = .current
+    formatter.dateFormat = sameYear ? "d MMM" : "d MMM yyyy"
+    return formatter.string(from: date)
+}
+
 /// Last path component of a server path.
 func foundryBasename(_ path: String) -> String {
     let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
