@@ -171,11 +171,12 @@ extension FilesView {
     }
 
     func rowMeta(for entry: FileEntryDto) -> String {
+        let modified = formatModified(entry.modified)
         if entry.isDir {
-            return entry.modified.isEmpty ? "Folder" : "Folder · \(entry.modified)"
+            return entry.modified.isEmpty ? "Folder" : "Folder · \(modified)"
         }
         let sizeText = formatBytes(entry.size)
-        return entry.modified.isEmpty ? sizeText : "\(sizeText) · \(entry.modified)"
+        return entry.modified.isEmpty ? sizeText : "\(sizeText) · \(modified)"
     }
 
     @ViewBuilder
