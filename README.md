@@ -55,24 +55,6 @@ server version. Update checks compare the app against that server version.
   built against is in [`openapi/openapi.json`](openapi/openapi.json).
 - `GET /api/health` reports `version` so Settings can show the server version and update status;
   older servers without it show "Not reported".
-- Local development networking (emulator, `adb reverse`, cleartext hosts): see
-  [Emulator networking](#emulator-networking).
-
-## Status
-
-| Area | Android | iOS |
-| --- | --- | --- |
-| Phase 0 scaffold | built | compiles in CI |
-| Phase 1 auth + secure token storage | built | Keychain (Swift), compiles in CI |
-| Phase 2 browsing, search, editor, image preview, download | built | compiles in CI |
-| Phase 3 SQLDelight cache + delta sync + background sync | built | BGTaskScheduler, compiles in CI |
-| Phase 4 resumable TUS uploads | built | UI compiles in CI |
-| Phase 6 trash / versions / favorites / recent | built | UI compiles in CI |
-| File actions (new folder, rename, delete), archives, stats, media playback | built | compiles in CI |
-
-Windows/Android verification: `:shared:testAndroidHostTest` passes the shared test suite and
-`:androidApp:assembleDebug` produces an APK. iOS cannot be built on the Windows development machine;
-the release workflow builds it on a macOS runner. A successful build does not verify runtime behaviour.
 
 ## Privacy, support and store pages
 
@@ -86,35 +68,6 @@ To publish: merge the `docs/` folder to `main`, then open **Settings → Pages �
 
 ```bash
 python -m http.server 8099 --directory docs
-```
-
-## Repository layout
-
-```
-rustydrive-mobile/
-├── settings.gradle.kts, build.gradle.kts, gradle.properties
-├── gradle/libs.versions.toml              # pinned versions
-├── shared/                               # KMP module: Android + 3 iOS targets
-│   └── src/
-│       ├── commonMain/kotlin/com/sonicstarsolutions/rustyfiles/shared/
-│       │   ├── AppContainer.kt            # manual DI composition root
-│       │   ├── auth/                      # Session, TokenStore, AuthRepository (+ validator)
-│       │   ├── core/                      # AppResult/AppError, DispatcherProvider
-│       │   ├── data/                      # FileRepository, LibraryRepository, FileCache, UploadQueue
-│       │   ├── db/                        # SQLDelight cache + upload queue implementations
-│       │   ├── domain/FileKinds.kt
-│       │   ├── network/                   # Ktor client factory, ApiClient, DTOs
-│       │   ├── presentation/              # browse, login, library state holders
-│       │   ├── sync/SyncEngine.kt         # delta sync + full resync
-│       │   └── transfers/UploadManager.kt # persisted resumable TUS queue
-│       ├── commonMain/sqldelight/         # file_node, sync_state, upload_task schemas
-│       ├── commonTest/                    # unit tests (fakes, MockEngine)
-│       ├── androidHostTest/               # SQLDelight cache test on the JDBC driver
-│       ├── androidMain/                   # Keystore token store, Android drivers
-│       └── iosMain/                       # NSUserDefaults settings, native SQLite driver
-├── androidApp/                           # Compose UI: login, browse, viewer, library, uploads
-├── iosApp/                               # SwiftUI app (hand-written Xcode project)
-└── openapi/openapi.json                  # RustyDrive API contract snapshot
 ```
 
 ## Prerequisites
@@ -150,63 +103,8 @@ open iosApp/iosApp.xcodeproj
 
 On Windows use `.\gradlew.bat`.
 
-## Versioning and CI/CD
-
-Both apps read their version from `version.properties` at the repository root:
-
-```properties
-VERSION_NAME=0.1.0
-VERSION_CODE=1
-```
-
-Android reads it in `androidApp/build.gradle.kts`; iOS includes it from
-`iosApp/Configuration/Config.xcconfig` (`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`). Builds
-never bump the version.
-
-### Workflows (`.github/workflows/`)
-
-| Workflow | Trigger | What it does |
-| --- | --- | --- |
-| `ci.yml` | Every pull request and push to `main` | Android: `:shared:testAndroidHostTest` + `:androidApp:assembleDebug`. iOS: `:shared:iosSimulatorArm64Test` + simulator `xcodebuild` (no signing). |
-| `bump.yml` | Manual (`workflow_dispatch`) | Bumps `version.properties`, commits to `main`, creates tag `v{VERSION_NAME}-{VERSION_CODE}`, pushes commit + tag, then calls `release.yml` in the same run. Inputs: `bump` (`build` default, `patch`, `minor`, `major`), `upload_targets`, `play_track`. |
-| `release.yml` | `workflow_call` (from `bump.yml`), `workflow_dispatch`, or push of a `v*` tag | Verifies the tag is on `main` and matches `version.properties`, builds signed Android AAB/APK and iOS IPA, archives artifacts, and uploads to Google Play / TestFlight when selected. Tag pushes upload to both Play `internal` and TestFlight. |
-
-Bumping works like this (`VERSION_CODE` always increments by one):
-
-| `bump` | `VERSION_NAME` | Tag |
-| --- | --- | --- |
-| `build` (default) | unchanged | `v0.1.0-2` |
-| `patch` | `0.1.0` → `0.1.1` | `v0.1.1-2` |
-| `minor` | `0.1.0` → `0.2.0` | `v0.2.0-2` |
-| `major` | `0.1.0` → `1.0.0` | `v1.0.0-2` |
-
-### Repository configuration
-
-Variables (`Settings → Secrets and variables → Actions → Variables`):
-
-| Name | Purpose |
-| --- | --- |
-| `ANDROID_KEY_ALIAS` | Android release key alias |
-| `APPLE_TEAM_ID` | Apple Developer Team ID |
-| `IOS_BUNDLE_ID` | iOS bundle identifier |
-| `APPLE_API_KEY_ID` | App Store Connect API key ID |
-| `APPLE_API_ISSUER_ID` | App Store Connect API issuer ID |
-
-Secrets — files/keys/JSON are base64 strings, passwords are plain text:
-
-| Name | Encoding | Purpose |
-| --- | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | base64 | Android release keystore (`.jks`) |
-| `ANDROID_KEYSTORE_PASSWORD` | plain | Keystore password |
-| `ANDROID_KEY_PASSWORD` | plain | Key password |
-| `PLAY_STORE_SERVICE_ACCOUNT_JSON_BASE64` | base64 | Google Play service account JSON |
-| `APPLE_CERTIFICATE_P12_BASE64` | base64 | Apple Distribution certificate (`.p12`) |
-| `APPLE_CERTIFICATE_P12_PASSWORD` | plain | Certificate password |
-| `IOS_PROVISIONING_PROFILE_BASE64` | base64 | App Store provisioning profile |
-| `APPLE_API_KEY_P8_BASE64` | base64 | App Store Connect API key (`.p8`) |
-
-Release uploads are only wired once the stores are set up: the Play Console app must exist (with an
-initial AAB uploaded manually), and App Store Connect needs an app record for the bundle ID.
+CI/CD, versioning, release workflows and repository secrets are documented in
+[WORKFLOWS.md](WORKFLOWS.md).
 
 ## How it works
 
@@ -222,32 +120,6 @@ initial AAB uploaded manually), and App Store Connect needs an app record for th
   concurrent edit from another device fails with 412 instead of being overwritten.
 - **Native UI, shared state:** state holders expose `StateFlow`; Compose collects them directly,
   SwiftUI consumes them through SKIE as `AsyncSequence`.
-
-## Known limitations
-
-- iOS cannot be built or run on the Windows development machine; it relies on CI.
-- iOS uploads continue in-process / via `BGProcessingTask`; a true background `URLSession` chunk
-  uploader is a follow-up. TUS resume makes interrupted uploads safe.
-- Android uploads run in a foreground WorkManager worker; large uploads resume in later runs.
-- No biometric app lock or localization yet.
-- The web-facing RustyDrive server must be reachable over TLS in production; cleartext HTTP is only
-  for local development (see the network security config).
-
-### Emulator networking
-
-The emulator normally reaches a server on the host through `http://10.0.2.2:8080`. On some Windows
-setups that TCP path times out for the app while still working from the emulator shell. Reliable
-fallback:
-
-```bash
-adb reverse tcp:8080 tcp:8080
-# then use http://localhost:8080 in the app's Server URL field
-```
-
-`adb reverse` must be re-run after the adb server restarts or the device reconnects. For a physical
-device, use the host's LAN IP and add that exact IP to
-`androidApp/src/main/res/xml/network_security_config.xml` for cleartext HTTP, or serve RustyDrive
-over HTTPS.
 
 ## Pinned versions
 

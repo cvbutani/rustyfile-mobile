@@ -1,6 +1,6 @@
 # RustyDrive — Foundry Design System
 
-Status: proposed, built and verified in the HTML prototype (`design/mock/index.html`). App code has not been changed. This file becomes the source of truth for the Compose + SwiftUI port once approved.
+Status: approved and ported to both native apps (`androidApp/**` Compose and `iosApp/**` SwiftUI), alongside the HTML prototype (`design/mock/index.html`). This file is the source of truth for the Compose + SwiftUI port.
 
 Mode: **Operate**. Brand lives in type, palette, density, and one signature move; navigation and controls stay native to each platform.
 
@@ -384,13 +384,13 @@ Review screenshots are generated locally from the HTML prototype for QA and are 
 
 ## 13. Handoff map (approved and ported in two UI-only sessions)
 
-Status: the Android port is implemented under `androidApp/**` (BUILD SUCCESSFUL, 44 shared tests pass, emulator smoke checks done); the iOS port is authored under `iosApp/**` (static syntax/project checks only — Xcode 27/macOS build and Simulator verification still required). Shared KMP/backend code is unchanged. The map below records the implementation contract for review and follow-up sessions.
+Status: the Android port is implemented under `androidApp/**` (BUILD SUCCESSFUL, 44 shared tests pass, emulator smoke checks done); the iOS port is implemented under `iosApp/**`, built and tested on macOS/Xcode 27, and is in App Store review. Shared KMP/backend code is unchanged. The map below records the implementation contract for review and follow-up sessions.
 
 **Post-approval polish and spec alignment (applied after the first port feedback):**
 - Mock + docs aligned to real API/upload behavior: `Folder · modified` rows (no child count), plain `Load more` (no remaining count), active/failed-only Transfers with a two-cell summary and prune-on-complete + completion snackbar (no persistent Finished/Dismiss history), `Try again`-only error state (no no-op cached-files button), solid Foundry Connect form panel on iPad, row-anchored native iPad popover described accurately, and non-optimistic create/rename/move-to-trash/extract/favourite feedback.
 - Android editor: hardware Tab now inserts two spaces at the selection/range via `TextFieldValue` + `onPreviewKeyEvent` in `ViewerScreens.kt`; `:androidApp:assembleDebug` passes.
-- iOS: `FoundryAppearance` now re-applies Barlow Condensed scaled large-title attributes on `UIContentSizeCategory.didChangeNotification` and refreshes existing navigation bars without touching their system background/Liquid Glass configuration. Library feedback parity added: `Deleted <name> forever`, `Restored version v{n}`, `Removed <name> from favourites` (Favourites remove only). Still uncompiled pending Xcode 27/macOS.
-- **Follow-up cleanup for the next native UI pass:** both native ports still carry the initial mock's transient/UI-local Finished section + Dismiss action in Transfers (shared `UploadManager` prunes completed tasks, so it is usually unreachable); remove that UI to match this updated spec. iOS also still needs the Xcode 27 compile/Simulator pass, app icon artwork, and a non-optimistic error-state copy check.
+- iOS: `FoundryAppearance` now re-applies Barlow Condensed scaled large-title attributes on `UIContentSizeCategory.didChangeNotification` and refreshes existing navigation bars without touching their system background/Liquid Glass configuration. Library feedback parity added: `Deleted <name> forever`, `Restored version v{n}`, `Removed <name> from favourites` (Favourites remove only). Built and tested on macOS/Xcode 27.
+- **Follow-up cleanup for the next native UI pass:** both native ports still carry the initial mock's transient/UI-local Finished section + Dismiss action in Transfers (shared `UploadManager` prunes completed tasks, so it is usually unreachable); remove that UI to match this updated spec. The iOS app was verified on macOS/Xcode 27 and is in App Store review.
 
 ### Compose (Android phone + tablet)
 - **Theme/tokens:** replace `ui/theme/Theme.kt` with Foundry light/dark `ColorScheme`, `FoundryTypography` (sp) and `FoundryShapes`; disable Dynamic Color by default. Add font resources under `res/font/`.
