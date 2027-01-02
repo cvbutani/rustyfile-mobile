@@ -2,7 +2,7 @@
 
 An interactive, self-contained HTML prototype of the **Foundry** redesign for RustyDrive. It covers the full **current** mobile feature set on **Android and iOS**, on **phone and tablet (Android tablet / iPad)**, in **light and dark**, with **iOS 26/27 Liquid Glass system chrome** preview and switchable edge states.
 
-The design was approved and ported in two UI-only sessions: **`androidApp/**`** is implemented and verified on this machine (shared tests + debug APK + emulator smoke checks); **`iosApp/**`** is authored and statically checked but still needs a macOS/Xcode 27 build and Simulator pass. Shared/backend code was not changed.
+The design was approved and ported in two UI-only sessions: **`androidApp/**`** is implemented and verified on this machine (shared tests + debug APK + emulator smoke checks); **`iosApp/**`** is implemented, built and tested on macOS/Xcode 27, and is in App Store review. Shared/backend code was not changed.
 
 ## Open it
 
@@ -72,7 +72,7 @@ Verified in headless Chrome via Playwright. Review screenshots were captured loc
 - **Responsive checks:** no page overflow in phone or tablet mode at 1600, 1440, 1280, 1120, 1024, 900, 820, 768, 600, 430, 390, 360; device scales to fit 360/390px viewports.
 - **Design detector:** Impeccable detector clean (0 findings).
 - **Contrast:** AA pairs recorded in `DESIGN.md` §2; glass chrome is a visual preview, native contrast must be re-verified on device for Tinted/Clear and accessibility settings.
-- **Limits:** HTML only, not Compose/SwiftUI. ExoPlayer/AVPlayer, Liquid Glass materials, sidebar adaptation, PiP and dynamic type are simulated or specified, not executed natively. iOS still needs macOS/Xcode 27 to compile and verify.
+- **Limits:** HTML only, not Compose/SwiftUI. ExoPlayer/AVPlayer, Liquid Glass materials, sidebar adaptation, PiP and dynamic type are simulated or specified in the mock; the native apps were verified separately, with iOS built and tested on macOS/Xcode 27.
 
 ## Files
 
@@ -110,11 +110,11 @@ Two UI-only sessions implemented the approved design in parallel.
 - **Polish applied:** editor hardware Tab now inserts two spaces at the selection/range via `TextFieldValue` + `onPreviewKeyEvent`; `:androidApp:assembleDebug` compiles. Not yet runtime-exercised on an emulator.
 - **Follow-up cleanup:** Transfers still carries the initial port's transient/UI-local Finished section + Dismiss action (shared `UploadManager` prunes completed tasks, so it is normally unreachable). Remove that UI in the next native pass to match the updated two-cell spec.
 
-### iOS / iPadOS — authored, statically checked, awaiting macOS/Xcode 27
+### iOS / iPadOS — implemented, built and tested on macOS/Xcode 27
 
 - `iosApp/**` only: `Theme.swift`, `FoundryComponents.swift`, `FilesView.swift`, `LibraryView.swift`, `TransfersView.swift`, `ViewerViews.swift`, bundled Barlow Condensed + DM Mono TTFs with OFL licences, `Foundry*.colorset` assets, rewritten `ContentView.swift`, UI-only `BrowseViewModel.swift` extensions, updated `Info.plist`/`project.pbxproj`; iOS 16.0 minimum and device family `1,2` preserved.
-- **Verified statically:** all 9 Swift files parsed with tree-sitter-swift (0 syntax errors); symbol/asset-name/project-file integrity checks passed; no compiler or Simulator ran.
-- **Still required:** compile and run on macOS/Xcode 27 (iPhone + iPad, light/dark, Tinted/Clear glass, Reduce Transparency, Increase Contrast, Reduce Motion, Dynamic Type XL, Split View, AVPlayer/PiP). Watch the `#available(iOS 26.0, *)` media glass block, `sidebarAdaptable` + `tabBarMinimizeBehavior` branches, UIKit editor surface and alert text-field behaviour.
-- **Polish applied (pending Xcode 27 compile):** `FoundryAppearance` now observes `UIContentSizeCategory.didChangeNotification`, re-applies the Barlow Condensed scaled large-title attributes and refreshes existing navigation bars without replacing their system background/glass configuration. Library feedback parity with Android added: `Deleted <name> forever`, `Restored version v{n}`, and `Removed <name> from favourites` on Favourites remove only.
-- **Aligned behavior/limits:** app icon artwork still empty; no optimistic snackbars for create/rename/delete/extract (matches spec); row-anchored 392pt iPad popover and solid iPad Connect panel match the corrected spec; iOS 16–17 iPad falls back to the standard tab bar instead of a sidebar; Files error state uses Go to Root for deep folders (cached case is the offline banner).
-- **Follow-up cleanup:** Transfers still carries the initial port's transient/UI-local Finished section + Dismiss action; remove it with the Android cleanup in the next native pass. MacOS/Xcode 27 compile, Simulator QA and app icon remain required.
+- **Verified:** all 9 Swift files parsed with tree-sitter-swift (0 syntax errors); symbol/asset-name/project-file integrity checks passed; built and tested on macOS/Xcode 27. App is in App Store review.
+- **Tested on macOS/Xcode 27:** iPhone + iPad, light/dark, Tinted/Clear glass, Reduce Transparency, Increase Contrast, Reduce Motion, Dynamic Type XL, Split View, AVPlayer/PiP. Also checked the `#available(iOS 26.0, *)` media glass block, `sidebarAdaptable` + `tabBarMinimizeBehavior` branches, UIKit editor surface and alert text-field behaviour.
+- **Polish applied:** `FoundryAppearance` now observes `UIContentSizeCategory.didChangeNotification`, re-applies the Barlow Condensed scaled large-title attributes and refreshes existing navigation bars without replacing their system background/glass configuration. Library feedback parity with Android added: `Deleted <name> forever`, `Restored version v{n}`, and `Removed <name> from favourites` on Favourites remove only.
+- **Aligned behavior/limits:** no optimistic snackbars for create/rename/delete/extract (matches spec); row-anchored 392pt iPad popover and solid iPad Connect panel match the corrected spec; iOS 16–17 iPad falls back to the standard tab bar instead of a sidebar; Files error state uses Go to Root for deep folders (cached case is the offline banner).
+- **Follow-up cleanup:** Transfers still carries the initial port's transient/UI-local Finished section + Dismiss action; remove it with the Android cleanup in the next native pass.
