@@ -8,6 +8,56 @@ SwiftUI on iOS. This repository is a separate project from the RustyDrive backen
 
 <sub>Google Play and the Google Play logo are trademarks of Google LLC.</sub>
 
+App Store: Pending Approval.
+
+## Quick start
+
+RustyDrive Mobile is a client only: it needs a running RustyDrive server to connect to. Four steps.
+
+### 1. Run the RustyDrive server
+
+Set up the backend from the [RustyDrive repository](https://github.com/cvbutani/RustyDrive) and make
+it reachable from your phone over HTTPS (for example `https://drive.example.com`) or plain HTTP on
+your local network. HTTPS is recommended. The app expects the plain server base URL, with no path
+suffix. An `http://` address works after an "Connect without encryption?" confirmation.
+
+### 2. Create an API token
+
+Sign in to the RustyDrive web UI and open **Settings → API Tokens**. Create a personal token (it
+starts with `rf_...`) and copy it. The app checks the token with `GET /api/fs` before it saves the
+session; no username or password is stored on the device.
+
+### 3. Install the app
+
+- **Android:** install from [Google Play](https://play.google.com/store/apps/details?id=com.sonicstarsolutions.rustyfiles.app).
+  For a sideloaded build, download the `rustydrive-android-apk` artifact from the latest release run
+  in the repository's **Actions** tab (sign-in to GitHub required), or build locally with
+  `./gradlew :androidApp:assembleDebug` (see [Build and test](#build-and-test)).
+- **iOS:** App Store release is pending approval. Until it is live, testing builds are distributed
+  through TestFlight by the release workflow; the signed IPA is also available as the
+  `rustydrive-ios-ipa` artifact on a release run.
+
+### 4. Connect
+
+On the **Connect** screen, enter the server URL and paste the API token, then tap **Connect**.
+After the first sync, **Settings** shows a server health row backed by the public `GET /api/health`
+endpoint (no token needed): healthy or degraded status, database connectivity and the reported
+server version. Update checks compare the app against that server version.
+
+### Backend integration checklist
+
+- Server reachable from the device over HTTPS (recommended) or HTTP. With HTTPS the certificate
+  must be trusted by the OS (no self-signed certs unless installed as a user CA). With HTTP the app
+  asks to "Connect without encryption?". Android permits cleartext to any host; iOS permits it
+  only for private and local addresses (see the ATS exceptions in `iosApp/iosApp/Info.plist`).
+- Backend implements the endpoints the client uses: `GET /api/fs`, `GET /api/changes`,
+  `GET /api/tus` (TUS 1.0.0 uploads) and `GET /api/health`; the contract snapshot the client is
+  built against is in [`openapi/openapi.json`](openapi/openapi.json).
+- `GET /api/health` reports `version` so Settings can show the server version and update status;
+  older servers without it show "Not reported".
+- Local development networking (emulator, `adb reverse`, cleartext hosts): see
+  [Emulator networking](#emulator-networking).
+
 ## Status
 
 | Area | Android | iOS |
